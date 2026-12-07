@@ -1,2 +1,10 @@
 backend/venv/
 backend/uploads/
+.env
+backend/.env
+frontend/.env
+frontend/node_modules/
+frontend/app/dist/
+frontend/dist/
+__pycache__/
+*.py[cod]

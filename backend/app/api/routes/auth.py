@@ -21,13 +21,14 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
-    existing = db.query(User).filter(User.email == payload.email).first()
+    email = str(payload.email).lower()
+    existing = db.query(User).filter(User.email == email).first()
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists")
 
     user = User(
         full_name=payload.full_name,
-        email=payload.email,
+        email=email,
         hashed_password=hash_password(payload.password),
     )
     db.add(user)
@@ -38,7 +39,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
 
 @router.post("/login", response_model=TokenPair)
 def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenPair:
-    user = db.query(User).filter(User.email == payload.email).first()
+    user = db.query(User).filter(User.email == str(payload.email).lower()).first()
 
     # Same error for "no such user" and "wrong password" so login can't be used
     # to enumerate which emails are registered.
@@ -64,7 +65,13 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenPair
     if decoded is None or decoded.get("type") != "refresh":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token")
 
-    user = db.get(User, uuid.UUID(decoded["sub"]))
+    try:
+        user_id = uuid.UUID(decoded["sub"])
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token"
+        ) from None
+    user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token")
 

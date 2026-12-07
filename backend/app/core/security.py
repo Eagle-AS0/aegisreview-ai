@@ -20,14 +20,16 @@ from app.core.config import settings
 
 
 def hash_password(plain_password: str) -> str:
-    # bcrypt has a hard 72-byte input limit; truncate defensively rather than
-    # letting long passwords raise at hash time.
-    password_bytes = plain_password.encode("utf-8")[:72]
+    password_bytes = plain_password.encode("utf-8")
+    if len(password_bytes) > 72:
+        raise ValueError("Password must be at most 72 UTF-8 bytes")
     return bcrypt.hashpw(password_bytes, bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    password_bytes = plain_password.encode("utf-8")[:72]
+    password_bytes = plain_password.encode("utf-8")
+    if len(password_bytes) > 72:
+        return False
     return bcrypt.checkpw(password_bytes, hashed_password.encode("utf-8"))
 
 
