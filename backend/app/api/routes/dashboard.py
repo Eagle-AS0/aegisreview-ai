@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_current_user
@@ -31,7 +31,12 @@ def get_dashboard(
     if not is_admin:
         project_query = project_query.filter(Project.owner_id == current_user.id)
         analysis_query = analysis_query.filter(Analysis.owner_id == current_user.id)
-        ticket_query = ticket_query.filter(Ticket.created_by_id == current_user.id)
+        if current_user.role.value == "developer":
+            ticket_query = ticket_query.filter(
+                or_(Ticket.assigned_to_id == current_user.id, Ticket.created_by_id == current_user.id)
+            )
+        else:
+            ticket_query = ticket_query.filter(Ticket.created_by_id == current_user.id)
         finding_query = finding_query.filter(Analysis.owner_id == current_user.id)
         recent_query = recent_query.filter(Analysis.owner_id == current_user.id)
 

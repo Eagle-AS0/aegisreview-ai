@@ -1,16 +1,19 @@
 # AegisReview AI
 
-A code-review workspace with a React frontend, FastAPI API, PostgreSQL persistence, role-based access, and evidence-backed static security checks.
+A project security review platform with a React frontend, FastAPI API, PostgreSQL persistence, role-based access, and evidence-backed static checks for complete ZIP archives.
 
 ## Features
 
 - Secure registration/login with bcrypt and short-lived JWT access tokens
 - Admin, developer, and user roles; new registrations are always users
-- Owner-scoped projects, persisted review history, severity dashboards, and PDF reports
-- Support tickets, with developer/admin queue access
+- Bounded ZIP uploads that inspect supported files and folders without extracting to disk or executing archive contents
+- Project structure and technology inventory, file-aware findings, a disclosed heuristic health score, persisted review history, and PDF reports
+- User, developer, and admin dashboards; admin project, review, account, and activity views
+- Support tickets with admin assignment, role-scoped conversations, notifications, and status tracking
 - Source checks for common SQL injection, XSS, command execution, unsafe deserialization, YAML loading, hardcoded credentials, and untrusted file paths
 - Optional OpenAI-compatible AI review, disabled by default; code is sent only when the server is configured and the user opts in for that scan
-- Source files are not retained; findings store only matched line snippets and review metadata
+- Source archives are not retained; findings store only matched line snippets and review metadata
+- Dependency checks cover manifest pinning and lockfile presence only; they do not query CVE databases
 
 Static rule checks are intentionally limited and are not a guarantee that code is secure. Verify results before making changes.
 
@@ -74,19 +77,23 @@ npm run dev
 
 Open the Vite URL (normally `http://localhost:5173`). Set `VITE_API_BASE_URL` in `frontend/.env` if the API is hosted elsewhere. The backend CORS allow-list is configured with `CORS_ORIGINS` in `backend/.env`.
 
-## Roles
+## Roles and first administrator
 
-- **User:** create projects and reviews, see own history, export own reports, and manage own support tickets.
-- **Developer:** user capabilities plus access to the support queue and ticket status updates.
-- **Admin:** global dashboard, user/role administration, and support queue access.
+- **User:** create projects, upload ZIPs for review, view own findings/history and PDF reports, and communicate through support tickets.
+- **Developer:** use the review workspace, view assigned and self-created tickets, reply to users, update ticket status, and view personal work history.
+- **Admin:** view platform-wide users, projects, reviews, and activity; manage roles and accounts; assign support tickets to active developers.
 
-To bootstrap an administrator, register a normal account, then run this once using a trusted database administrator:
+Public registration creates user accounts only. Start the database and apply migrations (`alembic upgrade head` for a local PostgreSQL setup; Docker Compose applies them at API startup), then run the following command from `backend`. It securely prompts for the account details and password (the password is not echoed or passed as a command-line argument):
 
-```sql
-UPDATE users SET role = 'ADMIN' WHERE email = lower('admin@example.com');
+```powershell
+py -m app.cli create-admin
 ```
 
-Roles cannot be supplied during public registration. An administrator may assign `developer` or `admin` to other accounts through the Administration screen.
+The command refuses to create another administrator once one exists. If the intended administrator already registered, enter that account's email to promote it and set its password to the prompted value. An administrator can then assign `developer` or `admin` roles through the Administration screen.
+
+## Project archive review
+
+Create a project, then upload a ZIP from its project card. Uploads are limited to 25 MB, 2,000 entries, 50 MB of uncompressed data, and bounded per-file sizes and compression ratios. Path traversal, absolute paths, symlinks, encrypted members, and unsupported/empty archives are rejected. Common generated and dependency directories are excluded. Supported text files are inspected in memory and never executed or retained. The report lists the inspected file count, detected technologies and structure, finding evidence and paths, and an explainable heuristic health score (100 minus 25/15/8/3 per critical/high/medium/low finding, floored at 0). These rule-based checks are not a complete security audit.
 
 ## Optional AI provider
 
@@ -111,6 +118,8 @@ npm run build
 - `/api/v1/projects` — owner-scoped project CRUD
 - `POST/GET /api/v1/analyses`, `GET /analyses/{id}`, `GET /analyses/{id}/report.pdf`
 - `GET /api/v1/dashboard`
-- `/api/v1/tickets` — user tickets and staff queue/status management
+- `/api/v1/tickets` — role-scoped ticket creation, assignment, messages, and status management
+- `/api/v1/notifications` — account-scoped notifications
+- `/api/v1/admin/projects`, `/admin/analyses`, `/admin/activity` — admin-only platform review and activity views
 - `/api/v1/admin/users` — admin-only user listing and role/access updates
 - `GET /api/v1/system/features` — exposes feature availability, never credentials

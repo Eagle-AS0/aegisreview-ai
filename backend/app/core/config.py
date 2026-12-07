@@ -14,7 +14,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # --- Database ---
     DATABASE_URL: str = "postgresql+psycopg2://aegis@localhost:5432/aegisreview"
@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 15
     MAX_ANALYSIS_BYTES: int = 200_000
+    MAX_PROJECT_ARCHIVE_BYTES: int = 25 * 1024 * 1024
 
     # Optional OpenAI-compatible provider. Code is never sent unless both this
     # is enabled and the caller explicitly opts in for that individual scan.

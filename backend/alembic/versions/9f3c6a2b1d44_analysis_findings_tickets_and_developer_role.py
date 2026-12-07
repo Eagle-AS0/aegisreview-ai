@@ -7,6 +7,7 @@ Create Date: 2026-12-07
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 
 revision = "9f3c6a2b1d44"
@@ -15,15 +16,24 @@ branch_labels = None
 depends_on = None
 
 
-severity_enum = sa.Enum("critical", "high", "medium", "low", "info", name="severity")
-ticket_status_enum = sa.Enum("open", "in_progress", "resolved", "closed", name="ticketstatus")
+severity_enum = postgresql.ENUM(
+    "critical", "high", "medium", "low", "info", name="severity", create_type=False
+)
+ticket_status_enum = postgresql.ENUM(
+    "open", "in_progress", "resolved", "closed", name="ticketstatus", create_type=False
+)
 
 
 def upgrade() -> None:
     op.execute("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'DEVELOPER'")
-    bind = op.get_bind()
-    severity_enum.create(bind, checkfirst=True)
-    ticket_status_enum.create(bind, checkfirst=True)
+    op.execute(
+        "DO $$ BEGIN CREATE TYPE severity AS ENUM ('critical', 'high', 'medium', 'low', 'info'); "
+        "EXCEPTION WHEN duplicate_object THEN NULL; END $$"
+    )
+    op.execute(
+        "DO $$ BEGIN CREATE TYPE ticketstatus AS ENUM ('open', 'in_progress', 'resolved', 'closed'); "
+        "EXCEPTION WHEN duplicate_object THEN NULL; END $$"
+    )
 
     op.create_table(
         "analyses",
@@ -85,8 +95,8 @@ def downgrade() -> None:
     op.drop_index("ix_analyses_project_id", table_name="analyses")
     op.drop_index("ix_analyses_owner_id", table_name="analyses")
     op.drop_table("analyses")
-    ticket_status_enum.drop(op.get_bind(), checkfirst=True)
-    severity_enum.drop(op.get_bind(), checkfirst=True)
+    op.execute("DROP TYPE IF EXISTS ticketstatus")
+    op.execute("DROP TYPE IF EXISTS severity")
     op.execute("UPDATE users SET role = 'USER' WHERE role = 'DEVELOPER'")
     op.execute("ALTER TYPE userrole RENAME TO userrole_with_developer")
     op.execute("CREATE TYPE userrole AS ENUM ('USER', 'ADMIN')")

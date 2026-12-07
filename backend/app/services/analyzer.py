@@ -97,6 +97,7 @@ LANGUAGES = {
     ".php": "PHP",
     ".rb": "Ruby",
     ".go": "Go",
+    ".sql": "SQL",
 }
 
 

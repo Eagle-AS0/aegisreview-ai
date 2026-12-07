@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import decode_token
 from app.db.session import get_db
+from app.models.auth_session import AuthSession
 from app.models.user import User, UserRole
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -33,7 +34,20 @@ def get_current_user(
 
     try:
         parsed_user_id = uuid.UUID(user_id)
-    except (ValueError, TypeError, AttributeError):
+        session_id = uuid.UUID(payload["sid"])
+    except (ValueError, TypeError, AttributeError, KeyError):
+        raise credentials_error from None
+
+    auth_session = (
+        db.query(AuthSession)
+        .filter(
+            AuthSession.session_id == session_id,
+            AuthSession.user_id == parsed_user_id,
+            AuthSession.revoked_at.is_(None),
+        )
+        .first()
+    )
+    if auth_session is None:
         raise credentials_error
 
     user = db.get(User, parsed_user_id)

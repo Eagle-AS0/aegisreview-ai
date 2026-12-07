@@ -9,10 +9,12 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.models.analysis import Analysis, Finding, Severity
 from app.models.project import Project, ProjectStatus
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas.analysis import AnalysisCreate, AnalysisRead
 from app.services.ai_review import review_with_ai
 from app.services.analyzer import detect_language, scan_source
+from app.services.activity import record_activity
+from app.services.project_analysis import HEALTH_SCORE_EXPLANATION
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
@@ -21,7 +23,12 @@ def _owned_analysis(db: Session, analysis_id: uuid.UUID, current_user: User) -> 
     analysis = (
         db.query(Analysis)
         .options(selectinload(Analysis.findings))
-        .filter(Analysis.id == analysis_id, Analysis.owner_id == current_user.id)
+        .filter(Analysis.id == analysis_id)
+    )
+    if current_user.role != UserRole.ADMIN:
+        analysis = analysis.filter(Analysis.owner_id == current_user.id)
+    analysis = (
+        analysis
         .first()
     )
     if analysis is None:
@@ -89,6 +96,15 @@ def create_analysis(
     db.add(analysis)
     if project is not None:
         project.status = ProjectStatus.ANALYZED
+    db.flush()
+    record_activity(
+        db,
+        current_user.id,
+        "analysis.completed",
+        "analysis",
+        analysis.id,
+        f"Completed source review for {analysis.file_name}: {analysis.finding_count} findings.",
+    )
     db.commit()
     db.refresh(analysis)
     return _owned_analysis(db, analysis.id, current_user)
@@ -103,8 +119,9 @@ def list_analyses(
     query = (
         db.query(Analysis)
         .options(selectinload(Analysis.findings))
-        .filter(Analysis.owner_id == current_user.id)
     )
+    if current_user.role != UserRole.ADMIN:
+        query = query.filter(Analysis.owner_id == current_user.id)
     if project_id is not None:
         query = query.filter(Analysis.project_id == project_id)
     return query.order_by(Analysis.created_at.desc()).all()
@@ -134,10 +151,10 @@ def download_analysis_report(
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
     output = BytesIO()
-    document = SimpleDocTemplate(output, pagesize=letter, title="AegisReview analysis report")
+    document = SimpleDocTemplate(output, pagesize=letter, title="AegisReview security review report")
     styles = getSampleStyleSheet()
     elements = [
-        Paragraph("AegisReview AI - Code Review Report", styles["Title"]),
+        Paragraph("AegisReview AI - Security Review Report", styles["Title"]),
         Spacer(1, 12),
         Paragraph(f"File: {escape(analysis.file_name)}", styles["BodyText"]),
         Paragraph(f"Language: {escape(analysis.language)}", styles["BodyText"]),
@@ -145,9 +162,27 @@ def download_analysis_report(
         Paragraph(f"Findings: {analysis.finding_count}", styles["BodyText"]),
         Spacer(1, 12),
     ]
+    if analysis.health_score is not None:
+        technologies = ", ".join(analysis.technologies or []) or "Not detected"
+        elements.extend(
+            [
+                Paragraph(f"Project health score: {analysis.health_score}/100", styles["Heading2"]),
+                Paragraph(escape(HEALTH_SCORE_EXPLANATION), styles["BodyText"]),
+                Paragraph(f"Files reviewed: {analysis.reviewed_file_count}", styles["BodyText"]),
+                Paragraph(
+                    f"Files skipped (unsupported, binary, or over size limits): {analysis.skipped_file_count}",
+                    styles["BodyText"],
+                ),
+                Paragraph(f"Technologies: {escape(technologies)}", styles["BodyText"]),
+                Spacer(1, 12),
+            ]
+        )
     for finding in analysis.findings:
         elements.append(Paragraph(f"{escape(finding.title)} ({escape(finding.severity.value)})", styles["Heading3"]))
-        elements.append(Paragraph(f"Rule: {escape(finding.rule_id)} | Line: {finding.line_number}", styles["BodyText"]))
+        location = f"File: {escape(finding.file_path)} | " if finding.file_path else ""
+        elements.append(
+            Paragraph(f"{location}Rule: {escape(finding.rule_id)} | Line: {finding.line_number}", styles["BodyText"])
+        )
         elements.append(Paragraph(escape(finding.description), styles["BodyText"]))
         elements.append(Paragraph(f"Suggested fix: {escape(finding.recommendation)}", styles["BodyText"]))
         elements.append(Paragraph(f"Code: {escape(finding.code_snippet)}", styles["Code"]))

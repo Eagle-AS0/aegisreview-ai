@@ -1,7 +1,7 @@
 import enum
 import uuid
 
-from sqlalchemy import Enum, ForeignKey, Integer, String, Text, Uuid
+from sqlalchemy import JSON, Enum, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base_class import Base
@@ -28,6 +28,11 @@ class Analysis(Base):
     language: Mapped[str] = mapped_column(String(50), nullable=False)
     engine: Mapped[str] = mapped_column(String(100), nullable=False)
     finding_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reviewed_file_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    skipped_file_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    health_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    technologies: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    project_structure: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
     findings = relationship("Finding", back_populates="analysis", cascade="all, delete-orphan")
 
@@ -48,5 +53,6 @@ class Finding(Base):
     recommendation: Mapped[str] = mapped_column(Text, nullable=False)
     code_snippet: Mapped[str] = mapped_column(Text, nullable=False)
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="static")
+    file_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
 
     analysis = relationship("Analysis", back_populates="findings")

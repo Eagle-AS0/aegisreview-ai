@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -26,3 +27,6 @@ class ProjectRead(BaseModel):
     language: str | None
     status: ProjectStatus
     owner_id: uuid.UUID
+    health_score: int | None
+    technology_stack: list[str] | None
+    last_reviewed_at: datetime | None

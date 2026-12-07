@@ -26,6 +26,7 @@ class FindingRead(BaseModel):
     recommendation: str
     code_snippet: str
     source: str
+    file_path: str | None
 
 
 class AnalysisRead(BaseModel):
@@ -37,6 +38,11 @@ class AnalysisRead(BaseModel):
     language: str
     engine: str
     finding_count: int
+    reviewed_file_count: int
+    skipped_file_count: int
+    health_score: int | None
+    technologies: list[str] | None
+    project_structure: list[str] | None
     created_at: datetime
     findings: list[FindingRead]
 
