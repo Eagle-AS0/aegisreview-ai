@@ -68,9 +68,10 @@ const AegisAPI = (() => {
 
     scanSnippet: (code, filename, language) => raw('/scans/snippet', { method: 'POST', body: JSON.stringify({ code, filename, language }) }),
     scanRepo: (url) => raw('/scans/repo', { method: 'POST', body: JSON.stringify({ url }) }),
-    scanUpload: (file, projectId) => {
+    scanUpload: (file, projectId, language) => {
       const fd = new FormData(); fd.append('file', file);
       if (projectId) fd.append('project_id', projectId);
+      if (language) fd.append('language', language);
       return raw('/scans/upload', { method: 'POST', body: fd });
     },
     scans: (limit = 50) => raw(`/scans?limit=${limit}`),
@@ -85,6 +86,62 @@ const AegisAPI = (() => {
     stats: () => raw('/stats'),
     rules: () => raw('/rules'),
     health: () => raw('/health'),
+
+    /* profile (PDF DFD Developer 4.0) */
+    updateProfile: (data) => raw('/auth/profile', { method: 'PATCH', body: JSON.stringify(data) }),
+
+    /* support tickets (PDF M4) */
+    tickets: () => raw('/tickets'),
+    ticket: (id) => raw(`/tickets/${id}`),
+    createTicket: (subject, message) => raw('/tickets', { method: 'POST', body: JSON.stringify({ subject, message }) }),
+    respondTicket: (id, response) => raw(`/tickets/${id}/respond`, { method: 'POST', body: JSON.stringify({ response }) }),
+    ticketStatus: (id, status) => raw(`/tickets/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+
+    /* notifications (PDF M14) */
+    notifications: (unreadOnly = false) => raw(`/notifications${unreadOnly ? '?unread_only=true' : ''}`),
+    markNotificationRead: (id) => raw(`/notifications/${id}/read`, { method: 'POST' }),
+    markAllNotificationsRead: () => raw('/notifications/read-all', { method: 'POST' }),
+
+    /* supported languages (PDF M15) */
+    languages: (enabledOnly = true) => raw(`/languages${enabledOnly ? '' : '?enabled_only=false'}`),
+    createLanguage: (name, file_extensions) => raw('/admin/languages', { method: 'POST', body: JSON.stringify({ name, file_extensions }) }),
+    updateLanguage: (id, data) => raw(`/admin/languages/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    deleteLanguage: (id) => raw(`/admin/languages/${id}`, { method: 'DELETE' }),
+
+    /* reports (PDF M13) */
+    generateReport: (scanId, format) => raw(`/scans/${scanId}/reports`, { method: 'POST', body: JSON.stringify({ format }) }),
+    reports: () => raw('/reports'),
+    downloadReport: async (id) => {
+      const res = await fetch(`/api/reports/${id}`, {
+        headers: tokens?.access ? { Authorization: `Bearer ${tokens.access}` } : {},
+      });
+      if (!res.ok) throw new ApiError('Report download failed', res.status);
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      const cd = res.headers.get('content-disposition') || '';
+      const m = cd.match(/filename="([^"]+)"/);
+      a.download = m ? m[1] : `report-${id.slice(0, 8)}.html`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    },
+
+    /* project health (PDF M11) */
+    projectHealth: (projectId) => raw(`/projects/${projectId}/health`),
+
+    /* AI recommendations (PDF M10) */
+    aiStatus: () => raw('/ai/status'),
+    aiReview: (scanId, consent) => raw(`/scans/${scanId}/ai-review`, { method: 'POST', body: JSON.stringify({ consent }) }),
+    recommendations: (scanId) => raw(`/scans/${scanId}/recommendations`),
+
+    /* admin console (PDF M2) */
+    adminOverview: () => raw('/admin/overview'),
+    adminUsers: () => raw('/admin/users'),
+    adminUpdateUser: (id, data) => raw(`/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    adminProjects: () => raw('/admin/projects'),
+    adminScans: () => raw('/admin/scans'),
+    adminLogs: () => raw('/admin/logs'),
+    adminTickets: () => raw('/admin/tickets'),
 
     exportUrl: (id, fmt) => `/api/scans/${id}/export?fmt=${fmt}`,
     downloadExport: async (id, fmt) => {

@@ -92,6 +92,16 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
       Projects
     </div>
+    <div class="nav-item" data-view="tickets">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5h16v6a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4V5z"/><path d="M12 8v8" stroke-dasharray="2 3"/></svg>
+      Support tickets
+    </div>
+
+    <div class="nav-label" id="admin-nav-label" style="display:none">Administration</div>
+    <div class="nav-item admin-only" data-view="admin" style="display:none">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/></svg>
+      Admin console
+    </div>
 
     <div class="nav-label">Reference</div>
     <div class="nav-item" data-view="rules">
@@ -111,6 +121,9 @@
         <div class="user-name" id="user-name">—</div>
         <div class="user-role" id="user-role">user</div>
       </div>
+      <button class="btn btn-ghost btn-icon" id="nav-profile" title="My profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg>
+      </button>
       <button class="btn btn-ghost btn-icon" id="logout" title="Sign out">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 17l5-5-5-5M20 12H9M12 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6"/></svg>
       </button>
@@ -125,6 +138,10 @@
         <div class="page-sub" id="page-sub">Security posture across your projects</div>
       </div>
       <div class="topbar-actions">
+        <button class="btn btn-ghost btn-icon" id="bell" title="Notifications" style="position:relative">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+          <span id="bell-count" style="display:none;position:absolute;top:2px;right:2px;background:var(--critical);color:#fff;font-size:9px;font-weight:700;border-radius:999px;min-width:15px;height:15px;line-height:15px;text-align:center;padding:0 3px">0</span>
+        </button>
         <div class="pill-toggle" id="theme-toggle">
           <button data-theme-set="dark" class="on">Dark</button>
           <button data-theme-set="light">Light</button>
