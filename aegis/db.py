@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Enum,
@@ -16,9 +17,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    create_engine,
     func,
+    inspect,
 )
-from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from .config import settings
@@ -37,8 +39,16 @@ class Base(DeclarativeBase):
 
 
 class UserRole(str, enum.Enum):
+    """Four roles per the PDF data-flow diagrams (Admin, User, Developer, Support).
+
+    Stored in the DB as member *names* (USER/ADMIN/DEVELOPER/SUPPORT) — the
+    default SQLAlchemy Enum behaviour, matching rows written by earlier versions.
+    """
+
     USER = "user"
     ADMIN = "admin"
+    DEVELOPER = "developer"
+    SUPPORT = "support"
 
 
 class ScanStatus(str, enum.Enum):
@@ -46,6 +56,15 @@ class ScanStatus(str, enum.Enum):
     RUNNING = "running"
     COMPLETE = "complete"
     FAILED = "failed"
+
+
+class TicketStatus(str, enum.Enum):
+    """PDF §4.1.6 enum: Open, Responded, Forwarded, Closed."""
+
+    OPEN = "open"
+    RESPONDED = "responded"
+    FORWARDED = "forwarded"
+    CLOSED = "closed"
 
 
 class User(Base):
@@ -57,6 +76,10 @@ class User(Base):
     hashed_password: Mapped[str] = mapped_column(String(255))
     role: Mapped[UserRole] = mapped_column(Enum(UserRole), default=UserRole.USER)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # profile fields from PDF §4.1.2 (users): phone, bio (reset_token omitted —
+    # password reset needs an email service; admin password reset provided instead)
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    bio: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     projects = relationship("Project", back_populates="owner", cascade="all, delete-orphan")
@@ -120,6 +143,9 @@ class Scan(Base):
     project = relationship("Project", back_populates="scans")
     findings = relationship(
         "Finding", back_populates="scan", cascade="all, delete-orphan", order_by="Finding.id"
+    )
+    project_files = relationship(
+        "ProjectFile", back_populates="scan", cascade="all, delete-orphan"
     )
 
     @property
@@ -188,12 +214,254 @@ class Finding(Base):
 
 
 # --------------------------------------------------------------------------- #
+# platform tables (PDF Chapter 4 / TOC entities)
+# --------------------------------------------------------------------------- #
+class SupportTicket(Base):
+    """PDF §4.1.6 support_tickets: subject, message, response, status enum."""
+
+    __tablename__ = "support_tickets"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    creator_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    assigned_to_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    subject: Mapped[str] = mapped_column(String(255))
+    message: Mapped[str] = mapped_column(Text)
+    response: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[TicketStatus] = mapped_column(
+        Enum(TicketStatus), default=TicketStatus.OPEN
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    creator = relationship("User", foreign_keys=[creator_id])
+    assigned_to = relationship("User", foreign_keys=[assigned_to_id])
+
+
+class SystemNotification(Base):
+    """PDF analysis_notifications: user, related review, title, message, is_read."""
+
+    __tablename__ = "system_notifications"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    scan_id: Mapped[str | None] = mapped_column(
+        ForeignKey("scans.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    title: Mapped[str] = mapped_column(String(100))
+    message: Mapped[str] = mapped_column(String(500))
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+
+class SystemLog(Base):
+    """PDF §4.1.7 system_logs: actor, action, details, ip address."""
+
+    __tablename__ = "system_logs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    actor_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    role: Mapped[str] = mapped_column(String(16), default="")
+    action: Mapped[str] = mapped_column(String(80))
+    details: Mapped[str] = mapped_column(Text, default="")
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+    actor = relationship("User", foreign_keys=[actor_id])
+
+
+class ProjectFile(Base):
+    """PDF §4.1.10 project_files: upload metadata.
+
+    The uploaded payload itself is analysed in a temp directory and discarded
+    (privacy + disk safety); only metadata is retained. PDF columns for
+    code_quality/documentation/performance scans are omitted because the engine
+    performs a single security review — flagged in docs/REQUIREMENTS_AUDIT.md.
+    """
+
+    __tablename__ = "project_files"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    scan_id: Mapped[str] = mapped_column(
+        ForeignKey("scans.id", ondelete="CASCADE"), index=True
+    )
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    file_name: Mapped[str] = mapped_column(String(255))
+    file_type: Mapped[str] = mapped_column(String(100), default="")
+    programming_language: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    file_size: Mapped[int] = mapped_column(BigInteger, default=0)
+    upload_type: Mapped[str] = mapped_column(String(16), default="file")  # file|zip
+    analysis_status: Mapped[str] = mapped_column(String(50), default="complete")
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+    scan = relationship("Scan", back_populates="project_files")
+
+
+class Report(Base):
+    """PDF TOC/ER entity `reports`: history of generated review reports."""
+
+    __tablename__ = "reports"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    scan_id: Mapped[str] = mapped_column(
+        ForeignKey("scans.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(255), default="")
+    format: Mapped[str] = mapped_column(String(16), default="html")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+
+class SupportedLanguage(Base):
+    """PDF TOC/ER entity `supported_languages`, admin-managed."""
+
+    __tablename__ = "supported_languages"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    file_extensions: Mapped[str] = mapped_column(String(255), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+
+class ProjectHealthScore(Base):
+    """PDF TOC/ER entity `project_health_scores`: score history per project."""
+
+    __tablename__ = "project_health_scores"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    scan_id: Mapped[str] = mapped_column(
+        ForeignKey("scans.id", ondelete="CASCADE"), index=True
+    )
+    score: Mapped[int] = mapped_column(Integer, default=100)
+    grade: Mapped[str] = mapped_column(String(4), default="A+")
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+
+class AIRecommendation(Base):
+    """PDF TOC/ER entity `ai_recommendations`: AI-review output per scan."""
+
+    __tablename__ = "ai_recommendations"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    scan_id: Mapped[str] = mapped_column(
+        ForeignKey("scans.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(255))
+    message: Mapped[str] = mapped_column(Text)
+    severity: Mapped[str] = mapped_column(String(16), default="info")
+    file: Mapped[str] = mapped_column(String(512), default="")
+    line: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(String(16), default="ai")  # ai|rule
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+
+# --------------------------------------------------------------------------- #
 # engine / session
 # --------------------------------------------------------------------------- #
 _connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
 engine = create_engine(settings.DATABASE_URL, pool_pre_ping=True, connect_args=_connect_args)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
+if settings.DATABASE_URL.startswith("sqlite"):
+    # SQLite disables FKs by default; the new tables rely on ON DELETE CASCADE.
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "connect")
+    def _sqlite_foreign_keys(dbapi_conn, _record):  # pragma: no cover
+        cursor = dbapi_conn.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    _ensure_schema()
+
+
+def _ensure_schema() -> None:
+    """Additive, idempotent migrations for databases created by earlier versions.
+
+    ``create_all`` only creates missing tables/columns on fresh installs; it
+    never alters an existing table. This fills the gaps without touching data:
+      * users.phone / users.bio            (PDF §4.1.2 profile fields)
+      * users.role capacity for the       DEVELOPER/SUPPORT roles
+        (older SQLite columns are VARCHAR(5) — length is unenforced there;
+         older PostgreSQL columns may be a native enum type or a short VARCHAR)
+    """
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
+    if "users" not in tables:
+        return
+
+    cols = {c["name"]: c for c in insp.get_columns("users")}
+    with engine.begin() as conn:
+        if "phone" not in cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN phone VARCHAR(32)")
+        if "bio" not in cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN bio TEXT")
+
+        if engine.dialect.name == "postgresql":
+            role_col = cols.get("role")
+            role_type = role_col["type"] if role_col else None
+            # native enum type created before DEVELOPER/SUPPORT existed?
+            labels = conn.exec_driver_sql(
+                "SELECT t.typname, e.enumlabel "
+                "FROM pg_type t "
+                "JOIN pg_enum e ON t.oid = e.enumtypid "
+                "JOIN pg_attribute a ON a.atttypid = t.oid "
+                "WHERE a.attrelid = 'users'::regclass AND a.attname = 'role'"
+            ).fetchall()
+            if labels:
+                typname = labels[0][0]
+                have = {row[1] for row in labels}
+                for label in ("DEVELOPER", "SUPPORT"):
+                    if label not in have:
+                        # PG 12+ allows this in a transaction; the new label
+                        # must not be *used* until after commit (it isn't).
+                        conn.exec_driver_sql(
+                            f"ALTER TYPE \"{typname}\" ADD VALUE IF NOT EXISTS '{label}'"
+                        )
+            elif role_type is not None and getattr(role_type, "length", None) is not None:
+                if (role_type.length or 0) < 9:
+                    conn.exec_driver_sql(
+                        "ALTER TABLE users ALTER COLUMN role TYPE VARCHAR(16)"
+                    )

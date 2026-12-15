@@ -106,6 +106,25 @@ def admin_user(user: User = Depends(current_user)) -> User:
     return user
 
 
+def support_user(user: User = Depends(current_user)) -> User:
+    """Support staff (or admin) — ticket handling per PDF DFD Level 1 Support."""
+    if user.role not in (UserRole.SUPPORT, UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="Support privileges required")
+    return user
+
+
+def any_role(*roles: UserRole):
+    """Dependency factory: current user must hold one of ``roles`` (admin always allowed)."""
+
+    def dep(user: User = Depends(current_user)) -> User:
+        if user.role == UserRole.ADMIN or user.role in roles:
+            return user
+        raise HTTPException(status_code=403, detail="Insufficient role for this action")
+
+    return dep
+
+
 CurrentUser = Annotated[User, Depends(current_user)]
 OptionalUser = Annotated[User | None, Depends(optional_user)]
 AdminUser = Annotated[User, Depends(admin_user)]
+SupportUser = Annotated[User, Depends(support_user)]
