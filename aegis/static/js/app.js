@@ -19,6 +19,10 @@
     scan: ['New scan', 'Paste code, drop a file, or upload a repository archive'],
     findings: ['Findings', 'Every issue from your scans, with remediation'],
     projects: ['Projects', 'Group scans by application'],
+    tickets: ['Support tickets', 'Raise a request or — for support staff — work the queue'],
+    notifications: ['Notifications', 'Analysis results and ticket updates'],
+    admin: ['Admin console', 'Users, languages, analysis records and system activity'],
+    profile: ['My profile', 'Update your name, phone and bio'],
     rules: ['Rule catalog', 'What the engine detects and why'],
     api: ['API & CI', 'Automate Aegis in your pipeline'],
   };
@@ -75,11 +79,32 @@ def restore():
       else if (state.view === 'scan') await renderScan(host);
       else if (state.view === 'findings') await renderFindings(host);
       else if (state.view === 'projects') await renderProjects(host);
+      else if (state.view === 'tickets') await renderTickets(host);
+      else if (state.view === 'notifications') await renderNotifications(host);
+      else if (state.view === 'admin') await renderAdmin(host);
+      else if (state.view === 'profile') await renderProfile(host);
       else if (state.view === 'rules') await renderRules(host);
       else if (state.view === 'api') renderApi(host);
     } catch (err) {
       host.innerHTML = `<div class="view">${UI.empty('Could not load this view', err.message)}</div>`;
     }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * notifications bell
+   * ------------------------------------------------------------------ */
+  async function refreshBell() {
+    try {
+      const box = await AegisAPI.notifications(true);
+      const el = document.getElementById('bell-count');
+      if (!el) return;
+      if (box.unread > 0) {
+        el.style.display = 'inline-block';
+        el.textContent = box.unread > 99 ? '99+' : box.unread;
+      } else {
+        el.style.display = 'none';
+      }
+    } catch { /* bell is best-effort */ }
   }
 
   /* ------------------------------------------------------------------ *
@@ -212,6 +237,10 @@ def restore():
   async function renderScan(host) {
     const rules = state.rules || (state.rules = await AegisAPI.rules().catch(() => []));
     const langCount = new Set(rules.flatMap(r => r.languages)).size;
+    const langs = await AegisAPI.languages().catch(() => []);
+    const langOptions = (sel) =>
+      `<option value="">Auto-detect</option>` +
+      langs.map(l => `<option value="${UI.esc(l.name)}" ${sel === l.name ? 'selected' : ''}>${UI.esc(l.name)}</option>`).join('');
     host.innerHTML = `<div class="view">
       <div class="grid g-split">
         <div class="panel">
@@ -236,6 +265,8 @@ def restore():
               <div class="grid g-2 mt-16">
                 <div class="field"><label for="filename">Filename (drives language detection)</label>
                   <input id="filename" value="app/views.py" class="input-mono"></div>
+                <div class="field"><label for="snippet-lang">Programming language</label>
+                  <select id="snippet-lang">${langOptions('')}</select></div>
               </div>
               <div class="row mt-16">
                 <button class="btn btn-primary" id="run-scan">${UI.icon('bolt', 14)} Run analysis</button>
@@ -280,6 +311,12 @@ def restore():
                 <div class="dz-sub">Up to 5 MB per file · 25 MB per archive · node_modules excluded</div>
               </div>
               <input type="file" id="file-input" class="hide">
+              <div class="grid g-2 mt-16">
+                <div class="field"><label for="upload-lang">Programming language (single files)</label>
+                  <select id="upload-lang">${langOptions('')}</select></div>
+                <div class="field"><label>ZIP archives</label>
+                  <div class="hint" style="line-height:1.6">Multi-language: every file is auto-detected. Selection applies to single-file uploads.</div></div>
+              </div>
               <div class="row mt-16">
                 <button class="btn btn-primary" id="browse">${UI.icon('folder', 14)} Choose file</button>
                 <span class="hint" id="file-name"></span>
@@ -342,12 +379,14 @@ def restore():
     runBtn.addEventListener('click', async () => {
       const code = host.querySelector('#code').value;
       const filename = host.querySelector('#filename').value || 'snippet.py';
+      const language = host.querySelector('#snippet-lang').value || null;
       if (!code.trim()) return UI.toast('Paste some code first', 'err');
       runBtn.disabled = true;
       runBtn.innerHTML = `<span class="spinner"></span> Analysing…`;
       try {
-        const scan = await AegisAPI.scanSnippet(code, filename);
+        const scan = await AegisAPI.scanSnippet(code, filename, language);
         UI.toast(`Scan complete — ${scan.n_critical + scan.n_high + scan.n_medium + scan.n_low} findings`, scan.n_critical ? 'err' : 'ok');
+        refreshBell();
         openScan(scan.id);
       } catch (e) {
         UI.toast(e.message, 'err');
@@ -378,9 +417,11 @@ def restore():
     async function uploadFile(file) {
       host.querySelector('#file-name').textContent = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
       UI.toast(`Analysing ${file.name}…`);
+      const language = host.querySelector('#upload-lang')?.value || null;
       try {
-        const scan = await AegisAPI.scanUpload(file);
+        const scan = await AegisAPI.scanUpload(file, null, language);
         UI.toast(`Scan complete — score ${scan.score}/100`, 'ok');
+        refreshBell();
         openScan(scan.id);
       } catch (e) { UI.toast(e.message, 'err'); }
     }
@@ -541,6 +582,23 @@ def restore():
           ${scan.findings.length ? scan.findings.map(findingRow).join('') : UI.empty('Clean bill of health', 'No rule matched this code')}
         </div>
       </div>
+
+      <div class="panel mt-16" id="ai-panel">
+        <div class="panel-head"><h3>${UI.icon('bolt', 15)} AI recommendations</h3>
+          <span class="sub" id="ai-config">checking configuration…</span></div>
+        <div class="panel-body">
+          <div id="ai-list">${UI.skeletonRows(2)}</div>
+          <div class="sep"></div>
+          <div class="row wrap" style="gap:10px;align-items:center">
+            <label class="hint" style="display:flex;gap:7px;align-items:center;cursor:pointer">
+              <input type="checkbox" id="ai-consent">
+              I consent to sending this scan's findings and code snippets to the configured AI provider
+            </label>
+            <button class="btn btn-primary btn-sm" id="ai-run" disabled>${UI.icon('bolt', 13)} Run AI review</button>
+          </div>
+          <div class="hint mt-8" id="ai-note"></div>
+        </div>
+      </div>
     </div>`;
 
     $('#back').addEventListener('click', () => go('dashboard'));
@@ -580,6 +638,73 @@ def restore():
       host.querySelectorAll('#sev-filters .chip').forEach(c => c.classList.toggle('on', c === chip));
       applyFilters();
     }));
+
+    initAiPanel(host, scan);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * AI recommendations panel (PDF M10 — consent-gated, config-aware)
+   * ------------------------------------------------------------------ */
+  function aiRecRow(r) {
+    return `<div class="list-row" style="cursor:default;align-items:flex-start">
+      <i class="sev-dot sev-${UI.esc(r.severity)}" style="flex:none;margin-top:5px"></i>
+      <div class="lr-main">
+        <div class="lr-title">${UI.esc(r.title)} ${UI.sevBadge(r.severity)}</div>
+        <div class="lr-meta">${UI.esc(r.message)}</div>
+        ${r.file ? `<div class="lr-meta mono">${UI.esc(r.file)}:${r.line}</div>` : ''}
+      </div>
+      <span class="hint">${UI.timeAgo(r.created_at)}</span>
+    </div>`;
+  }
+
+  async function initAiPanel(host, scan) {
+    const list = host.querySelector('#ai-list');
+    const cfg = host.querySelector('#ai-config');
+    const runBtn = host.querySelector('#ai-run');
+    const consent = host.querySelector('#ai-consent');
+    const note = host.querySelector('#ai-note');
+
+    const [status, existing] = await Promise.all([
+      AegisAPI.aiStatus().catch(() => ({ enabled: false })),
+      AegisAPI.recommendations(scan.id).catch(() => []),
+    ]);
+
+    const paint = (recs) => {
+      list.innerHTML = recs.length
+        ? `<div class="panel-body flush" style="margin:-8px -16px">${recs.map(aiRecRow).join('')}</div>`
+        : `<div class="hint" style="padding:4px 0">No AI recommendations yet for this scan.</div>`;
+    };
+    paint(existing);
+
+    if (!status.enabled) {
+      cfg.textContent = 'not configured on this server';
+      runBtn.disabled = true;
+      note.textContent = 'AI analysis is disabled. An administrator can enable it by setting AI_ENABLED and AI_API_KEY on the server — until then no AI results are shown or simulated.';
+      return;
+    }
+    cfg.textContent = `configured · ${status.model || 'model unknown'}`;
+    note.textContent = 'Findings and code snippets are sent to the AI provider only when you tick consent and press Run.';
+
+    const sync = () => { runBtn.disabled = !consent.checked; };
+    consent.addEventListener('change', sync);
+    sync();
+
+    runBtn.addEventListener('click', async () => {
+      if (!consent.checked) return UI.toast('Consent is required before sending data', 'err');
+      runBtn.disabled = true;
+      runBtn.innerHTML = `<span class="spinner"></span> Reviewing…`;
+      try {
+        const recs = await AegisAPI.aiReview(scan.id, true);
+        paint(recs);
+        UI.toast(`${recs.length} AI recommendations received`, 'ok');
+      } catch (e) {
+        UI.toast(e.message, 'err');
+        note.textContent = e.message;
+      } finally {
+        runBtn.innerHTML = `${UI.icon('bolt', 13)} Run AI review`;
+        sync();
+      }
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -662,9 +787,11 @@ def restore():
                   <div class="lr-meta">${p.scan_count} scans · ${p.open_findings} open findings</div>
                 </div>
                 ${p.latest_score != null ? UI.scoreChip(p.latest_score, p.latest_grade) : '<span class="hint">no scans</span>'}
+                <button class="btn btn-sm" data-health="${p.id}" title="Health history">${UI.icon('chart', 13)} Health</button>
                 <button class="btn btn-ghost btn-icon" data-del="${p.id}" title="Delete">${UI.icon('trash', 14)}</button>
               </div>`).join('') : UI.empty('No projects yet', 'Create one to group related scans')}
           </div>
+          <div id="health-detail" class="hide" style="border-top:1px solid var(--border)"></div>
         </div>
         <div class="panel">
           <div class="panel-head"><h3>${UI.icon('plus', 15)} New project</h3></div>
@@ -700,6 +827,437 @@ def restore():
       try { await AegisAPI.deleteProject(btn.dataset.del); UI.toast('Deleted', 'ok'); renderProjects(host); }
       catch (e) { UI.toast(e.message, 'err'); }
     }));
+
+    host.querySelectorAll('[data-health]').forEach(btn => btn.addEventListener('click', async () => {
+      const box = host.querySelector('#health-detail');
+      if (!box.classList.contains('hide') && box.dataset.for === btn.dataset.health) {
+        box.classList.add('hide'); return;
+      }
+      box.dataset.for = btn.dataset.health;
+      box.classList.remove('hide');
+      box.innerHTML = `<div style="padding:12px 16px">${UI.skeletonRows(2)}</div>`;
+      try {
+        const hist = await AegisAPI.projectHealth(btn.dataset.health);
+        box.innerHTML = hist.length ? `
+          <div style="padding:10px 16px 4px" class="section-label">Health score history (PDF M11)</div>
+          <div style="padding:0 16px 12px">
+            ${hist.map(h => `
+              <div class="row between" style="padding:7px 0;border-bottom:1px dashed var(--border)">
+                <span class="row" style="gap:8px">${UI.scoreChip(h.score, h.grade)}</span>
+                <span class="hint">${UI.timeAgo(h.computed_at)}</span>
+              </div>`).join('')}
+          </div>`
+          : `<div style="padding:14px 16px" class="hint">No health scores yet — attach scans to this project.</div>`;
+      } catch (e) { box.innerHTML = `<div style="padding:14px 16px" class="hint">${UI.esc(e.message)}</div>`; }
+    }));
+  }
+
+  /* ------------------------------------------------------------------ *
+   * support tickets (PDF M4)
+   * ------------------------------------------------------------------ */
+  const TICKET_STATUSES = ['open', 'responded', 'forwarded', 'closed'];
+
+  async function renderTickets(host) {
+    const tickets = await AegisAPI.tickets();
+    const user = AegisAPI.user() || {};
+    const isSupport = user.role === 'support' || user.role === 'admin';
+    state.tickets = tickets;
+
+    host.innerHTML = `<div class="view">
+      <div class="grid g-split">
+        <div class="panel">
+          <div class="panel-head"><h3>${UI.icon('clock', 15)} ${isSupport ? 'Ticket queue' : 'My tickets'}</h3>
+            <span class="sub">${tickets.length} total</span></div>
+          <div class="panel-body flush" id="ticket-list">
+            ${tickets.length ? tickets.map(t => `
+              <div class="list-row" data-ticket="${t.id}" style="align-items:flex-start">
+                <span class="badge" style="--sc:${t.status === 'closed' ? 'var(--text-mute)' : t.status === 'responded' ? 'var(--good)' : t.status === 'forwarded' ? 'var(--medium)' : 'var(--high)'};flex:none">${UI.esc(t.status)}</span>
+                <div class="lr-main">
+                  <div class="lr-title">${UI.esc(t.subject)}</div>
+                  <div class="lr-meta">${isSupport ? `${UI.esc(t.creator_name || t.creator_email)} · ` : ''}${UI.timeAgo(t.created_at)}</div>
+                </div>
+                <span class="chev">${UI.icon('chev', 14)}</span>
+              </div>`).join('') : UI.empty('No tickets', 'Raise a request with the form on the right')}
+          </div>
+        </div>
+        <div class="panel" style="align-self:start">
+          <div class="panel-head"><h3>${UI.icon('plus', 15)} New ticket</h3></div>
+          <div class="panel-body">
+            <div class="field"><label for="t-subject">Subject</label>
+              <input id="t-subject" placeholder="ZIP upload fails with 500" maxlength="255"></div>
+            <div class="field mt-16"><label for="t-message">Message</label>
+              <textarea id="t-message" style="min-height:110px" maxlength="5000"
+                placeholder="Describe what happened, what you expected…"></textarea></div>
+            <button class="btn btn-primary mt-16" id="t-create" style="width:100%">${UI.icon('plus', 14)} Submit ticket</button>
+            <div class="hint mt-8">Support staff can respond, forward and close tickets.</div>
+          </div>
+        </div>
+      </div>
+      <div id="ticket-detail" class="mt-16"></div>
+    </div>`;
+
+    host.querySelector('#t-create').addEventListener('click', async () => {
+      const subject = host.querySelector('#t-subject').value.trim();
+      const message = host.querySelector('#t-message').value.trim();
+      if (subject.length < 3 || !message) return UI.toast('Subject (3+ chars) and message are required', 'err');
+      try {
+        await AegisAPI.createTicket(subject, message);
+        UI.toast('Ticket submitted', 'ok');
+        renderTickets(host);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+
+    host.querySelectorAll('[data-ticket]').forEach(row =>
+      row.addEventListener('click', () => openTicket(row.dataset.ticket, host)));
+  }
+
+  async function openTicket(id, host) {
+    let t;
+    try { t = await AegisAPI.ticket(id); }
+    catch (e) { return UI.toast(e.message, 'err'); }
+    const user = AegisAPI.user() || {};
+    const isSupport = user.role === 'support' || user.role === 'admin';
+    const canRespond = isSupport && t.status !== 'closed';
+    const box = host.querySelector('#ticket-detail');
+    box.innerHTML = `
+      <div class="panel">
+        <div class="panel-head">
+          <h3>${UI.esc(t.subject)}</h3>
+          <span class="badge" style="margin-left:8px;--sc:${t.status === 'closed' ? 'var(--text-mute)' : 'var(--high)'}">${UI.esc(t.status)}</span>
+          <span class="sub" style="margin-left:auto">${UI.esc(t.creator_name || t.creator_email)} · ${UI.timeAgo(t.created_at)}</span>
+        </div>
+        <div class="panel-body">
+          <div class="section-label">Message</div>
+          <div class="prose">${UI.esc(t.message)}</div>
+          ${t.response ? `<div class="section-label mt-16">Support response</div>
+            <div class="prose">${UI.esc(t.response)}</div>
+            <div class="hint mt-8">by ${UI.esc(t.assigned_to_name || 'support')} · ${UI.timeAgo(t.updated_at || t.created_at)}</div>` : ''}
+          ${canRespond ? `
+            <div class="sep"></div>
+            <div class="field"><label for="t-response">Respond</label>
+              <textarea id="t-response" style="min-height:80px" maxlength="5000"
+                placeholder="Reply to the ticket…">${UI.esc(t.response || '')}</textarea></div>
+            <div class="row mt-16 wrap" style="gap:8px">
+              <button class="btn btn-primary" id="t-respond">${UI.icon('check', 14)} Send response</button>
+              <select id="t-status" style="max-width:170px">
+                ${TICKET_STATUSES.map(s => `<option value="${s}" ${s === t.status ? 'selected' : ''}>Status: ${s}</option>`).join('')}
+              </select>
+              <button class="btn" id="t-set-status">Update status</button>
+            </div>` : ''}
+          ${!isSupport ? `<div class="hint mt-16">Support staff will respond — you will get a notification.</div>` : ''}
+        </div>
+      </div>`;
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    const respondBtn = box.querySelector('#t-respond');
+    if (respondBtn) respondBtn.addEventListener('click', async () => {
+      const response = box.querySelector('#t-response').value.trim();
+      if (!response) return UI.toast('Write a response first', 'err');
+      try {
+        await AegisAPI.respondTicket(t.id, response);
+        UI.toast('Response sent', 'ok');
+        renderTickets(host);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+    const statusBtn = box.querySelector('#t-set-status');
+    if (statusBtn) statusBtn.addEventListener('click', async () => {
+      const status = box.querySelector('#t-status').value;
+      try {
+        await AegisAPI.ticketStatus(t.id, status);
+        UI.toast(`Status → ${status}`, 'ok');
+        renderTickets(host);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * notifications (PDF M14)
+   * ------------------------------------------------------------------ */
+  async function renderNotifications(host) {
+    const box = await AegisAPI.notifications();
+    host.innerHTML = `<div class="view">
+      <div class="panel">
+        <div class="panel-head"><h3>${UI.icon('alert', 15)} Notifications</h3>
+          <span class="sub">${box.unread} unread · ${box.items.length} shown</span>
+          <button class="btn btn-sm" id="n-all" style="margin-left:auto" ${box.unread ? '' : 'disabled'}>
+            ${UI.icon('check', 13)} Mark all read</button></div>
+        <div class="panel-body flush" id="n-list">
+          ${box.items.length ? box.items.map(n => `
+            <div class="list-row" data-notif="${n.id}" data-scan="${n.scan_id || ''}" style="cursor:${n.scan_id ? 'pointer' : 'default'};${n.is_read ? 'opacity:.55' : ''}">
+              <i class="sev-dot" style="background:${n.is_read ? 'var(--text-mute)' : 'var(--accent)'};flex:none"></i>
+              <div class="lr-main">
+                <div class="lr-title">${UI.esc(n.title)} ${n.is_read ? '' : '<span class="badge" style="--sc:var(--accent)">new</span>'}</div>
+                <div class="lr-meta">${UI.esc(n.message)} · ${UI.timeAgo(n.created_at)}</div>
+              </div>
+              ${n.scan_id ? `<span class="chev">${UI.icon('chev', 14)}</span>` : ''}
+            </div>`).join('') : UI.empty('No notifications yet', 'Run a scan or open a ticket to get updates')}
+        </div>
+      </div>
+    </div>`;
+
+    host.querySelector('#n-all').addEventListener('click', async () => {
+      try { await AegisAPI.markAllNotificationsRead(); UI.toast('All marked read', 'ok'); renderNotifications(host); refreshBell(); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    });
+    host.querySelectorAll('[data-notif]').forEach(row => row.addEventListener('click', async () => {
+      const scanId = row.dataset.scan;
+      try {
+        if (!row.dataset.read) { await AegisAPI.markNotificationRead(row.dataset.notif); row.dataset.read = '1'; refreshBell(); }
+        if (scanId) openScan(scanId);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    }));
+  }
+
+  /* ------------------------------------------------------------------ *
+   * admin console (PDF M2)
+   * ------------------------------------------------------------------ */
+  async function renderAdmin(host) {
+    const user = AegisAPI.user() || {};
+    if (user.role !== 'admin') {
+      host.innerHTML = `<div class="view">${UI.empty('Admin privileges required', 'Your role is ' + (user.role || 'unknown'))}</div>`;
+      return;
+    }
+    state.adminTab = state.adminTab || 'users';
+    host.innerHTML = `<div class="view">
+      <div class="tabs" id="admin-tabs" style="margin-bottom:14px">
+        <button class="tab" data-tab="users">Users</button>
+        <button class="tab" data-tab="languages">Languages</button>
+        <button class="tab" data-tab="scans">Analysis records</button>
+        <button class="tab" data-tab="projects">Projects</button>
+        <button class="tab" data-tab="logs">System activity</button>
+        <button class="tab" data-tab="tickets">Tickets</button>
+      </div>
+      <div id="admin-body">${UI.skeletonRows(5)}</div>
+    </div>`;
+    const body = host.querySelector('#admin-body');
+    const tabs = host.querySelectorAll('#admin-tabs .tab');
+    const show = async (tab) => {
+      state.adminTab = tab;
+      tabs.forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+      body.innerHTML = UI.skeletonRows(5);
+      try {
+        if (tab === 'users') await adminUsers(body);
+        else if (tab === 'languages') await adminLanguages(body);
+        else if (tab === 'scans') await adminScans(body);
+        else if (tab === 'projects') await adminProjects(body);
+        else if (tab === 'logs') await adminLogs(body);
+        else if (tab === 'tickets') await adminTickets(body);
+      } catch (e) { body.innerHTML = UI.empty('Could not load', e.message); }
+    };
+    tabs.forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
+    await show(state.adminTab);
+  }
+
+  async function adminUsers(body) {
+    const users = await AegisAPI.adminUsers();
+    body.innerHTML = `<div class="panel"><div class="panel-head"><h3>${users.length} users</h3></div>
+      <div class="panel-body flush">
+        ${users.map(u => `
+          <div class="list-row" style="cursor:default">
+            <div class="avatar">${UI.esc((u.full_name || 'U').slice(0, 1).toUpperCase())}</div>
+            <div class="lr-main">
+              <div class="lr-title">${UI.esc(u.full_name)} ${u.is_active ? '' : '<span class="badge" style="--sc:var(--critical)">disabled</span>'}</div>
+              <div class="lr-meta">${UI.esc(u.email)} · joined ${new Date(u.created_at).toLocaleDateString()}</div>
+            </div>
+            <select data-role-for="${u.id}" style="max-width:150px">
+              ${['user', 'developer', 'support', 'admin'].map(r =>
+                `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}
+            </select>
+            <button class="btn btn-sm" data-toggle-for="${u.id}" data-active="${u.is_active}">
+              ${u.is_active ? 'Disable' : 'Enable'}</button>
+          </div>`).join('')}
+      </div></div>`;
+    const me = AegisAPI.user() || {};
+    body.querySelectorAll('[data-role-for]').forEach(sel => sel.addEventListener('change', async () => {
+      if (sel.dataset.roleFor === me.id) { UI.toast('You cannot change your own role', 'err'); return renderAdmin(body.closest('.view').parentElement); }
+      try {
+        await AegisAPI.adminUpdateUser(sel.dataset.roleFor, { role: sel.value });
+        UI.toast(`Role → ${sel.value}`, 'ok');
+      } catch (e) { UI.toast(e.message, 'err'); renderAdmin(body.closest('.view').parentElement); }
+    }));
+    body.querySelectorAll('[data-toggle-for]').forEach(btn => btn.addEventListener('click', async () => {
+      if (btn.dataset.toggleFor === me.id) return UI.toast('You cannot deactivate your own account', 'err');
+      try {
+        await AegisAPI.adminUpdateUser(btn.dataset.toggleFor, { is_active: btn.dataset.active !== 'true' });
+        UI.toast('Updated', 'ok');
+        renderAdmin(body.closest('.view').parentElement);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    }));
+  }
+
+  async function adminLanguages(body) {
+    const rows = await AegisAPI.languages(false);
+    body.innerHTML = `<div class="grid g-split">
+      <div class="panel"><div class="panel-head"><h3>${rows.length} languages</h3>
+        <span class="sub">disabled = hidden from upload selection</span></div>
+        <div class="panel-body flush">
+          ${rows.map(l => `
+            <div class="list-row" style="cursor:default">
+              <div class="lr-main">
+                <div class="lr-title">${UI.esc(l.name)} ${l.enabled ? '' : '<span class="badge" style="--sc:var(--critical)">disabled</span>'}</div>
+                <div class="lr-meta mono">${UI.esc(l.file_extensions || '—')}</div>
+              </div>
+              <button class="btn btn-sm" data-lang-toggle="${l.id}" data-enabled="${l.enabled}">
+                ${l.enabled ? 'Disable' : 'Enable'}</button>
+              <button class="btn btn-ghost btn-icon" data-lang-del="${l.id}" title="Remove">${UI.icon('trash', 14)}</button>
+            </div>`).join('')}
+        </div></div>
+      <div class="panel" style="align-self:start"><div class="panel-head"><h3>Add engine language</h3></div>
+        <div class="panel-body">
+          <div class="field"><label for="l-name">Language name</label>
+            <input id="l-name" placeholder="python"></div>
+          <div class="field mt-16"><label for="l-ext">File extensions</label>
+            <input id="l-ext" class="input-mono" placeholder=".py,.pyw"></div>
+          <button class="btn btn-primary mt-16" id="l-add" style="width:100%">Add language</button>
+          <div class="hint mt-8">Only languages the engine can analyse are accepted — adding an unknown language is refused by the server.</div>
+        </div></div>
+    </div>`;
+    body.querySelectorAll('[data-lang-toggle]').forEach(btn => btn.addEventListener('click', async () => {
+      try {
+        await AegisAPI.updateLanguage(btn.dataset.langToggle, { enabled: btn.dataset.enabled !== 'true' });
+        UI.toast('Updated', 'ok'); renderAdmin(body.closest('.view').parentElement);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    }));
+    body.querySelectorAll('[data-lang-del]').forEach(btn => btn.addEventListener('click', async () => {
+      if (!confirm('Remove this language from the selection list?')) return;
+      try { await AegisAPI.deleteLanguage(btn.dataset.langDel); UI.toast('Removed', 'ok'); renderAdmin(body.closest('.view').parentElement); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    }));
+    body.querySelector('#l-add').addEventListener('click', async () => {
+      const name = body.querySelector('#l-name').value.trim();
+      const ext = body.querySelector('#l-ext').value.trim();
+      if (!name) return UI.toast('Enter a language name', 'err');
+      try {
+        await AegisAPI.createLanguage(name, ext);
+        UI.toast('Language added', 'ok'); renderAdmin(body.closest('.view').parentElement);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+  }
+
+  async function adminScans(body) {
+    const rows = await AegisAPI.adminScans();
+    body.innerHTML = `<div class="panel"><div class="panel-head"><h3>Analysis records</h3>
+      <span class="sub">${rows.length} scans across all users</span></div>
+      <div class="panel-body flush">
+        ${rows.length ? rows.map(s => `
+          <div class="list-row" data-scan="${s.id}">
+            ${UI.scoreChip(s.score, s.grade)}
+            <div class="lr-main">
+              <div class="lr-title">${UI.esc(s.target)}</div>
+              <div class="lr-meta">${UI.esc(s.owner_email)} · ${s.n_critical} critical · ${s.n_high} high · ${s.files_scanned} files · ${UI.timeAgo(s.created_at)}</div>
+            </div>
+            <span class="chev">${UI.icon('chev', 14)}</span>
+          </div>`).join('') : UI.empty('No scans yet')}
+      </div></div>`;
+    body.querySelectorAll('[data-scan]').forEach(el => el.addEventListener('click', () => openScan(el.dataset.scan)));
+  }
+
+  async function adminProjects(body) {
+    const rows = await AegisAPI.adminProjects();
+    body.innerHTML = `<div class="panel"><div class="panel-head"><h3>Projects</h3>
+      <span class="sub">${rows.length} across all users</span></div>
+      <div class="panel-body flush">
+        ${rows.length ? rows.map(p => `
+          <div class="list-row" style="cursor:default">
+            <div class="lr-main">
+              <div class="lr-title">${UI.esc(p.name)}</div>
+              <div class="lr-meta">${UI.esc(p.owner_name)} (${UI.esc(p.owner_email)}) · ${p.scan_count} scans${p.language ? ' · ' + UI.esc(p.language) : ''}</div>
+            </div>
+            <span class="hint">${UI.timeAgo(p.created_at)}</span>
+          </div>`).join('') : UI.empty('No projects yet')}
+      </div></div>`;
+  }
+
+  async function adminLogs(body) {
+    const rows = await AegisAPI.adminLogs();
+    body.innerHTML = `<div class="panel"><div class="panel-head"><h3>System activity</h3>
+      <span class="sub">${rows.length} events</span></div>
+      <div class="panel-body flush">
+        ${rows.length ? rows.map(l => `
+          <div class="list-row" style="cursor:default">
+            <span class="badge" style="--sc:var(--accent);flex:none;max-width:170px;overflow:hidden;text-overflow:ellipsis">${UI.esc(l.action)}</span>
+            <div class="lr-main">
+              <div class="lr-title" style="font-size:12.5px">${UI.esc(l.details)}</div>
+              <div class="lr-meta">${UI.esc(l.actor_email || 'system')}${l.ip_address ? ' · ' + UI.esc(l.ip_address) : ''} · ${UI.timeAgo(l.created_at)}</div>
+            </div>
+          </div>`).join('') : UI.empty('No activity recorded yet')}
+      </div></div>`;
+  }
+
+  async function adminTickets(body) {
+    const rows = await AegisAPI.adminTickets();
+    body.innerHTML = `<div class="panel"><div class="panel-head"><h3>All tickets</h3>
+      <span class="sub">${rows.length} total</span></div>
+      <div class="panel-body flush">
+        ${rows.length ? rows.map(t => `
+          <div class="list-row" style="cursor:default">
+            <span class="badge" style="--sc:${t.status === 'closed' ? 'var(--text-mute)' : 'var(--high)'};flex:none">${UI.esc(t.status)}</span>
+            <div class="lr-main">
+              <div class="lr-title">${UI.esc(t.subject)}</div>
+              <div class="lr-meta">${UI.esc(t.creator_name || t.creator_email)} · ${UI.timeAgo(t.created_at)}</div>
+            </div>
+          </div>`).join('') : UI.empty('No tickets')}
+      </div></div>`;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * profile (PDF DFD Developer 4.0)
+   * ------------------------------------------------------------------ */
+  async function renderProfile(host) {
+    const me = await AegisAPI.me();
+    host.innerHTML = `<div class="view">
+      <div class="grid g-split">
+        <div class="panel">
+          <div class="panel-head"><h3>${UI.icon('lock', 15)} Profile</h3></div>
+          <div class="panel-body">
+            <div class="grid g-2">
+              <div class="field"><label for="pr-name">Full name</label>
+                <input id="pr-name" value="${UI.esc(me.full_name)}" maxlength="120"></div>
+              <div class="field"><label>Email</label>
+                <input value="${UI.esc(me.email)}" disabled></div>
+            </div>
+            <div class="grid g-2 mt-16">
+              <div class="field"><label for="pr-phone">Phone</label>
+                <input id="pr-phone" value="${UI.esc(me.phone || '')}" maxlength="32" placeholder="+91 …"></div>
+              <div class="field"><label>Role</label>
+                <input value="${UI.esc(me.role)}" disabled></div>
+            </div>
+            <div class="field mt-16"><label for="pr-bio">Bio</label>
+              <textarea id="pr-bio" style="min-height:90px" maxlength="1000"
+                placeholder="A short line about you…">${UI.esc(me.bio || '')}</textarea></div>
+            <button class="btn btn-primary mt-16" id="pr-save" style="width:100%">Save profile</button>
+          </div>
+        </div>
+        <div class="panel" style="align-self:start">
+          <div class="panel-head"><h3>Account</h3></div>
+          <div class="panel-body">
+            <div class="prose">
+              <div class="row between" style="padding:6px 0"><span>Member since</span><b>${new Date(me.created_at).toLocaleDateString()}</b></div>
+              <div class="row between" style="padding:6px 0"><span>Status</span><b>${me.is_active ? 'Active' : 'Disabled'}</b></div>
+              <div class="row between" style="padding:6px 0"><span>Role</span><b>${UI.esc(me.role)}</b></div>
+            </div>
+            <div class="sep"></div>
+            <div class="hint">Roles are assigned by an administrator. Need a different role? Raise a support ticket.</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+    host.querySelector('#pr-save').addEventListener('click', async () => {
+      try {
+        await AegisAPI.updateProfile({
+          full_name: host.querySelector('#pr-name').value.trim(),
+          phone: host.querySelector('#pr-phone').value.trim(),
+          bio: host.querySelector('#pr-bio').value.trim(),
+        });
+        UI.toast('Profile saved', 'ok');
+        const u = AegisAPI.user();
+        if (u) {
+          u.full_name = host.querySelector('#pr-name').value.trim();
+          document.getElementById('user-name').textContent = u.full_name;
+          document.getElementById('user-avatar').textContent = (u.full_name || 'U').slice(0, 1).toUpperCase();
+        }
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -860,7 +1418,13 @@ curl -s ${base}/api/scans/snippet \\
       document.getElementById('user-name').textContent = u.full_name;
       document.getElementById('user-role').textContent = u.role;
       document.getElementById('user-avatar').textContent = (u.full_name || 'U').slice(0, 1).toUpperCase();
+      // PDF roles: Admin gets the admin console; everyone else never sees it
+      const isAdmin = u.role === 'admin';
+      document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
+      const label = document.getElementById('admin-nav-label');
+      if (label) label.style.display = isAdmin ? '' : 'none';
     }
+    refreshBell();
     const hash = location.hash.replace('#', '');
     if (hash.startsWith('scan/')) openScan(hash.slice(5));
     else go(PAGES[hash] ? hash : 'dashboard');
@@ -870,6 +1434,8 @@ curl -s ${base}/api/scans/snippet \\
     document.querySelectorAll('.nav-item').forEach(el =>
       el.addEventListener('click', () => go(el.dataset.view)));
     document.getElementById('quick-scan').addEventListener('click', () => go('scan'));
+    document.getElementById('bell').addEventListener('click', () => go('notifications'));
+    document.getElementById('nav-profile').addEventListener('click', () => go('profile'));
     document.getElementById('logout').addEventListener('click', () => {
       AegisAPI.logout();
       showAuth('login');

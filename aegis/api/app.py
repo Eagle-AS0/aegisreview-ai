@@ -14,7 +14,7 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -22,10 +22,31 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..db import Finding, Project, Scan, ScanStatus, SessionLocal, User, UserRole, init_db, utcnow
+from ..db import (
+    AIRecommendation,
+    Finding,
+    Project,
+    ProjectFile,
+    ProjectHealthScore,
+    Report,
+    Scan,
+    ScanStatus,
+    SessionLocal,
+    SupportedLanguage,
+    SystemLog,
+    SystemNotification,
+    SupportTicket,
+    TicketStatus,
+    User,
+    UserRole,
+    init_db,
+    utcnow,
+)
+from .. import ai as ai_module
 from ..engine import rules as rule_registry
 from ..engine.analyzer import ENGINE_VERSION, analyze_source, scan_path
 from ..engine.exporters import export as export_report
+from ..engine.languages import EXT_MAP, SUPPORTED as ENGINE_LANGUAGES
 from ..engine.models import ScanResult
 from ..engine.policy import Policy
 from ..engine.rules import RULES
@@ -35,6 +56,7 @@ from ..security import (
     CurrentUser,
     Db,
     OptionalUser,
+    SupportUser,
     access_token,
     decode,
     hash_password,
@@ -42,6 +64,15 @@ from ..security import (
     verify_password,
 )
 from .schemas import (
+    AdminUserUpdate,
+    AIRecommendationOut,
+    AIReviewIn,
+    HealthScoreOut,
+    LanguageIn,
+    LanguageOut,
+    LanguageUpdate,
+    NotificationOut,
+    ProfileIn,
     RepoScanIn,
     FindingOut,
     LoginIn,
@@ -49,11 +80,17 @@ from .schemas import (
     ProjectOut,
     RefreshIn,
     RegisterIn,
+    ReportIn,
+    ReportOut,
     RuleOut,
     ScanDetail,
     ScanSummary,
     SnippetIn,
     StatsOut,
+    TicketIn,
+    TicketOut,
+    TicketRespondIn,
+    TicketStatusIn,
     TokenOut,
     TriageIn,
     UserOut,
@@ -65,6 +102,7 @@ STATIC_DIR = BASE_DIR / "static"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    seed_supported_languages()
     if settings.SEED_DEMO:
         seed_demo()
     yield
@@ -149,6 +187,28 @@ def persist_scan(db: Session, result: ScanResult, *, target: str, kind: str,
                 ),
             )
         )
+
+    # PDF M11: project health score history, one row per completed scan
+    if project_id:
+        db.add(
+            ProjectHealthScore(
+                project_id=project_id, scan_id=scan.id,
+                score=result.score, grade=result.grade,
+            )
+        )
+
+    # PDF M14: notify the owner that the analysis finished
+    total = sum(result.counts.values())
+    notify(
+        db, owner.id,
+        "Analysis complete",
+        f"{target} — score {result.score}/100 ({total} finding{'s' if total != 1 else ''})",
+        scan_id=scan.id,
+    )
+    log_action(
+        db, owner, "scan.completed",
+        f"{kind} scan of {target}: score {result.score}/100, {total} findings",
+    )
     db.commit()
     db.refresh(scan)
     return scan
@@ -213,11 +273,23 @@ def result_to_transient_detail(result: ScanResult, target: str) -> ScanDetail:
 
 def scan_to_detail(scan: Scan) -> ScanDetail:
     result = rebuild_result(scan)
+    files_meta = [
+        {
+            "file_name": pf.file_name,
+            "file_type": pf.file_type,
+            "upload_type": pf.upload_type,
+            "programming_language": pf.programming_language,
+            "file_size": pf.file_size,
+            "analysis_status": pf.analysis_status,
+            "uploaded_at": pf.uploaded_at.isoformat() if pf.uploaded_at else None,
+        }
+        for pf in scan.project_files
+    ]
     return ScanDetail(
         **ScanSummary.model_validate(scan).model_dump(),
         findings=[FindingOut.from_orm_finding(f) for f in scan.findings],
         rule_breakdown=result.rule_breakdown(),
-        meta={"counts": scan.counts},
+        meta={"counts": scan.counts, "project_files": files_meta},
     )
 
 
@@ -228,24 +300,120 @@ def owned_scan(db: Session, scan_id: str, user: User) -> Scan:
     return scan
 
 
+def owned_project(db: Session, project_id: str, user: User) -> Project:
+    """Project lookup with ownership check — closes the project_id IDOR."""
+    p = db.get(Project, project_id)
+    if not p or (p.owner_id != user.id and user.role != UserRole.ADMIN):
+        raise HTTPException(404, "Project not found")
+    return p
+
+
+def db_get_language(db: Session, name: str) -> SupportedLanguage | None:
+    return db.query(SupportedLanguage).filter(
+        func.lower(SupportedLanguage.name) == name.lower()
+    ).first()
+
+
+def _validate_language(db: Session, language: str | None) -> str | None:
+    """Reject unknown/disabled languages for explicit selection (PDF M15)."""
+    if not language:
+        return None
+    lang = language.strip().lower()
+    if lang not in {l.lower() for l in ENGINE_LANGUAGES}:
+        raise HTTPException(400, f"Unsupported language '{language}'")
+    row = db_get_language(db, lang)
+    if row is not None and not row.enabled:
+        raise HTTPException(400, f"Language '{language}' is disabled by an administrator")
+    return lang
+
+
+def log_action(
+    db: Session,
+    actor: User | None,
+    action: str,
+    details: str = "",
+    request: Request | None = None,
+) -> None:
+    """Record an entry in system_logs (PDF §4.1.7) — admin monitoring."""
+    ip = None
+    if request is not None and request.client is not None:
+        ip = request.client.host
+    db.add(
+        SystemLog(
+            actor_id=actor.id if actor else None,
+            role=actor.role.value if actor else "",
+            action=action[:80],
+            details=details[:2000],
+            ip_address=ip,
+        )
+    )
+
+
+def notify(
+    db: Session, user_id: str, title: str, message: str, scan_id: str | None = None
+) -> None:
+    """Queue a system notification (PDF M14). Caller commits."""
+    db.add(
+        SystemNotification(
+            user_id=user_id,
+            scan_id=scan_id,
+            title=title[:100],
+            message=message[:500],
+        )
+    )
+
+
+def ticket_out(t: SupportTicket) -> TicketOut:
+    out = TicketOut.model_validate(t)
+    out.creator_name = t.creator.full_name if t.creator else None
+    out.creator_email = t.creator.email if t.creator else None
+    out.assigned_to_name = t.assigned_to.full_name if t.assigned_to else None
+    return out
+
+
+def seed_supported_languages() -> None:
+    """Idempotently mirror the engine's language registry into supported_languages."""
+    db = SessionLocal()
+    try:
+        existing = {
+            l.name.lower() for l in db.query(SupportedLanguage).all()
+        }
+        for lang in sorted(ENGINE_LANGUAGES):
+            if lang.lower() in existing:
+                continue
+            exts = sorted(e for e, l in EXT_MAP.items() if l.lower() == lang.lower())
+            db.add(
+                SupportedLanguage(
+                    name=lang,
+                    file_extensions=",".join(exts)[:255],
+                    enabled=True,
+                )
+            )
+        db.commit()
+    finally:
+        db.close()
+
+
 # --------------------------------------------------------------------------- #
 # auth
 # --------------------------------------------------------------------------- #
 @app.post("/api/auth/register", response_model=TokenOut, status_code=201, tags=["auth"])
-def register(payload: RegisterIn, db: Db):
+def register(payload: RegisterIn, db: Db, request: Request):
     if not settings.ALLOW_REGISTRATION:
         raise HTTPException(403, "Registration is disabled")
     if db.query(User).filter(func.lower(User.email) == payload.email.lower()).first():
         raise HTTPException(409, "An account with this email already exists")
+    # first user becomes admin so a fresh install is manageable
+    first_user = db.query(User).count() == 0
     user = User(
         email=payload.email.lower(),
         full_name=payload.full_name.strip(),
         hashed_password=hash_password(payload.password),
+        role=UserRole.ADMIN if first_user else UserRole.USER,
     )
-    # first user becomes admin so a fresh install is manageable
-    if db.query(User).count() == 0:
-        user.role = UserRole.ADMIN
     db.add(user)
+    log_action(db, None, "auth.register",
+               f"New account: {user.email} (role {user.role.value})", request)
     db.commit()
     db.refresh(user)
     return TokenOut(
@@ -255,12 +423,20 @@ def register(payload: RegisterIn, db: Db):
 
 
 @app.post("/api/auth/login", response_model=TokenOut, tags=["auth"])
-def login(payload: LoginIn, db: Db):
+def login(payload: LoginIn, db: Db, request: Request):
     user = db.query(User).filter(func.lower(User.email) == payload.email.lower()).first()
     if not user or not verify_password(payload.password, user.hashed_password):
+        log_action(db, None, "auth.login_failed",
+                   f"Failed login for {payload.email.lower()}", request)
+        db.commit()
         raise HTTPException(401, "Incorrect email or password")
     if not user.is_active:
+        log_action(db, None, "auth.login_blocked",
+                   f"Disabled account login attempt: {user.email}", request)
+        db.commit()
         raise HTTPException(403, "This account is disabled")
+    log_action(db, user, "auth.login", f"Signed in as {user.email}", request)
+    db.commit()
     return TokenOut(
         access_token=access_token(user), refresh_token=refresh_token(user),
         user=UserOut.model_validate(user),
@@ -286,6 +462,27 @@ def me(user: CurrentUser):
     return UserOut.model_validate(user)
 
 
+@app.patch("/api/auth/profile", response_model=UserOut, tags=["auth"])
+def update_profile(payload: ProfileIn, db: Db, user: CurrentUser, request: Request):
+    """PDF DFD Developer 4.0 — update own profile (name, phone, bio)."""
+    changed: list[str] = []
+    if payload.full_name is not None:
+        user.full_name = payload.full_name.strip()
+        changed.append("full_name")
+    if payload.phone is not None:
+        user.phone = payload.phone.strip() or None
+        changed.append("phone")
+    if payload.bio is not None:
+        user.bio = payload.bio.strip() or None
+        changed.append("bio")
+    if changed:
+        log_action(db, user, "user.profile_updated",
+                   f"Profile fields updated: {', '.join(changed)}", request)
+        db.commit()
+        db.refresh(user)
+    return UserOut.model_validate(user)
+
+
 # --------------------------------------------------------------------------- #
 # scanning
 # --------------------------------------------------------------------------- #
@@ -294,14 +491,20 @@ def scan_snippet(payload: SnippetIn, db: Db, user: OptionalUser):
     """Scan a code snippet. Works without auth (ephemeral demo scans go to a guest user)."""
     clean = payload.code[:400_000]
     name = payload.filename or "snippet.py"
-    report = analyze_source(clean, name, payload.language)
+    language = _validate_language(db, payload.language)
+    project_id = None
+    if user is not None and payload.project_id:
+        # ownership check: never attach a scan to someone else's project
+        owned_project(db, payload.project_id, user)
+        project_id = payload.project_id
+    report = analyze_source(clean, name, language)
     result = ScanResult(files=[report], duration_ms=0, rules_evaluated=len(RULES),
                         engine_version=ENGINE_VERSION)
     if user is None:
         # anonymous: return the report without writing anything
         return result_to_transient_detail(result, name)
     scan = persist_scan(db, result, target=name, kind="snippet",
-                        owner=user, project_id=payload.project_id)
+                        owner=user, project_id=project_id)
     return scan_to_detail(scan)
 
 
@@ -309,17 +512,30 @@ def scan_snippet(payload: SnippetIn, db: Db, user: OptionalUser):
 async def scan_upload(
     db: Db,
     user: CurrentUser,
+    request: Request,
     file: UploadFile = File(...),
     project_id: str | None = Form(default=None),
+    language: str | None = Form(default=None),
 ):
-    """Upload a single file or a .zip archive of a project."""
+    """Upload a single file or a .zip archive of a project.
+
+    ``language`` optionally forces detection for single-file uploads (PDF M15:
+    users select a supported language). ZIP archives are multi-language and
+    always auto-detected per file.
+    """
+    selected_language = _validate_language(db, language)
+    if project_id:
+        owned_project(db, project_id, user)
+
     data = await file.read()
     limit = settings.MAX_UPLOAD_MB * 1024 * 1024 * (10 if (file.filename or "").endswith(".zip") else 1)
     if len(data) > limit:
         raise HTTPException(413, f"File exceeds the {limit // (1024*1024)} MB limit")
 
     name = (file.filename or "upload.txt").split("/")[-1]
+    upload_type = "file"
     if name.lower().endswith(".zip"):
+        upload_type = "zip"
         tmp = Path(tempfile.mkdtemp(prefix="aegis_"))
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as zf:
@@ -344,11 +560,31 @@ async def scan_upload(
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             text = data.decode("latin-1", errors="replace")
-        report = analyze_source(text, name)
+        report = analyze_source(text, name, selected_language)
         result = ScanResult(files=[report], rules_evaluated=len(RULES), engine_version=ENGINE_VERSION)
         kind, target_name = "upload", name
 
     scan = persist_scan(db, result, target=target_name, kind=kind, owner=user, project_id=project_id)
+
+    # PDF §4.1.10 project_files: retain upload metadata (payload itself is
+    # analysed in temp storage and discarded)
+    languages_seen = sorted({f.language for f in result.scannable_files if f.language != "unknown"})
+    db.add(
+        ProjectFile(
+            scan_id=scan.id,
+            project_id=project_id,
+            user_id=user.id,
+            file_name=name[:255],
+            file_type=Path(name).suffix.lower()[:100],
+            programming_language=(selected_language or ",".join(languages_seen))[:100] or None,
+            file_size=len(data),
+            upload_type=upload_type,
+            analysis_status="complete",
+        )
+    )
+    log_action(db, user, "scan.upload",
+               f"{upload_type} upload {name}: score {scan.score}/100", request)
+    db.commit()
     return scan_to_detail(scan)
 
 
@@ -370,9 +606,11 @@ def _throttle_repo(user_id: str) -> None:
 
 
 @app.post("/api/scans/repo", response_model=ScanDetail, tags=["scans"])
-def scan_repo(payload: RepoScanIn, db: Db, user: CurrentUser):
+def scan_repo(payload: RepoScanIn, db: Db, user: CurrentUser, request: Request):
     """Shallow-clone a public repository from an allowlisted forge and analyse it."""
     _throttle_repo(user.id)
+    if payload.project_id:
+        owned_project(db, payload.project_id, user)
     try:
         info = repofetch.clone(payload.url)
     except repofetch.RepoError as exc:
@@ -386,6 +624,9 @@ def scan_repo(payload: RepoScanIn, db: Db, user: CurrentUser):
             db, result, target=info.label, kind="repo", owner=user,
             project_id=payload.project_id,
         )
+        log_action(db, user, "scan.repo",
+                   f"Repository scan {info.label}: score {scan.score}/100", request)
+        db.commit()
         detail = scan_to_detail(scan)
         detail.meta = {
             **(detail.meta or {}),
@@ -439,13 +680,9 @@ def triage_finding(finding_id: str, payload: TriageIn, db: Db, user: CurrentUser
 @app.get("/api/scans/{scan_id}/export", tags=["scans"])
 def export_scan(scan_id: str, db: Db, user: CurrentUser, fmt: str = Query("html")):
     scan = owned_scan(db, scan_id, user)
-    content, media = export_report(rebuild_result(scan), fmt, title=f"AegisReview — {scan.target}")
-    ext = {"sarif": "sarif", "json": "json", "markdown": "md", "md": "md"}.get(fmt, "html")
-    return Response(
-        content=content,
-        media_type=media,
-        headers={"Content-Disposition": f'attachment; filename="aegis-{scan.id[:8]}.{ext}"'},
-    )
+    if fmt not in ("html", "json", "markdown", "md", "sarif"):
+        raise HTTPException(400, "Unsupported format — use html, json, markdown or sarif")
+    return _report_response(db, scan, user, fmt)
 
 
 # --------------------------------------------------------------------------- #
@@ -540,12 +777,387 @@ def create_project(payload: ProjectIn, db: Db, user: CurrentUser):
 
 
 @app.delete("/api/projects/{project_id}", status_code=204, tags=["projects"])
-def delete_project(project_id: str, db: Db, user: CurrentUser):
-    p = db.get(Project, project_id)
-    if not p or p.owner_id != user.id:
-        raise HTTPException(404, "Project not found")
+def delete_project(project_id: str, db: Db, user: CurrentUser, request: Request):
+    p = owned_project(db, project_id, user)
+    log_action(db, user, "project.deleted", f"Deleted project {p.name}", request)
     db.delete(p)
     db.commit()
+
+
+@app.get("/api/projects/{project_id}/health", response_model=list[HealthScoreOut], tags=["projects"])
+def project_health(project_id: str, db: Db, user: CurrentUser):
+    """PDF M11: project health score history (one row per analysis)."""
+    owned_project(db, project_id, user)
+    rows = (
+        db.query(ProjectHealthScore)
+        .filter(ProjectHealthScore.project_id == project_id)
+        .order_by(ProjectHealthScore.computed_at.desc())
+        .limit(100)
+        .all()
+    )
+    return [HealthScoreOut.model_validate(r) for r in rows]
+
+
+# --------------------------------------------------------------------------- #
+# reports (PDF M13 — generate + history; downloads reuse the export pipeline)
+# --------------------------------------------------------------------------- #
+def _report_response(db: Session, scan: Scan, user: User, fmt: str) -> Response:
+    content, media = export_report(rebuild_result(scan), fmt, title=f"AegisReview — {scan.target}")
+    ext = {"sarif": "sarif", "json": "json", "markdown": "md", "md": "md"}.get(fmt, "html")
+    db.add(
+        Report(
+            scan_id=scan.id, user_id=user.id,
+            title=f"Report — {scan.target}"[:255], format=ext if ext != "md" else "markdown",
+        )
+    )
+    db.commit()
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="aegis-{scan.id[:8]}.{ext}"'},
+    )
+
+
+@app.post("/api/scans/{scan_id}/reports", tags=["reports"])
+def generate_report(scan_id: str, payload: ReportIn, db: Db, user: CurrentUser, request: Request):
+    scan = owned_scan(db, scan_id, user)
+    resp = _report_response(db, scan, user, payload.format)
+    log_action(db, user, "report.generated",
+               f"{payload.format} report for {scan.target}", request)
+    db.commit()
+    return resp
+
+
+@app.get("/api/reports", response_model=list[ReportOut], tags=["reports"])
+def list_reports(db: Db, user: CurrentUser):
+    rows = (
+        db.query(Report)
+        .filter(Report.user_id == user.id)
+        .order_by(Report.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    return [ReportOut.model_validate(r) for r in rows]
+
+
+@app.get("/api/reports/{report_id}", tags=["reports"])
+def download_report(report_id: str, db: Db, user: CurrentUser):
+    r = db.get(Report, report_id)
+    if not r or (r.user_id != user.id and user.role != UserRole.ADMIN):
+        raise HTTPException(404, "Report not found")
+    scan = owned_scan(db, r.scan_id, user)
+    content, media = export_report(rebuild_result(scan), r.format, title=f"AegisReview — {scan.target}")
+    ext = "md" if r.format == "markdown" else r.format
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="aegis-report-{r.id[:8]}.{ext}"'},
+    )
+
+
+# --------------------------------------------------------------------------- #
+# support tickets (PDF M4 — DFD Level 1 Support; statuses per §4.1.6)
+# --------------------------------------------------------------------------- #
+def _visible_ticket(db: Session, ticket_id: str, user: User) -> SupportTicket:
+    t = db.get(SupportTicket, ticket_id)
+    if not t:
+        raise HTTPException(404, "Ticket not found")
+    if user.role in (UserRole.ADMIN, UserRole.SUPPORT):
+        return t
+    if t.creator_id == user.id:
+        return t
+    if user.role == UserRole.DEVELOPER and t.assigned_to_id == user.id:
+        return t
+    # never leak existence of other users' tickets
+    raise HTTPException(404, "Ticket not found")
+
+
+@app.post("/api/tickets", response_model=TicketOut, status_code=201, tags=["tickets"])
+def create_ticket(payload: TicketIn, db: Db, user: CurrentUser, request: Request):
+    t = SupportTicket(creator_id=user.id, subject=payload.subject.strip(),
+                      message=payload.message.strip())
+    db.add(t)
+    db.flush()
+    # PDF DFD: users/admins raise tickets → support staff are notified
+    supporters = (
+        db.query(User)
+        .filter(User.role.in_([UserRole.SUPPORT, UserRole.ADMIN]), User.is_active.is_(True))
+        .all()
+    )
+    for s in supporters:
+        if s.id != user.id:
+            notify(db, s.id, "New support ticket", t.subject)
+    log_action(db, user, "ticket.created", f"Ticket: {t.subject}", request)
+    db.commit()
+    db.refresh(t)
+    return ticket_out(t)
+
+
+@app.get("/api/tickets", response_model=list[TicketOut], tags=["tickets"])
+def list_tickets(db: Db, user: CurrentUser):
+    q = db.query(SupportTicket)
+    if user.role in (UserRole.ADMIN, UserRole.SUPPORT):
+        pass  # support sees the queue
+    elif user.role == UserRole.DEVELOPER:
+        q = q.filter(
+            (SupportTicket.creator_id == user.id)
+            | (SupportTicket.assigned_to_id == user.id)
+        )
+    else:
+        q = q.filter(SupportTicket.creator_id == user.id)
+    rows = q.order_by(SupportTicket.created_at.desc()).limit(200).all()
+    return [ticket_out(t) for t in rows]
+
+
+@app.get("/api/tickets/{ticket_id}", response_model=TicketOut, tags=["tickets"])
+def get_ticket(ticket_id: str, db: Db, user: CurrentUser):
+    return ticket_out(_visible_ticket(db, ticket_id, user))
+
+
+@app.post("/api/tickets/{ticket_id}/respond", response_model=TicketOut, tags=["tickets"])
+def respond_ticket(ticket_id: str, payload: TicketRespondIn, db: Db,
+                   user: SupportUser, request: Request):
+    """PDF DFD Support 4.0 — Send Response (status → responded)."""
+    t = db.get(SupportTicket, ticket_id)
+    if not t:
+        raise HTTPException(404, "Ticket not found")
+    if t.status == TicketStatus.CLOSED:
+        raise HTTPException(409, "This ticket is closed")
+    t.response = payload.response.strip()
+    t.status = TicketStatus.RESPONDED
+    if t.assigned_to_id is None:
+        t.assigned_to_id = user.id
+    notify(db, t.creator_id, "Ticket responded",
+           f"'{t.subject}' — the support team replied", scan_id=None)
+    log_action(db, user, "ticket.responded", f"Ticket: {t.subject}", request)
+    db.commit()
+    db.refresh(t)
+    return ticket_out(t)
+
+
+@app.patch("/api/tickets/{ticket_id}/status", response_model=TicketOut, tags=["tickets"])
+def update_ticket_status(ticket_id: str, payload: TicketStatusIn, db: Db,
+                         user: SupportUser, request: Request):
+    """PDF DFD Support 3.0/5.0 — set status (open, responded, forwarded, closed)."""
+    t = db.get(SupportTicket, ticket_id)
+    if not t:
+        raise HTTPException(404, "Ticket not found")
+    new_status = TicketStatus(payload.status)
+    old = t.status
+    t.status = new_status
+    if new_status == TicketStatus.FORWARDED and t.assigned_to_id is None:
+        t.assigned_to_id = user.id
+    if old != new_status:
+        notify(db, t.creator_id, "Ticket status changed",
+               f"'{t.subject}' → {new_status.value}")
+        log_action(db, user, "ticket.status",
+                   f"Ticket '{t.subject}': {old.value} → {new_status.value}", request)
+        db.commit()
+        db.refresh(t)
+    return ticket_out(t)
+
+
+# --------------------------------------------------------------------------- #
+# system notifications (PDF M14)
+# --------------------------------------------------------------------------- #
+@app.get("/api/notifications", tags=["notifications"])
+def list_notifications(db: Db, user: CurrentUser, unread_only: bool = False):
+    q = db.query(SystemNotification).filter(SystemNotification.user_id == user.id)
+    if unread_only:
+        q = q.filter(SystemNotification.is_read.is_(False))
+    rows = q.order_by(SystemNotification.created_at.desc()).limit(50).all()
+    unread = (
+        db.query(func.count(SystemNotification.id))
+        .filter(SystemNotification.user_id == user.id, SystemNotification.is_read.is_(False))
+        .scalar()
+        or 0
+    )
+    return {
+        "items": [NotificationOut.model_validate(r) for r in rows],
+        "unread": unread,
+    }
+
+
+@app.post("/api/notifications/{notification_id}/read", tags=["notifications"])
+def mark_notification_read(notification_id: str, db: Db, user: CurrentUser):
+    n = db.get(SystemNotification, notification_id)
+    if not n or n.user_id != user.id:
+        raise HTTPException(404, "Notification not found")
+    n.is_read = True
+    db.commit()
+    return {"ok": True, "unread": _unread_count(db, user.id)}
+
+
+@app.post("/api/notifications/read-all", tags=["notifications"])
+def mark_all_notifications_read(db: Db, user: CurrentUser):
+    db.query(SystemNotification).filter(
+        SystemNotification.user_id == user.id, SystemNotification.is_read.is_(False)
+    ).update({"is_read": True}, synchronize_session=False)
+    db.commit()
+    return {"ok": True, "unread": 0}
+
+
+def _unread_count(db: Session, user_id: str) -> int:
+    return (
+        db.query(func.count(SystemNotification.id))
+        .filter(SystemNotification.user_id == user_id, SystemNotification.is_read.is_(False))
+        .scalar()
+        or 0
+    )
+
+
+# --------------------------------------------------------------------------- #
+# supported languages (PDF M15 — selectable at upload, admin-managed)
+# --------------------------------------------------------------------------- #
+@app.get("/api/languages", response_model=list[LanguageOut], tags=["languages"])
+def list_languages(db: Db, user: CurrentUser, enabled_only: bool = True):
+    q = db.query(SupportedLanguage)
+    if enabled_only:
+        q = q.filter(SupportedLanguage.enabled.is_(True))
+    rows = q.order_by(SupportedLanguage.name).all()
+    engine = {l.lower() for l in ENGINE_LANGUAGES}
+    return [
+        LanguageOut(
+            id=r.id, name=r.name, file_extensions=r.file_extensions,
+            enabled=r.enabled, engine_supported=r.name.lower() in engine,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@app.post("/api/admin/languages", response_model=LanguageOut, status_code=201, tags=["admin"])
+def create_language(payload: LanguageIn, db: Db, _: AdminUser, request: Request):
+    name = payload.name.strip()
+    engine = {l.lower() for l in ENGINE_LANGUAGES}
+    if name.lower() not in engine:
+        # no fake capability: only languages the engine can actually analyse
+        raise HTTPException(
+            400,
+            f"'{name}' is not supported by the analysis engine. "
+            f"Engine languages: {', '.join(sorted(ENGINE_LANGUAGES))}.",
+        )
+    if db_get_language(db, name):
+        raise HTTPException(409, "That language already exists")
+    row = SupportedLanguage(name=name, file_extensions=payload.file_extensions,
+                            enabled=payload.enabled)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return LanguageOut(id=row.id, name=row.name, file_extensions=row.file_extensions,
+                       enabled=row.enabled, engine_supported=True,
+                       created_at=row.created_at)
+
+
+@app.patch("/api/admin/languages/{language_id}", response_model=LanguageOut, tags=["admin"])
+def update_language(language_id: str, payload: LanguageUpdate, db: Db,
+                    _: AdminUser, request: Request):
+    row = db.get(SupportedLanguage, language_id)
+    if not row:
+        raise HTTPException(404, "Language not found")
+    if payload.enabled is not None:
+        row.enabled = payload.enabled
+    if payload.file_extensions is not None:
+        row.file_extensions = payload.file_extensions
+    db.commit()
+    db.refresh(row)
+    engine = {l.lower() for l in ENGINE_LANGUAGES}
+    return LanguageOut(id=row.id, name=row.name, file_extensions=row.file_extensions,
+                       enabled=row.enabled, engine_supported=row.name.lower() in engine,
+                       created_at=row.created_at)
+
+
+@app.delete("/api/admin/languages/{language_id}", status_code=204, tags=["admin"])
+def delete_language(language_id: str, db: Db, _: AdminUser, request: Request):
+    row = db.get(SupportedLanguage, language_id)
+    if not row:
+        raise HTTPException(404, "Language not found")
+    db.delete(row)
+    db.commit()
+
+
+# --------------------------------------------------------------------------- #
+# AI recommendations (PDF M10 — opt-in, consent-gated, config-required)
+# --------------------------------------------------------------------------- #
+_AI_HOURLY_LIMIT = 10
+_ai_calls: dict[str, list[float]] = {}
+
+
+@app.get("/api/ai/status", tags=["ai"])
+def ai_review_status():
+    """Public config status — never exposes key material."""
+    return ai_module.ai_status()
+
+
+@app.post("/api/scans/{scan_id}/ai-review", response_model=list[AIRecommendationOut], tags=["ai"])
+def run_ai_review(scan_id: str, payload: AIReviewIn, db: Db,
+                  user: CurrentUser, request: Request):
+    scan = owned_scan(db, scan_id, user)
+
+    # consent is validated before configuration so the contract is testable
+    if not payload.consent:
+        raise HTTPException(
+            400,
+            "Explicit consent is required: scan-derived data would be sent to the AI provider.",
+        )
+    if not settings.ai_configured:
+        raise HTTPException(
+            503,
+            "AI analysis is not configured on this server. "
+            "Set AI_ENABLED=true and AI_API_KEY (see .env.example).",
+        )
+
+    # cost control: same pattern as the repository-scan throttle
+    now = time.time()
+    calls = [t for t in _ai_calls.get(user.id, []) if now - t < 3600]
+    if len(calls) >= _AI_HOURLY_LIMIT:
+        raise HTTPException(429, f"AI review limit reached ({_AI_HOURLY_LIMIT}/hour).")
+    calls.append(now)
+    _ai_calls[user.id] = calls
+
+    findings = [FindingOut.from_orm_finding(f).model_dump() for f in scan.findings]
+    scan_meta = {
+        "target": scan.target, "score": scan.score, "grade": scan.grade,
+        "verdict": scan.verdict, "n_critical": scan.n_critical, "n_high": scan.n_high,
+        "n_medium": scan.n_medium, "n_low": scan.n_low, "n_info": scan.n_info,
+    }
+    try:
+        recs = ai_module.review(scan_meta, findings, consent=True)
+    except ai_module.AIUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+    except ai_module.AIError as exc:
+        raise HTTPException(502, str(exc)) from None
+
+    for r in recs:
+        db.add(
+            AIRecommendation(
+                scan_id=scan.id, user_id=user.id, title=r["title"],
+                message=r["message"], severity=r["severity"],
+                file=r["file"], line=r["line"], source="ai",
+            )
+        )
+    log_action(db, user, "ai.review",
+               f"AI review for {scan.target}: {len(recs)} recommendations", request)
+    db.commit()
+    rows = (
+        db.query(AIRecommendation)
+        .filter(AIRecommendation.scan_id == scan.id)
+        .order_by(AIRecommendation.created_at.desc())
+        .all()
+    )
+    return [AIRecommendationOut.model_validate(r) for r in rows]
+
+
+@app.get("/api/scans/{scan_id}/recommendations", response_model=list[AIRecommendationOut], tags=["ai"])
+def list_ai_recommendations(scan_id: str, db: Db, user: CurrentUser):
+    scan = owned_scan(db, scan_id, user)
+    rows = (
+        db.query(AIRecommendation)
+        .filter(AIRecommendation.scan_id == scan.id)
+        .order_by(AIRecommendation.created_at.desc())
+        .all()
+    )
+    return [AIRecommendationOut.model_validate(r) for r in rows]
 
 
 # --------------------------------------------------------------------------- #
@@ -598,10 +1210,131 @@ def admin_overview(db: Db, _: AdminUser):
         "users": db.query(func.count(User.id)).scalar(),
         "scans": db.query(func.count(Scan.id)).scalar(),
         "findings": db.query(func.count(Finding.id)).scalar(),
+        "projects": db.query(func.count(Project.id)).scalar(),
+        "tickets": db.query(func.count(SupportTicket.id)).scalar(),
+        "open_tickets": db.query(func.count(SupportTicket.id))
+        .filter(SupportTicket.status == TicketStatus.OPEN).scalar(),
+        "languages": db.query(func.count(SupportedLanguage.id))
+        .filter(SupportedLanguage.enabled.is_(True)).scalar(),
+        "reports": db.query(func.count(Report.id)).scalar(),
+        "notifications": db.query(func.count(SystemNotification.id)).scalar(),
         "avg_score": round(db.query(func.avg(Scan.score)).scalar() or 100, 1),
         "engine_version": ENGINE_VERSION,
         "rules": len(RULES),
     }
+
+
+# --------------------------------------------------------------------------- #
+# admin management (PDF M2 — users, projects, analysis records, languages, logs)
+# --------------------------------------------------------------------------- #
+@app.get("/api/admin/users", response_model=list[UserOut], tags=["admin"])
+def admin_list_users(db: Db, _: AdminUser):
+    rows = db.query(User).order_by(User.created_at.desc()).all()
+    return [UserOut.model_validate(u) for u in rows]
+
+
+@app.patch("/api/admin/users/{user_id}", response_model=UserOut, tags=["admin"])
+def admin_update_user(user_id: str, payload: AdminUserUpdate, db: Db,
+                      admin: AdminUser, request: Request):
+    target = db.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    changes: dict[str, str] = {}
+    if payload.role is not None and payload.role != target.role.value:
+        # never let an admin lock themselves out or silently lose admin
+        if target.id == admin.id:
+            raise HTTPException(400, "You cannot change your own role")
+        target.role = UserRole(payload.role)
+        changes["role"] = payload.role
+    if payload.is_active is not None and payload.is_active != target.is_active:
+        if target.id == admin.id and payload.is_active is False:
+            raise HTTPException(400, "You cannot deactivate your own account")
+        target.is_active = payload.is_active
+        changes["is_active"] = str(payload.is_active)
+    if payload.full_name is not None:
+        target.full_name = payload.full_name.strip()
+        changes["full_name"] = target.full_name
+    if not changes:
+        return UserOut.model_validate(target)
+    log_action(
+        db, admin, "admin.user_updated",
+        f"Updated {target.email}: " + ", ".join(f"{k}={v}" for k, v in changes.items()),
+        request,
+    )
+    db.commit()
+    db.refresh(target)
+    return UserOut.model_validate(target)
+
+
+@app.get("/api/admin/projects", tags=["admin"])
+def admin_list_projects(db: Db, _: AdminUser):
+    rows = (
+        db.query(Project, User.email, User.full_name)
+        .join(User, Project.owner_id == User.id)
+        .order_by(Project.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    return [
+        {
+            "id": p.id, "name": p.name, "slug": p.slug, "language": p.language,
+            "created_at": p.created_at, "owner_email": email, "owner_name": name,
+            "scan_count": db.query(func.count(Scan.id)).filter(Scan.project_id == p.id).scalar() or 0,
+        }
+        for p, email, name in rows
+    ]
+
+
+@app.get("/api/admin/scans", tags=["admin"])
+def admin_list_scans(db: Db, _: AdminUser, limit: int = 100):
+    """PDF §2.1.1: administrators review stored analysis results."""
+    rows = (
+        db.query(Scan, User.email)
+        .join(User, Scan.owner_id == User.id)
+        .order_by(Scan.created_at.desc())
+        .limit(min(limit, 500))
+        .all()
+    )
+    return [
+        {
+            "id": s.id, "target": s.target, "source_kind": s.source_kind,
+            "score": s.score, "grade": s.grade, "status": s.status.value,
+            "n_critical": s.n_critical, "n_high": s.n_high,
+            "n_medium": s.n_medium, "n_low": s.n_low,
+            "files_scanned": s.files_scanned, "created_at": s.created_at,
+            "owner_email": email,
+        }
+        for s, email in rows
+    ]
+
+
+@app.get("/api/admin/logs", tags=["admin"])
+def admin_list_logs(db: Db, _: AdminUser, limit: int = 100):
+    """PDF §4.1.7 system_logs — monitor system activity."""
+    rows = (
+        db.query(SystemLog)
+        .order_by(SystemLog.created_at.desc())
+        .limit(min(limit, 500))
+        .all()
+    )
+    actor_emails = {
+        u.id: u.email for u in db.query(User).all()
+    }
+    return [
+        {
+            "id": log.id, "action": log.action, "role": log.role,
+            "details": log.details, "ip_address": log.ip_address,
+            "actor_email": actor_emails.get(log.actor_id),
+            "created_at": log.created_at,
+        }
+        for log in rows
+    ]
+
+
+@app.get("/api/admin/tickets", response_model=list[TicketOut], tags=["admin"])
+def admin_list_tickets(db: Db, _: AdminUser):
+    rows = db.query(SupportTicket).order_by(SupportTicket.created_at.desc()).limit(200).all()
+    return [ticket_out(t) for t in rows]
 
 
 @app.get("/api/health", tags=["meta"])

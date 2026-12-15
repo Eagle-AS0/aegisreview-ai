@@ -9,7 +9,7 @@ input always produces the same report, which is what makes it safe to wire into
 a pipeline.
 
 ```bash
-git clone https://github.com/Panelv4/aegisreview-ai-v2 && cd aegisreview-ai-v2
+git clone https://github.com/Eagle-AS0/aegisreview-ai && cd aegisreview-ai
 pip install -r requirements.txt
 python run.py            # dashboard on http://localhost:8000
 ```
@@ -33,9 +33,33 @@ AegisReview 2.0 replaces the shell with a working product:
 | Frontend ↔ backend | called non-existent Flask routes | single FastAPI app serving API + UI |
 | Data model | `User`, empty `Project` | `Scan` + `Finding` with triage state and history |
 | Scoring | none | weighted 0–100 score, grade, release verdict |
-| Reports | none | HTML, Markdown, JSON, SARIF 2.1.0 |
+| Reports | none | HTML, Markdown, JSON, SARIF 2.1.0 + report history |
 | CI enforcement | none | policy gate → exit code 1 / HTTP 409 |
 | Precision work | n/a | false-positive guards, suppression, self-scan at 100/100 |
+| Roles | none | Admin · User · Developer · Support (backend-enforced) |
+| Support & notifications | none | ticket queue (open/responded/forwarded/closed) + inbox |
+| Admin console | none | users, languages, analysis records, projects, system logs |
+| AI recommendations | none | opt-in, consent-gated OpenAI-compatible review |
+
+---
+
+## Platform (roles & workflows)
+
+The dashboard implements the four roles from the project documentation; every
+permission is enforced in the backend, not by hiding buttons:
+
+| Role | Can do |
+|---|---|
+| **Admin** | everything below + `/api/admin/*`: manage users (role, activation), supported languages, all scans/projects/tickets, system activity logs; first registered account becomes admin |
+| **User** | register, profile, projects, snippet/file/ZIP/repo scans, findings triage, reports, health scores, notifications, raise tickets |
+| **Developer** | user capabilities + sees tickets assigned to them; profile update (PDF "Update Profile" workflow) |
+| **Support** | ticket queue: respond, set status (open → responded → forwarded → closed); cannot touch other modules |
+
+Notifications are created automatically when an analysis completes, when a
+ticket is raised (→ support staff) and when support responds (→ the creator).
+
+Requirements-vs-implementation audit, PDF inconsistencies and table mappings:
+[`docs/REQUIREMENTS_AUDIT.md`](docs/REQUIREMENTS_AUDIT.md).
 
 ![Dashboard](screenshots/dashboard.png)
 
@@ -260,16 +284,28 @@ and keep criticals visible: `--write-baseline .aegis-baseline --baseline-min-sev
 Interactive docs at `/docs`.
 
 ```
-POST   /api/scans/snippet            scan inline code (auth optional)
-POST   /api/scans/upload             file or .zip archive
-GET    /api/scans/{id}               full report
+POST   /api/scans/snippet            scan inline code (auth optional; ?language=)
+POST   /api/scans/upload             file or .zip archive (+ language, project_id)
+GET    /api/scans/{id}               full report (incl. project_files metadata)
 POST   /api/scans/repo               clone + scan a public repository
 GET    /api/scans/{id}/export?fmt=   sarif | json | markdown | html
+POST   /api/scans/{id}/reports       generate report + record history
+POST   /api/scans/{id}/ai-review     AI recommendations (consent + AI_ENABLED)
+GET    /api/scans/{id}/recommendations  stored AI recommendations
 PATCH  /api/findings/{id}            triage: fixed / ignored / false-positive
 POST   /api/ci/gate                  policy gate (409 on failure)
 GET    /api/stats                    posture metrics
 GET    /api/rules                    rule catalog (public)
-POST   /api/auth/login               JWT login
+GET    /api/languages                selectable supported languages
+GET    /api/projects/{id}/health     health-score history
+POST   /api/tickets · GET /api/tickets/{id}
+POST   /api/tickets/{id}/respond · PATCH /api/tickets/{id}/status   (support)
+GET    /api/notifications · POST /api/notifications/{id}/read · /read-all
+GET    /api/reports · GET /api/reports/{id}   report history + download
+PATCH  /api/auth/profile             update name / phone / bio
+POST   /api/auth/login · /api/auth/register · /api/auth/refresh · GET /me
+GET    /api/admin/overview|users|projects|scans|logs|tickets   (admin)
+PATCH  /api/admin/users/{id} · POST/PATCH/DELETE /api/admin/languages (admin)
 ```
 
 ```bash
@@ -303,7 +339,7 @@ fingerprints for deduplication across runs.
 ## Testing
 
 ```bash
-python -m pytest tests/ -q      # 151 tests
+python -m pytest tests/ -q      # 180 tests
 ```
 
 The suite tests detection *and* precision: every true positive has a
@@ -328,7 +364,8 @@ aegis/
 ├── security.py    bcrypt + JWT
 └── __main__.py    CLI
 samples/           deliberately vulnerable app used by tests and demo
-tests/             111 engine + API tests
+tests/             180 engine, API and platform tests
+docs/              requirements audit (PDF ↔ implementation)
 ```
 
 The engine has zero web dependencies, so it can be embedded in a worker, a

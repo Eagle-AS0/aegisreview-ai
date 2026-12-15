@@ -31,6 +31,23 @@ class Settings(BaseSettings):
     # demo data on first boot
     SEED_DEMO: bool = True
 
+    # ------------------------------------------------------------------ #
+    # AI recommendations (PDF module M10). Disabled by default: without an
+    # API key the deterministic engine is the only analysis path, and the
+    # /api/scans/{id}/ai-review endpoint answers 503 with a clear message.
+    # Source code leaves the server only when a user explicitly consents.
+    # ------------------------------------------------------------------ #
+    AI_ENABLED: bool = False
+    AI_API_KEY: str = ""
+    AI_BASE_URL: str = "https://api.openai.com/v1"
+    AI_MODEL: str = "gpt-4o-mini"
+    AI_TIMEOUT_SECONDS: int = 30
+    AI_MAX_FINDINGS: int = 25  # cap on recommendations accepted per review
+
+    @property
+    def ai_configured(self) -> bool:
+        return bool(self.AI_ENABLED and self.AI_API_KEY and self.AI_MODEL)
+
     @property
     def secret_key(self) -> str:
         """Signing key.

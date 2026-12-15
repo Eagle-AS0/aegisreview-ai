@@ -30,7 +30,26 @@ class UserOut(BaseModel):
     email: str
     full_name: str
     role: str
+    phone: str | None = None
+    bio: str | None = None
+    is_active: bool = True
     created_at: datetime | None = None
+
+
+class ProfileIn(BaseModel):
+    """PDF DFD Developer 4.0 — Update Profile."""
+
+    full_name: str | None = Field(default=None, min_length=1, max_length=120)
+    phone: str | None = Field(default=None, max_length=32)
+    bio: str | None = Field(default=None, max_length=1000)
+
+
+class AdminUserUpdate(BaseModel):
+    """Admin user management: role, activation, name."""
+
+    role: Literal["user", "admin", "developer", "support"] | None = None
+    is_active: bool | None = None
+    full_name: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class TokenOut(BaseModel):
@@ -166,3 +185,109 @@ class StatsOut(BaseModel):
     languages: dict[str, int]
     rules_available: int
     files_scanned: int
+
+
+# ---------------------------------------------------------------- support tickets (PDF M4)
+class TicketIn(BaseModel):
+    subject: str = Field(min_length=3, max_length=255)
+    message: str = Field(min_length=1, max_length=5000)
+
+
+class TicketStatusIn(BaseModel):
+    status: Literal["open", "responded", "forwarded", "closed"]
+
+
+class TicketRespondIn(BaseModel):
+    response: str = Field(min_length=1, max_length=5000)
+
+
+class TicketOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    subject: str
+    message: str
+    response: str | None = None
+    status: str
+    creator_id: str
+    assigned_to_id: str | None = None
+    creator_name: str | None = None
+    creator_email: str | None = None
+    assigned_to_name: str | None = None
+    created_at: datetime
+    updated_at: datetime | None = None
+
+
+# ---------------------------------------------------------------- notifications (PDF M14)
+class NotificationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    title: str
+    message: str
+    is_read: bool
+    scan_id: str | None = None
+    created_at: datetime
+
+
+# ---------------------------------------------------------------- supported languages (PDF M15)
+class LanguageIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9+#._ -]+$")
+    file_extensions: str = Field(default="", max_length=255)
+    enabled: bool = True
+
+
+class LanguageUpdate(BaseModel):
+    enabled: bool | None = None
+    file_extensions: str | None = Field(default=None, max_length=255)
+
+
+class LanguageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    file_extensions: str
+    enabled: bool
+    engine_supported: bool = True
+    created_at: datetime | None = None
+
+
+# ---------------------------------------------------------------- reports (PDF M13)
+class ReportIn(BaseModel):
+    format: Literal["html", "markdown", "json", "sarif"] = "html"
+
+
+class ReportOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    scan_id: str
+    title: str
+    format: str
+    created_at: datetime
+
+
+# ---------------------------------------------------------------- health scores (PDF M11)
+class HealthScoreOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    project_id: str
+    scan_id: str
+    score: int
+    grade: str
+    computed_at: datetime
+
+
+# ---------------------------------------------------------------- AI recommendations (PDF M10)
+class AIReviewIn(BaseModel):
+    consent: bool = False
+
+
+class AIRecommendationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    scan_id: str
+    title: str
+    message: str
+    severity: str
+    file: str
+    line: int
+    source: str
+    created_at: datetime
