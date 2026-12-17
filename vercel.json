@@ -1,14 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["fra1"],
-  "buildCommand": "mkdir -p public/static && cp -r aegis/static/. public/static/",
+  "buildCommand": "mkdir -p public/static && cp -r aegis/static/. public/static/ && cp aegis/static/landing.html public/index.html && cp aegis/static/index.html public/app.html",
   "functions": {
     "api/index.py": {
       "maxDuration": 300,
       "includeFiles": "{aegis/static/**,samples/**}"
     }
-  },
-  "rewrites": [
-    { "source": "/(.*)", "destination": "/api/index" }
-  ]
+  }
 }
