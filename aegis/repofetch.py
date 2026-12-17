@@ -146,14 +146,27 @@ def _clone_dulwich(full_url: str, dest: Path) -> None:
         parsed = urlparse(full_url)
         url = f"https://x-access-token:{token}@{parsed.netloc}{parsed.path}"
 
+    # Isolate from the host git configuration (same intent as the git
+    # path's HOME=/GIT_CONFIG_NOSYSTEM): an untrusted clone must not read
+    # insteadOf rules or credentials from the server's gitconfig.
     old_timeout = socket.getdefaulttimeout()
+    old_home = os.environ.get("HOME")
+    old_xdg = os.environ.get("XDG_CONFIG_HOME")
     socket.setdefaulttimeout(CLONE_TIMEOUT_S)
+    os.environ["HOME"] = str(dest.parent)
+    os.environ.pop("XDG_CONFIG_HOME", None)
     try:
         porcelain.clone(url, str(dest))
     except Exception as exc:  # dulwich raises many exception types
         raise RepoError(f"Could not clone repository: {_sanitize(str(exc))}") from None
     finally:
         socket.setdefaulttimeout(old_timeout)
+        if old_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = old_home
+        if old_xdg is not None:
+            os.environ["XDG_CONFIG_HOME"] = old_xdg
 
     # Mirror core.symlinks=false: a symlink becomes a plain file holding its
     # target, so the scanner can never follow it out of the working tree.
