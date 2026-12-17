@@ -1,0 +1,170 @@
+/* ============================================================
+   AegisReview AI — design tokens
+   Shared by the landing page and the dashboard. The motion
+   vocabulary (spring overshoot, rise/pop reveals, fluid clamp
+   typography) is inspired by premium modern landing design but
+   the palette and identity are AegisReview's own.
+   ============================================================ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---- palette (dark — default) ---- */
+  --bg: #05070d;
+  --bg-grad-1: #0a0f1b;
+  --bg-grad-2: #05070f;
+  --panel: #0c1322;
+  --panel-2: #101a2d;
+  --panel-3: #16233c;
+  --border: #1d2c48;
+  --border-soft: #17233a;
+  --text: #e9eefb;
+  --text-dim: #9aa9c2;
+  --text-mute: #66758d;
+  --accent: #2ee6d6;          /* electric cyan — Aegis signature */
+  --accent-2: #8b5cf6;        /* violet secondary */
+  --accent-3: #38bdf8;
+  --accent-soft: rgba(46, 230, 214, .12);
+  --accent-glow: rgba(46, 230, 214, .45);
+  --violet-soft: rgba(139, 92, 246, .14);
+  --critical: #fb4d6d;
+  --high: #fb923c;
+  --medium: #fbbf24;
+  --low: #38bdf8;
+  --info: #94a3b8;
+  --good: #34d399;
+  --shadow: 0 24px 60px -30px rgba(0, 0, 0, .95);
+  --shadow-soft: 0 10px 30px -18px rgba(0, 0, 0, .8);
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  /* ---- motion (Jellico-inspired spring language) ---- */
+  --ease: cubic-bezier(.2, .8, .3, 1);                 /* snappy smooth */
+  --spring: linear(0, .01, .04 3%, .16 7%, .66 14%, .94 18%, 1.06 22%,
+                   1.11 26%, 1.12 30%, 1.1 36%, 1.03 44%, 1 52%,
+                   .99 62%, 1 74%, 1 100%);            /* overshoot + settle */
+  --dur-fast: .18s;
+  --dur: .35s;
+  --dur-slow: .7s;
+
+  /* ---- type ---- */
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+  --display: "Space Grotesk", "Inter", -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo,
+          Consolas, monospace;
+  --pad: clamp(16px, 3.4vw, 48px);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f2f6fc;
+  --bg-grad-1: #eef3fa;
+  --bg-grad-2: #f8fafc;
+  --panel: #ffffff;
+  --panel-2: #f5f8fd;
+  --panel-3: #e9f1fa;
+  --border: #d9e3f1;
+  --border-soft: #e6edf7;
+  --text: #0e1a2c;
+  --text-dim: #46586f;
+  --text-mute: #7a8aa1;
+  --accent: #0d9488;
+  --accent-2: #7c3aed;
+  --accent-3: #0284c7;
+  --accent-soft: rgba(13, 148, 136, .10);
+  --accent-glow: rgba(13, 148, 136, .35);
+  --violet-soft: rgba(124, 58, 237, .10);
+  --critical: #dc2626;
+  --high: #ea580c;
+  --medium: #b45309;
+  --low: #0369a1;
+  --info: #64748b;
+  --good: #059669;
+  --shadow: 0 20px 48px -30px rgba(15, 27, 45, .5);
+  --shadow-soft: 0 10px 26px -20px rgba(15, 27, 45, .4);
+}
+
+/* ---- shared base ---- */
+* , *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--border); border-radius: 8px;
+  border: 3px solid transparent; background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-mute); background-clip: content-box;
+}
+
+/* ---- scroll reveal primitive (IntersectionObserver toggles .in) ---- */
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(26px) scale(.985);
+  transition:
+    opacity .8s var(--ease),
+    transform .8s var(--ease);
+  transition-delay: var(--rd, 0s);
+  will-change: opacity, transform;
+}
+[data-reveal="left"]  { transform: translateX(-34px); }
+[data-reveal="right"] { transform: translateX(34px); }
+[data-reveal="pop"]   { transform: scale(.88); }
+[data-reveal].in {
+  opacity: 1;
+  transform: none;
+}
+
+/* word-by-word hero reveal: spans animate up out of a mask */
+.word-mask { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: .08em; margin-bottom: -.08em; }
+.word-mask > span {
+  display: inline-block;
+  transform: translateY(110%) rotate(3deg);
+  animation: word-rise .9s var(--spring) forwards;
+  animation-delay: var(--wd, 0s);
+}
+@keyframes word-rise { to { transform: translateY(0) rotate(0); } }
+
+/* generic rise-in for hero blocks */
+.rise-in { animation: rise .8s var(--spring) both; animation-delay: var(--rd, 0s); }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(24px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(.82); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@keyframes float-y {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-12px); }
+}
+@keyframes pulse-ring {
+  0%   { box-shadow: 0 0 0 0 var(--accent-glow); }
+  70%  { box-shadow: 0 0 0 14px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+@keyframes shimmer {
+  to { background-position: -200% 0; }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* number count-up keeps tabular alignment */
+.tnum { font-variant-numeric: tabular-nums; }

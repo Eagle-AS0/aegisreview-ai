@@ -113,7 +113,7 @@ pytest suite **151 passed** (executed locally), plus manual API inspection.
 | Profile Update | User/developer update profile | **MISSING** | No profile endpoint (PDF DFD Developer 4.0) |
 | System activity monitoring | Admin sees who did what | **MISSING** | No `system_logs` |
 | User status management | Admin activate/deactivate | **MISSING** | `is_active` column exists but no admin endpoint to change it |
-| App startup / static UI | Dashboard served | **COMPLETE** | `test_dashboard_is_served`, `test_assets_are_served` pass |
+| App startup / static UI | Landing + dashboard served | **COMPLETE** | `test_landing_is_served`, `test_dashboard_is_served`, `test_assets_are_served` pass |
 | Docker / CI | Container + pipeline | **COMPLETE** | Dockerfile (non-root), docker-compose (Postgres 16), GitHub Actions CI present |
 | DB vs Ch.4 dictionary | Schema parity | **PARTIAL** | 4 tables vs 12–22 documented — mapping in §5 |
 

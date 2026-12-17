@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AegisReview AI — Automated Code Review & Security Analysis</title>
+<meta name="description" content="AegisReview AI analyses your source code and projects for security vulnerabilities: 53 deterministic rules, 22 languages, taint tracing, 0–100 risk scoring, SARIF export and a CI gate that can block a merge.">
+<meta name="theme-color" content="#05070d">
+<meta property="og:title" content="AegisReview AI — Ship secure code, faster">
+<meta property="og:description" content="Upload a project or paste code. Get vulnerabilities, severity, fixes and a release verdict in seconds.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%232ee6d6' d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/landing.css">
+</head>
+<body class="landing">
+
+<!-- ==================== NAV ==================== -->
+<header class="l-nav" id="l-nav">
+  <a class="l-logo" href="/" aria-label="AegisReview home">
+    <span class="l-logo-mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
+    </span>
+    <span class="l-logo-text">AegisReview<em>AI</em></span>
+  </a>
+  <nav class="l-links" id="l-links" aria-label="Primary">
+    <span class="l-bead" id="l-bead" aria-hidden="true"></span>
+    <a href="#vulnerabilities">Vulnerabilities</a>
+    <a href="#workflow">How it scans</a>
+    <a href="#features">Features</a>
+    <a href="#languages">Languages</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <div class="l-nav-cta">
+    <a class="l-btn ghost" href="/app">Sign in</a>
+    <a class="l-btn solid" href="/app">Get started</a>
+    <button class="l-burger" id="l-burger" aria-label="Menu" aria-expanded="false">
+      <span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+
+<!-- ==================== HERO ==================== -->
+<section class="l-hero">
+  <div class="l-bg" aria-hidden="true">
+    <div class="l-grid"></div>
+    <div class="l-orb orb-1"></div>
+    <div class="l-orb orb-2"></div>
+    <div class="l-scanline"></div>
+  </div>
+
+  <div class="l-hero-inner">
+    <div class="l-eyebrow rise-in" style="--rd:.05s">
+      <span class="l-pulse-dot"></span>
+      Deterministic static analysis · 53 rules · 43 CWEs
+    </div>
+
+    <h1 class="l-h1" aria-label="Find the vulnerability before it finds production.">
+      <span class="word-mask" style="--wd:.10s"><span>Find&nbsp;</span></span>
+      <span class="word-mask" style="--wd:.18s"><span>the&nbsp;</span></span>
+      <span class="word-mask" style="--wd:.26s"><span>vulnerability</span></span>
+      <br>
+      <span class="word-mask" style="--wd:.36s"><span>before&nbsp;</span></span>
+      <span class="word-mask" style="--wd:.44s"><span>it&nbsp;</span></span>
+      <span class="word-mask" style="--wd:.52s"><span>finds&nbsp;</span></span>
+      <span class="word-mask grad" style="--wd:.60s"><span>production.</span></span>
+    </h1>
+
+    <p class="l-sub rise-in" style="--rd:.75s">
+      AegisReview AI uploads your project or snippet, runs a real security engine —
+      not a linter with marketing — and returns vulnerabilities with severity,
+      data-flow traces, plain-English fixes and a 0–100 release verdict.
+    </p>
+
+    <div class="l-cta rise-in" style="--rd:.9s">
+      <a class="l-btn solid xl" href="/app">
+        Start scanning free
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </a>
+      <a class="l-btn ghost xl" href="#features">Explore features</a>
+    </div>
+
+    <div class="l-hero-stats rise-in" style="--rd:1.05s">
+      <div><b class="tnum" data-count="53">0</b><span>security rules</span></div>
+      <div><b class="tnum" data-count="22">0</b><span>languages</span></div>
+      <div><b class="tnum" data-count="43">0</b><span>CWE classes</span></div>
+      <div><b class="tnum" data-count="4">0</b><span>export formats</span></div>
+    </div>
+  </div>
+
+  <!-- animated dashboard preview -->
+  <div class="l-preview rise-in" id="l-preview" style="--rd:1.15s" aria-hidden="true">
+    <div class="lp-window">
+      <div class="lp-titlebar">
+        <span></span><span></span><span></span>
+        <div class="lp-url">app.aegisreview.ai / scan / vulnerable-shop</div>
+      </div>
+      <div class="lp-body">
+        <div class="lp-side">
+          <div class="lp-nav on"></div><div class="lp-nav"></div><div class="lp-nav"></div><div class="lp-nav"></div>
+        </div>
+        <div class="lp-main">
+          <div class="lp-row">
+            <div class="lp-score">
+              <svg viewBox="0 0 120 120">
+                <circle class="lp-track" cx="60" cy="60" r="52"/>
+                <circle class="lp-fill" cx="60" cy="60" r="52"/>
+              </svg>
+              <div class="lp-score-num"><b class="tnum" data-count="40">0</b><i>score</i></div>
+              <div class="lp-verdict">Block release</div>
+            </div>
+            <div class="lp-stats">
+              <div class="lp-stat crit"><b class="tnum" data-count="13">0</b><span>Critical</span></div>
+              <div class="lp-stat high"><b class="tnum" data-count="15">0</b><span>High</span></div>
+              <div class="lp-stat med"><b class="tnum" data-count="2">0</b><span>Medium</span></div>
+              <div class="lp-stat low"><b class="tnum" data-count="0">0</b><span>Low</span></div>
+            </div>
+          </div>
+          <div class="lp-findings">
+            <div class="lp-f" style="--fd:.2s"><i class="sev-critical"></i><span>SQL injection via string-formatted query</span><em>app/views.py:21</em></div>
+            <div class="lp-f" style="--fd:.45s"><i class="sev-critical"></i><span>Unsafe deserialization</span><em>app/views.py:74</em></div>
+            <div class="lp-f" style="--fd:.7s"><i class="sev-high"></i><span>Hardcoded credential in source</span><em>app/auth.py:4</em></div>
+            <div class="lp-f" style="--fd:.95s"><i class="sev-high"></i><span>Server-side request forgery</span><em>app/views.py:44</em></div>
+            <div class="lp-f" style="--fd:1.2s"><i class="sev-medium"></i><span>Flask secret key default / weak</span><em>app/views.py:15</em></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="lp-glow"></div>
+  </div>
+
+  <a class="l-scroll-hint" href="#vulnerabilities" aria-label="Scroll to content">
+    <span></span>
+  </a>
+</section>
+
+<!-- ==================== VULNERABILITIES ==================== -->
+<section class="l-section" id="vulnerabilities">
+  <div class="l-head">
+    <div class="l-kicker" data-reveal>Vulnerability detection</div>
+    <h2 data-reveal>Real attack classes.<br><span class="grad">Real data-flow evidence.</span></h2>
+    <p data-reveal>Every finding carries the source-to-sink trace, the CWE, why it matters,
+      and a copy-paste fix — not a vague "consider hardening this".</p>
+  </div>
+
+  <div class="l-vuln-grid">
+    <article class="l-vuln sev-critical" data-reveal style="--rd:.0s">
+      <div class="lv-top"><i class="sev-dot"></i><span>Critical</span><code>CWE-89</code></div>
+      <h3>SQL injection</h3>
+      <p>String-built queries traced from <code>request</code> sinks to the database layer.</p>
+      <pre class="lv-code">cur.execute(f"SELECT * FROM users WHERE email = '{email}'")</pre>
+    </article>
+    <article class="l-vuln sev-critical" data-reveal style="--rd:.06s">
+      <div class="lv-top"><i class="sev-dot"></i><span>Critical</span><code>CWE-79</code></div>
+      <h3>Cross-site scripting</h3>
+      <p>Unescaped output rendered as HTML — server templates and DOM sinks alike.</p>
+      <pre class="lv-code">render_template_string("&lt;h1&gt;%s&lt;/h1&gt;" % days)</pre>
+    </article>
+    <article class="l-vuln sev-high" data-reveal style="--rd:.12s">
+      <div class="lv-top"><i class="sev-dot"></i><span>High</span><code>CWE-798</code></div>
+      <h3>Hardcoded secrets</h3>
+      <p>Entropy sweep plus pattern rules catch keys, tokens and passwords in source.</p>
+      <pre class="lv-code">API_KEY = "changeme-in-source"</pre>
+    </article>
+    <article class="l-vuln sev-critical" data-reveal style="--rd:.18s">
+      <div class="lv-top"><i class="sev-dot"></i><span>Critical</span><code>CWE-78</code></div>
+      <h3>Command injection</h3>
+      <p>Untrusted values reaching <code>os.system</code>, <code>subprocess</code> and shell pipes.</p>
+      <pre class="lv-code">os.system("convert " + name + " out.png")</pre>
+    </article>
+    <article class="l-vuln sev-high" data-reveal style="--rd:.24s">
+      <div class="lv-top"><i class="sev-dot"></i><span>High</span><code>CWE-918</code></div>
+      <h3>SSRF</h3>
+      <p>Request-controlled URLs fetched by the server — including <code>verify=False</code>.</p>
+      <pre class="lv-code">requests.get(url, verify=False)</pre>
+    </article>
+    <article class="l-vuln sev-high" data-reveal style="--rd:.30s">
+      <div class="lv-top"><i class="sev-dot"></i><span>High</span><code>CWE-22</code></div>
+      <h3>Path traversal</h3>
+      <p>User input joined into file paths and archive entries without sanitising.</p>
+      <pre class="lv-code">send_file(os.path.join(UPLOADS, name))</pre>
+    </article>
+    <article class="l-vuln sev-critical" data-reveal style="--rd:.36s">
+      <div class="lv-top"><i class="sev-dot"></i><span>Critical</span><code>CWE-502</code></div>
+      <h3>Insecure deserialisation</h3>
+      <p><code>pickle</code>, <code>yaml.load</code> and eval-style sinks on untrusted bytes.</p>
+      <pre class="lv-code">session = pickle.loads(request.data)</pre>
+    </article>
+    <article class="l-vuln sev-high" data-reveal style="--rd:.42s">
+      <div class="lv-top"><i class="sev-dot"></i><span>High</span><code>CWE-327</code></div>
+      <h3>Weak cryptography</h3>
+      <p>MD5/SHA1 password hashing, <code>Math.random</code> tokens, disabled TLS checks.</p>
+      <pre class="lv-code">hashlib.md5(password.encode())</pre>
+    </article>
+  </div>
+</section>
+
+<!-- ==================== WORKFLOW (sticky) ==================== -->
+<section class="l-workflow" id="workflow">
+  <div class="l-head">
+    <div class="l-kicker" data-reveal>Security scanning workflow</div>
+    <h2 data-reveal>From upload to verdict<br><span class="grad">in four steps.</span></h2>
+  </div>
+
+  <div class="wf-sticky-wrap">
+    <div class="wf-sticky">
+      <div class="wf-visual" id="wf-visual">
+        <div class="wf-screen" data-step="0">
+          <div class="wf-upload">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            <b>project.zip</b><span>24 files · 6 languages</span>
+            <div class="wf-progress"><i></i></div>
+          </div>
+        </div>
+        <div class="wf-screen" data-step="1">
+          <div class="wf-scan">
+            <div class="wf-beam"></div>
+            <pre><span class="c-kw">def</span> <span class="c-fn">login</span>():
+    cur.execute(<span class="c-bad">f"SELECT * FROM users…"</span>)
+    <span class="c-bad">↑ source → sink</span></pre>
+            <div class="wf-chips"><span>masking</span><span>pattern match</span><span>taint trace</span></div>
+          </div>
+        </div>
+        <div class="wf-screen" data-step="2">
+          <div class="wf-triage">
+            <div class="wft"><i class="sev-dot sev-critical"></i>SQL injection<em>open</em></div>
+            <div class="wft done"><i class="sev-dot sev-critical"></i>SQL injection<em>fixed</em></div>
+            <div class="wft"><i class="sev-dot sev-high"></i>Hardcoded secret<em>open</em></div>
+            <div class="wft muted-row"><i class="sev-dot sev-medium"></i>Weak hash<em>false-positive</em></div>
+          </div>
+        </div>
+        <div class="wf-screen" data-step="3">
+          <div class="wf-report">
+            <div class="wfr-head"><b>Security Review</b><span>score 40 · grade E</span></div>
+            <div class="wfr-bars">
+              <div class="wfr-bar" style="--w:86%;--c:var(--critical)"></div>
+              <div class="wfr-bar" style="--w:70%;--c:var(--high)"></div>
+              <div class="wfr-bar" style="--w:24%;--c:var(--medium)"></div>
+            </div>
+            <div class="wfr-formats"><span>HTML</span><span>Markdown</span><span>SARIF</span><span>JSON</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="wf-steps">
+      <article class="wf-step" data-step="0" data-reveal>
+        <span class="wf-num">01</span>
+        <h3>Upload anything</h3>
+        <p>Paste a snippet, drop a single file, upload a ZIP of the whole project,
+          or point at a public GitHub/GitLab repository. Archives are guarded against
+          zip-slip, bombs and traversal before a single byte is read.</p>
+      </article>
+      <article class="wf-step" data-step="1" data-reveal>
+        <span class="wf-num">02</span>
+        <h3>The engine analyses</h3>
+        <p>Comments and strings are masked, 53 declarative rules run per language,
+          and taint tracing proves whether an untrusted value really reaches a
+          dangerous sink — so the signal-to-noise ratio stays honest.</p>
+      </article>
+      <article class="wf-step" data-step="2" data-reveal>
+        <span class="wf-num">03</span>
+        <h3>Triage together</h3>
+        <p>Mark findings fixed, ignored or false-positive — state survives rescans
+          via stable fingerprints. Tickets, notifications and role-based review
+          keep the whole team in the loop.</p>
+      </article>
+      <article class="wf-step" data-step="3" data-reveal>
+        <span class="wf-num">04</span>
+        <h3>Ship the report</h3>
+        <p>Export HTML, Markdown, JSON or SARIF 2.1.0 for GitHub code scanning,
+          enforce a CI policy gate, and track the project health score over time.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== FEATURES ==================== -->
+<section class="l-section" id="features">
+  <div class="l-head">
+    <div class="l-kicker" data-reveal>Platform features</div>
+    <h2 data-reveal>Everything a review platform<br><span class="grad">should have shipped with.</span></h2>
+  </div>
+
+  <div class="l-feat-grid">
+    <article class="l-feat" data-reveal style="--rd:.0s">
+      <div class="lf-ico i-shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg></div>
+      <h3>Deterministic engine</h3>
+      <p>Same input, same report. No LLM hallucinations in your security review — offline and auditable.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.04s">
+      <div class="lf-ico i-flow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="18" r="2.4"/><path d="M7.4 6H14a3 3 0 0 1 3 3v6.6"/><path d="M10 17.5 7.4 15 10 12.5"/></svg></div>
+      <h3>Taint tracing</h3>
+      <p>Every high-impact finding shows the source → sink path with real line numbers.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.08s">
+      <div class="lf-ico i-gauge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 15a8 8 0 1 1 16 0"/><path d="m12 15 4-5"/><circle cx="12" cy="15" r="1.6"/></svg></div>
+      <h3>Risk scoring</h3>
+      <p>Weighted, damped 0–100 score with grade and a plain release verdict: fix, merge, or ship.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.12s">
+      <div class="lf-ico i-git"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="9" r="2.6"/><path d="M6 8.6v6.8M8.6 6h4.9A4.5 4.5 0 0 1 18 10.5"/></svg></div>
+      <h3>Repository scanning</h3>
+      <p>Allowlisted shallow clone with symlinks disabled, size caps and a 90s timeout.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.16s">
+      <div class="lf-ico i-branch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 4v16M6 8h8a4 4 0 0 1 4 4v0"/><circle cx="6" cy="4" r="1.6"/><circle cx="18" cy="14" r="1.6"/><circle cx="6" cy="20" r="1.6"/></svg></div>
+      <h3>CI policy gate</h3>
+      <p><code>max-critical 0</code>, <code>min-score 80</code> — exit code 1 or HTTP 409 stops the merge.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.20s">
+      <div class="lf-ico i-file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M14 3v5h5"/><path d="M6 2h8l6 6v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/><path d="M8 13h8M8 17h5"/></svg></div>
+      <h3>Four report formats</h3>
+      <p>Self-contained HTML, Markdown, machine JSON and SARIF 2.1.0 — with report history.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.24s">
+      <div class="lf-ico i-users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="9" cy="8" r="3.4"/><path d="M2.6 19c1.2-3 3.6-4.6 6.4-4.6S14.2 16 15.4 19"/><path d="M16 5.6a3.4 3.4 0 0 1 0 6.6M18.4 14.8c2 .7 3.4 2.2 4.2 4.2"/></svg></div>
+      <h3>Four roles, enforced</h3>
+      <p>Admin, User, Developer and Support with backend permission checks — not hidden buttons.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.28s">
+      <div class="lf-ico i-ticket"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 5h16v6a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4V5z"/><path d="M12 8v8" stroke-dasharray="2 3"/></svg></div>
+      <h3>Support tickets</h3>
+      <p>Open → responded → forwarded → closed, with responses, assignments and notifications.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.32s">
+      <div class="lf-ico i-bell"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
+      <h3>Notifications</h3>
+      <p>Analysis results and ticket updates land in an inbox with read/unread state.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.36s">
+      <div class="lf-ico i-spark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="m13 2-9 12h7l-1 8 9-12h-7l1-8z"/></svg></div>
+      <h3>AI recommendations</h3>
+      <p>Optional, consent-gated AI review over your findings — disabled until you configure a key. Never faked.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.40s">
+      <div class="lf-ico i-activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
+      <h3>Health scores</h3>
+      <p>Per-project 0–100 history so you can watch regressions before the next release.</p>
+    </article>
+    <article class="l-feat" data-reveal style="--rd:.44s">
+      <div class="lf-ico i-lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+      <h3>Secure by default</h3>
+      <p>bcrypt, JWT rotation, ownership checks, zip-slip guards, SSRF allowlists, redacted secrets.</p>
+    </article>
+  </div>
+</section>
+
+<!-- ==================== LANGUAGES ==================== -->
+<section class="l-section l-lang" id="languages">
+  <div class="l-head">
+    <div class="l-kicker" data-reveal>Supported programming languages</div>
+    <h2 data-reveal>22 languages,<br><span class="grad">one engine.</span></h2>
+    <p data-reveal>Select a language at upload or let detection figure it out per file.</p>
+  </div>
+
+  <div class="l-marquee" data-reveal aria-hidden="true">
+    <div class="lm-track">
+      <span>Python</span><span>JavaScript</span><span>TypeScript</span><span>Java</span><span>C</span><span>C++</span><span>C#</span><span>Go</span><span>Rust</span><span>PHP</span><span>Ruby</span><span>Kotlin</span>
+      <span>Python</span><span>JavaScript</span><span>TypeScript</span><span>Java</span><span>C</span><span>C++</span><span>C#</span><span>Go</span><span>Rust</span><span>PHP</span><span>Ruby</span><span>Kotlin</span>
+    </div>
+  </div>
+  <div class="l-marquee reverse" data-reveal aria-hidden="true">
+    <div class="lm-track">
+      <span>Swift</span><span>Shell</span><span>HTML</span><span>Vue</span><span>YAML</span><span>JSON</span><span>TOML</span><span>INI</span><span>Env</span><span>Terraform</span><span>and more</span>
+      <span>Swift</span><span>Shell</span><span>HTML</span><span>Vue</span><span>YAML</span><span>JSON</span><span>TOML</span><span>INI</span><span>Env</span><span>Terraform</span><span>and more</span>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== RISK SCORING ==================== -->
+<section class="l-section l-score-sec">
+  <div class="l-split">
+    <div class="l-split-copy">
+      <div class="l-kicker" data-reveal>Security analysis &amp; risk scoring</div>
+      <h2 data-reveal>One number your<br><span class="grad">release can't argue with.</span></h2>
+      <p data-reveal>Severity × confidence feeds a weighted, logarithmically damped score.
+        Critical findings cost the most; a clean scan scores 100. The verdict is written
+        in plain English — nobody has to interpret a heatmap.</p>
+      <ul class="l-ticks" data-reveal>
+        <li>Severity weights: critical 10 · high 6 · medium 3 · low 1</li>
+        <li>Confidence factors: high ×1.0 · medium ×0.7 · low ×0.3</li>
+        <li>Grades A+ → F with verdicts from <em>Clean</em> to <em>Block release</em></li>
+        <li>Score trend and health history across every scan</li>
+      </ul>
+    </div>
+    <div class="l-split-vis" data-reveal="pop">
+      <div class="l-gauge-card">
+        <svg class="l-gauge" viewBox="0 0 240 240">
+          <defs>
+            <linearGradient id="ggrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="var(--critical)"/>
+              <stop offset="100%" stop-color="var(--high)"/>
+            </linearGradient>
+          </defs>
+          <circle class="lg-track" cx="120" cy="120" r="100"/>
+          <circle class="lg-fill" cx="120" cy="120" r="100" pathLength="100"/>
+        </svg>
+        <div class="l-gauge-mid">
+          <b class="tnum" data-count="40" data-count-when="visible">0</b>
+          <span>score / 100</span>
+          <i>grade E · Block release</i>
+        </div>
+        <div class="l-gauge-legend">
+          <span class="sev-critical"><i class="sev-dot"></i>13 critical</span>
+          <span class="sev-high"><i class="sev-dot"></i>15 high</span>
+          <span class="sev-medium"><i class="sev-dot"></i>2 medium</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== REPORTS ==================== -->
+<section class="l-section" id="reports">
+  <div class="l-head">
+    <div class="l-kicker" data-reveal>Reports &amp; remediation</div>
+    <h2 data-reveal>Findings that come<br><span class="grad">with the fix.</span></h2>
+  </div>
+
+  <div class="l-report-grid">
+    <div class="l-report-card" data-reveal="left">
+      <div class="lrr-head">
+        <b>Security Review — vulnerable-shop</b>
+        <span class="lrr-score">40 <i>E</i></span>
+      </div>
+      <div class="lrr-row"><i class="sev-dot sev-critical"></i><span>SQL injection via string-formatted query</span><em>CWE-89</em></div>
+      <div class="lrr-row"><i class="sev-dot sev-critical"></i><span>Unsafe deserialization</span><em>CWE-502</em></div>
+      <div class="lrr-row"><i class="sev-dot sev-high"></i><span>Hardcoded credential in source</span><em>CWE-798</em></div>
+      <div class="lrr-row"><i class="sev-dot sev-high"></i><span>Server-side request forgery</span><em>CWE-918</em></div>
+      <div class="lrr-foot"><span>HTML</span><span>Markdown</span><span>SARIF 2.1.0</span><span>JSON</span></div>
+    </div>
+
+    <div class="l-diff-card" data-reveal="right">
+      <div class="ld-head"><span class="ld-bad">Vulnerable</span><span class="ld-good">Fixed</span></div>
+      <div class="ld-cols">
+        <pre class="ld-bad">def login():
+    cur.execute(
+        f"SELECT * FROM users "
+        f"WHERE email = '{email}'"
+    )</pre>
+        <pre class="ld-good">def login():
+    cur.execute(
+        "SELECT * FROM users "
+        "WHERE email = ?",
+        (email,),
+    )</pre>
+      </div>
+      <p class="ld-note">Every rule ships a why-it-matters explanation, a fix hint and a
+        copy-paste diff — rendered in the dashboard, the HTML report and Markdown export.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== HOW IT WORKS ==================== -->
+<section class="l-section" id="how">
+  <div class="l-head">
+    <div class="l-kicker" data-reveal>How it works</div>
+    <h2 data-reveal>Three minutes to<br><span class="grad">your first verdict.</span></h2>
+  </div>
+  <ol class="l-how">
+    <li data-reveal style="--rd:.0s">
+      <span>1</span>
+      <h3>Create your workspace</h3>
+      <p>Register — the first account becomes the admin. Invite your team and assign
+        Developer or Support roles from the admin console.</p>
+    </li>
+    <li data-reveal style="--rd:.1s">
+      <span>2</span>
+      <h3>Upload &amp; scan</h3>
+      <p>Drop a ZIP, pick a language, or paste code. Repository scans clone from
+        allowlisted forges only. Results arrive with scores, traces and fixes.</p>
+    </li>
+    <li data-reveal style="--rd:.2s">
+      <span>3</span>
+      <h3>Triage &amp; export</h3>
+      <p>Mark findings, export the report, wire the CI gate, and watch the health
+        score climb as issues get fixed.</p>
+    </li>
+  </ol>
+</section>
+
+<!-- ==================== FAQ ==================== -->
+<section class="l-section l-faq-sec" id="faq">
+  <div class="l-head">
+    <div class="l-kicker" data-reveal>Fair questions</div>
+    <h2 data-reveal>FAQ</h2>
+  </div>
+
+  <div class="l-faq" data-reveal>
+    <div class="l-faq-item">
+      <button aria-expanded="false"><span>Is AegisReview AI actually free to use?</span><i></i></button>
+      <div><div><p>Yes. The engine runs locally in your deployment — no cloud credits, no
+        per-scan fees. The optional AI recommendations feature is the only part that
+        calls an external provider, and only when you configure your own API key and
+        explicitly consent per scan.</p></div></div>
+    </div>
+    <div class="l-faq-item">
+      <button aria-expanded="false"><span>How is this different from a linter?</span><i></i></button>
+      <div><div><p>Linters check style and correctness. AegisReview maps findings to
+        43 CWE classes and the OWASP Top 10, traces untrusted data from source to sink,
+        and turns the result into a release decision — a score, a grade and a CI gate
+        that can fail the build.</p></div></div>
+    </div>
+    <div class="l-faq-item">
+      <button aria-expanded="false"><span>Does my source code leave the server?</span><i></i></button>
+      <div><div><p>Not for the deterministic engine — it runs offline, in-process,
+        and never executes the code it reads. Uploaded archives are scanned in a
+        temp directory and discarded; only metadata is stored. Code leaves the server
+        only if you tick the consent checkbox for an AI review.</p></div></div>
+    </div>
+    <div class="l-faq-item">
+      <button aria-expanded="false"><span>Which export formats do I get?</span><i></i></button>
+      <div><div><p>HTML for humans, Markdown for wikis, JSON for machines, and
+        SARIF 2.1.0 for GitHub code scanning. Every export is recorded in report
+        history and downloadable again later.</p></div></div>
+    </div>
+    <div class="l-faq-item">
+      <button aria-expanded="false"><span>Can it block unsafe merges in CI?</span><i></i></button>
+      <div><div><p>Yes — <code>python -m aegis ./src --max-critical 0 --min-score 80</code>
+        exits non-zero on violation, and the HTTP policy gate returns 409 so a pipeline
+        can fail before the merge.</p></div></div>
+    </div>
+    <div class="l-faq-item">
+      <button aria-expanded="false"><span>Which languages are supported?</span><i></i></button>
+      <div><div><p>22 — including Python, JavaScript, TypeScript, Java, C, C++, C#,
+        Go, Rust, PHP, Ruby, Kotlin, Swift, Shell, HTML, Vue and common config
+        formats. Admins can enable or disable any engine language for uploads.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== CTA ==================== -->
+<section class="l-cta-band" data-reveal>
+  <div class="l-bg" aria-hidden="true"><div class="l-grid dim"></div></div>
+  <h2>Ready to see your code<br><span class="grad">through an attacker's eyes?</span></h2>
+  <p>Spin up the workspace, upload a project, and get your first verdict in under a minute.</p>
+  <div class="l-cta">
+    <a class="l-btn solid xl" href="/app">Open AegisReview
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </a>
+    <a class="l-btn ghost xl" href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">View on GitHub</a>
+  </div>
+</section>
+
+</main>
+
+<!-- ==================== FOOTER ==================== -->
+<footer class="l-footer">
+  <div class="l-foot-top">
+    <a class="l-logo" href="/">
+      <span class="l-logo-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+      <span class="l-logo-text">AegisReview<em>AI</em></span>
+    </a>
+    <nav aria-label="Footer">
+      <a href="/app">Open app</a>
+      <a href="/docs">API docs</a>
+      <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
+      <a href="#features">Features</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </div>
+  <div class="l-foot-bot">
+    <span>© 2026 AegisReview AI — deterministic static security analysis.</span>
+    <span class="mono">53 rules · 22 languages · SARIF 2.1.0</span>
+  </div>
+</footer>
+
+<script src="/static/js/landing.js"></script>
+</body>
+</html>
