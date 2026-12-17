@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -99,12 +100,26 @@ from .schemas import (
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 
-@asynccontextmanager
-async def lifespan(_: FastAPI):
+# Serverless runtimes (Vercel) may not execute ASGI lifespan hooks, so the
+# bootstrap below also runs at import time; the flag keeps it single-shot.
+_bootstrapped = False
+
+
+def bootstrap() -> None:
+    """Idempotent startup: schema, language registry, demo seed."""
+    global _bootstrapped
+    if _bootstrapped:
+        return
     init_db()
     seed_supported_languages()
     if settings.SEED_DEMO:
         seed_demo()
+    _bootstrapped = True
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    bootstrap()
     yield
 
 
@@ -390,6 +405,8 @@ def seed_supported_languages() -> None:
                 )
             )
         db.commit()
+    except IntegrityError:
+        db.rollback()  # a concurrent cold start seeded the same rows
     finally:
         db.close()
 
@@ -1378,6 +1395,8 @@ def seed_demo() -> None:
             result = scan_path(sample)
             persist_scan(db, result, target="samples/vulnerable-app",
                          kind="archive", owner=user, project_id=project.id)
+    except IntegrityError:
+        db.rollback()  # concurrent cold start already created the demo data
     finally:
         db.close()
 
@@ -1396,3 +1415,8 @@ if STATIC_DIR.exists():
     @app.get("/app", response_class=HTMLResponse, include_in_schema=False)
     def app_shell():
         return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+
+# Import-time bootstrap: guarantees schema + seeds on runtimes (Vercel) that
+# do not execute ASGI lifespan hooks. Idempotent — lifespan is a no-op after.
+bootstrap()

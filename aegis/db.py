@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import enum
 import json
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -21,6 +22,7 @@ from sqlalchemy import (
     func,
     inspect,
 )
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from .config import settings
@@ -413,8 +415,22 @@ if settings.DATABASE_URL.startswith("sqlite"):
 
 
 def init_db() -> None:
-    Base.metadata.create_all(bind=engine)
-    _ensure_schema()
+    """Create tables and apply additive migrations.
+
+    Idempotent and safe to call from concurrent serverless cold starts: two
+    instances initialising the same fresh database can race on CREATE/ALTER,
+    which surfaces as a ProgrammingError — re-inspect and retry.
+    """
+    last: ProgrammingError | None = None
+    for attempt in range(3):
+        try:
+            Base.metadata.create_all(bind=engine)
+            _ensure_schema()
+            return
+        except ProgrammingError as exc:  # duplicate DDL from a racing instance
+            last = exc
+            time.sleep(0.5 * (attempt + 1))
+    raise last  # type: ignore[misc]
 
 
 def _ensure_schema() -> None:
