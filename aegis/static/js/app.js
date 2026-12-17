@@ -62,6 +62,8 @@ def restore():
   function go(next) {
     if (!PAGES[next]) next = 'dashboard';
     state.view = next;
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.classList.remove('rail-open');   // close mobile drawer
     document.querySelectorAll('.nav-item').forEach(el =>
       el.classList.toggle('active', el.dataset.view === next));
     const [title, sub] = PAGES[next];
@@ -88,6 +90,30 @@ def restore():
     } catch (err) {
       host.innerHTML = `<div class="view">${UI.empty('Could not load this view', err.message)}</div>`;
     }
+    animateStats();
+  }
+
+  /* Animated dashboard statistics: count stat values up from zero. */
+  function animateStats() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document.querySelectorAll('#view .stat-value').forEach(el => {
+      const m = (el.textContent || '').match(/^(\d+)(.*)$/);
+      if (!m) return;
+      const target = parseInt(m[1], 10);
+      const suffix = m[2] || '';
+      if (!(target > 0)) return;
+      const t0 = performance.now();
+      const dur = 900;
+      const step = (t) => {
+        const p = Math.min((t - t0) / dur, 1);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const shown = Math.round(target * eased);
+        el.textContent = shown + suffix;
+        if (p < 1) requestAnimationFrame(step);
+      };
+      el.textContent = '0' + suffix;
+      requestAnimationFrame(step);
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -129,7 +155,7 @@ def restore():
           <div class="panel-body" style="display:grid;place-items:center;gap:14px">
             ${UI.scoreRing(latest ? latest.score : 100, latest ? latest.grade : 'A+')}
             <div style="text-align:center">
-              <div style="font-weight:650;font-size:14px;color:${latest && latest.score < 55 ? 'var(--critical)' : 'var(--good)'}">
+              <div style="font-weight:650;font-size:14px;color:${verdictColor(latest ? latest.verdict : '')}">
                 ${latest ? UI.esc(latest.verdict) : 'No scans yet'}</div>
               <div class="hint mt-8">${latest ? UI.esc(latest.target) : 'Run your first scan to get a score'}</div>
             </div>
@@ -221,6 +247,12 @@ def restore():
     host.querySelectorAll('[data-project]').forEach(el =>
       el.addEventListener('click', () => go('projects')));
   }
+
+  /* verdict → colour: mirrors the engine's severity-based verdicts so the
+     dashboard never paints a failing verdict green */
+  const verdictColor = (v) => (
+    { 'Block release': 'var(--critical)', 'Fix before merge': 'var(--high)',
+      'Needs attention': 'var(--medium)' }[v] || 'var(--good)');
 
   function statTile(label, value, meta, iconName, color) {
     return `<div class="panel stat">
@@ -534,7 +566,7 @@ def restore():
           <div class="panel-body" style="display:grid;place-items:center;gap:12px">
             ${UI.scoreRing(scan.score, scan.grade, 150)}
             <div style="text-align:center">
-              <div style="font-weight:650;color:${scan.score < 55 ? 'var(--critical)' : 'var(--good)'}">${UI.esc(scan.verdict)}</div>
+              <div style="font-weight:650;color:${verdictColor(scan.verdict)}">${UI.esc(scan.verdict)}</div>
               <div class="hint mt-8">${scan.files_scanned} files · ${scan.lines_scanned} lines · ${scan.duration_ms} ms</div>
             </div>
           </div>
@@ -1436,6 +1468,23 @@ curl -s ${base}/api/scans/snippet \\
     document.getElementById('quick-scan').addEventListener('click', () => go('scan'));
     document.getElementById('bell').addEventListener('click', () => go('notifications'));
     document.getElementById('nav-profile').addEventListener('click', () => go('profile'));
+
+    /* mobile rail drawer */
+    const railToggle = document.getElementById('rail-toggle');
+    const appShell = document.getElementById('app');
+    if (railToggle && appShell) {
+      railToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        appShell.classList.toggle('rail-open');
+      });
+      appShell.addEventListener('click', (e) => {
+        if (e.target === appShell) appShell.classList.remove('rail-open');
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') appShell.classList.remove('rail-open');
+      });
+    }
+
     document.getElementById('logout').addEventListener('click', () => {
       AegisAPI.logout();
       showAuth('login');

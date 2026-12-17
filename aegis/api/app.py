@@ -1389,5 +1389,10 @@ if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-    def index():
+    def landing():
+        """Public landing page; the working dashboard lives at /app."""
+        return (STATIC_DIR / "landing.html").read_text(encoding="utf-8")
+
+    @app.get("/app", response_class=HTMLResponse, include_in_schema=False)
+    def app_shell():
         return (STATIC_DIR / "index.html").read_text(encoding="utf-8")

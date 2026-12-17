@@ -11,7 +11,7 @@ a pipeline.
 ```bash
 git clone https://github.com/Eagle-AS0/aegisreview-ai && cd aegisreview-ai
 pip install -r requirements.txt
-python run.py            # dashboard on http://localhost:8000
+python run.py            # landing page at http://localhost:8000/ · app at /app
 ```
 
 Sign in with the seeded demo account — `demo@aegis.dev` / `aegis-demo-2024`.
@@ -339,7 +339,7 @@ fingerprints for deduplication across runs.
 ## Testing
 
 ```bash
-python -m pytest tests/ -q      # 180 tests
+python -m pytest tests/ -q      # 181 tests
 ```
 
 The suite tests detection *and* precision: every true positive has a
@@ -359,12 +359,12 @@ aegis/
 ├── engine/        analysis core (no web dependencies — usable standalone)
 ├── repofetch.py   hardened git clone (allowlist, symlink + size guards)
 ├── api/           FastAPI app, schemas, routes
-├── static/        dashboard (vanilla JS, no build step, no CDN)
+├── static/        landing page + dashboard (vanilla JS, no build step, no CDN)
 ├── db.py          SQLAlchemy models
 ├── security.py    bcrypt + JWT
 └── __main__.py    CLI
 samples/           deliberately vulnerable app used by tests and demo
-tests/             180 engine, API and platform tests
+tests/             181 engine, API and platform tests
 docs/              requirements audit (PDF ↔ implementation)
 ```
 

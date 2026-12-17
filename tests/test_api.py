@@ -216,8 +216,17 @@ def test_admin_requires_admin_role(client, auth):
 # --------------------------------------------------------------------------- #
 # static dashboard
 # --------------------------------------------------------------------------- #
-def test_dashboard_is_served(client):
+def test_landing_is_served(client):
     r = client.get("/")
+    assert r.status_code == 200
+    assert "AegisReview" in r.text
+    assert "/static/js/landing.js" in r.text
+    # landing must not be the app shell
+    assert "/static/js/app.js" not in r.text
+
+
+def test_dashboard_is_served(client):
+    r = client.get("/app")
     assert r.status_code == 200
     assert "AegisReview" in r.text
     assert "/static/js/app.js" in r.text
@@ -225,6 +234,9 @@ def test_dashboard_is_served(client):
 
 def test_assets_are_served(client):
     assert client.get("/static/css/app.css").status_code == 200
+    assert client.get("/static/css/tokens.css").status_code == 200
+    assert client.get("/static/css/landing.css").status_code == 200
+    assert client.get("/static/js/landing.js").status_code == 200
     assert client.get("/static/js/app.js").status_code == 200
     assert client.get("/static/js/ui.js").status_code == 200
     assert client.get("/static/js/api.js").status_code == 200
