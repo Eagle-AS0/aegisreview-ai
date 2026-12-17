@@ -16,10 +16,11 @@ class Settings(BaseSettings):
     API_PREFIX: str = "/api"
     VERSION: str = "2.0.0"
 
-    # Absolute path: serverless runtimes (Vercel) can change cwd between
-    # import-time bootstrap and request handling — a relative sqlite URL
-    # would then open a different, empty database on each request.
-    DATABASE_URL: str = f"sqlite:///{Path(__file__).resolve().parent.parent / 'aegis.db'}"
+    # Resolved after instantiation: explicit DATABASE_URL env → POSTGRES_URL
+    # (Vercel Supabase integration) → absolute-path sqlite fallback. The
+    # sqlite default is absolute because serverless runtimes can change cwd
+    # between import-time bootstrap and request handling.
+    DATABASE_URL: str = ""
     SECRET_KEY: str = ""          # generated per-process if unset (dev only)
     ACCESS_TOKEN_MINUTES: int = 720
     REFRESH_TOKEN_DAYS: int = 14
@@ -89,4 +90,21 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
 
+def _resolve_database_url(s: Settings) -> None:
+    """Explicit DATABASE_URL env wins; else the Vercel Supabase integration's
+    POSTGRES_URL (sanitised for SQLAlchemy/psycopg2); else absolute sqlite."""
+    if s.DATABASE_URL:
+        return
+    pg = os.environ.get("POSTGRES_URL", "")
+    if pg:
+        if pg.startswith("postgres://"):
+            pg = "postgresql://" + pg[len("postgres://"):]
+        base, _, qs = pg.partition("?")
+        keep = [p for p in qs.split("&") if p.split("=")[0] in ("sslmode", "channel_binding")] if qs else []
+        s.DATABASE_URL = base + (("?" + "&".join(keep)) if keep else "")
+    else:
+        s.DATABASE_URL = f"sqlite:///{Path(__file__).resolve().parent.parent / 'aegis.db'}"
+
+
 settings = Settings()
+_resolve_database_url(settings)

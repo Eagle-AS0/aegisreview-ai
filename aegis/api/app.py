@@ -14,6 +14,9 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
+import os
+import traceback
+
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -1415,6 +1418,18 @@ if STATIC_DIR.exists():
     @app.get("/app", response_class=HTMLResponse, include_in_schema=False)
     def app_shell():
         return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+
+# Temporary diagnostic (DEBUG_ERRORS=true): surface tracebacks on 500s.
+# Inert in normal operation; used to debug the serverless login failure.
+if os.environ.get("DEBUG_ERRORS"):
+    @app.exception_handler(Exception)
+    async def _debug_errors(request: Request, exc: Exception):
+        return JSONResponse(
+            status_code=500,
+            content={"detail": repr(exc),
+                     "trace": "".join(traceback.format_exception(exc))[-4000:]},
+        )
 
 
 # Import-time bootstrap: guarantees schema + seeds on runtimes (Vercel) that
