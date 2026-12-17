@@ -391,7 +391,7 @@ Copy `.env.example` to `.env`. Nothing is required for local use.
 
 ## Deployment (Vercel + Supabase)
 
-Live at **https://aegisreview-ai-amansaiyeddev-3325.vercel.app** — the whole
+Live at **https://aegisreview-ai.vercel.app** — the whole
 platform (API, dashboard, static assets) ships as **one Vercel Function**; the
 backend does not need separate hosting.
 
@@ -432,7 +432,7 @@ Gotchas already handled in this repo, worth knowing before you re-deploy:
 ### Verifying a deployment
 
 ```bash
-BASE_URL=https://aegisreview-ai-amansaiyeddev-3325.vercel.app python deploy/e2e.py
+BASE_URL=https://aegisreview-ai.vercel.app python deploy/e2e.py
 ```
 
 `deploy/e2e.py` exercises the full matrix: auth + roles, snippet/ZIP/repo

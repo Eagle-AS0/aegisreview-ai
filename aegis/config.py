@@ -16,7 +16,10 @@ class Settings(BaseSettings):
     API_PREFIX: str = "/api"
     VERSION: str = "2.0.0"
 
-    DATABASE_URL: str = "sqlite:///./aegis.db"
+    # Absolute path: serverless runtimes (Vercel) can change cwd between
+    # import-time bootstrap and request handling — a relative sqlite URL
+    # would then open a different, empty database on each request.
+    DATABASE_URL: str = f"sqlite:///{Path(__file__).resolve().parent.parent / 'aegis.db'}"
     SECRET_KEY: str = ""          # generated per-process if unset (dev only)
     ACCESS_TOKEN_MINUTES: int = 720
     REFRESH_TOKEN_DAYS: int = 14
