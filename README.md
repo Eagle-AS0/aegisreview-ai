@@ -389,6 +389,66 @@ Copy `.env.example` to `.env`. Nothing is required for local use.
 
 ---
 
+## Deployment (Vercel + Supabase)
+
+Live at **https://aegisreview-ai-amansaiyeddev-3325.vercel.app** — the whole
+platform (API, dashboard, static assets) ships as **one Vercel Function**; the
+backend does not need separate hosting.
+
+| Piece | Where it runs | Wiring |
+|---|---|---|
+| API + pages (`/`, `/app`, `/api/*`) | Vercel Function `api/index.py` (Fluid, region `fra1`, `maxDuration` 300 s) | `vercel.json` rewrites `/(.*)` → `/api/index`; FastAPI detected from `pyproject.toml` |
+| Static assets (`/static/*`) | Vercel CDN | `buildCommand` copies `aegis/static/` → `public/`; filesystem routing serves these before the rewrite |
+| PostgreSQL | Supabase (eu-west-1), transaction pooler `:6543` | `DATABASE_URL` env var; schema created race-safely on cold start (`init_db()` + `_ensure_schema()`) |
+
+### Configuration
+
+Environment variables (project → Settings → Environment Variables):
+
+| Key | Value | Type |
+|---|---|---|
+| `DATABASE_URL` | `postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres?sslmode=require` | sensitive |
+| `SECRET_KEY` | 32+ random bytes (`openssl rand -hex 32`) — required, else sessions drop per cold start | sensitive |
+| `MAX_UPLOAD_MB` | `4` (Vercel request body limit is 4.5 MB) | plain |
+| `SEED_DEMO` | `true` (demo admin + sample scan) | plain |
+| `AI_ENABLED` / `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL` | optional — AI reviews stay honestly disabled until set | sensitive/plain |
+
+Gotchas already handled in this repo, worth knowing before you re-deploy:
+
+- **Deployment Protection**: new Vercel projects enable *Vercel
+  Authentication* by default — every URL302s to a Vercel login until you set
+  project → Settings → Deployment Protection → Vercel Authentication →
+  **Disabled**.
+- **Dependency source**: Vercel installs from `pyproject.toml` when present —
+  its pins mirror `requirements.txt` (including `psycopg2-binary`, which must
+  be a base dependency, not an extra).
+- **Uploads**: capped at 4 MB (`MAX_UPLOAD_MB=4`) by Vercel's body limit; the
+  repo-scan feature needs outbound network only, which Vercel Functions have.
+- **Git auto-deploy is off** for this project — pushes to `main` do not
+  deploy; trigger deployments from the dashboard (or `vercel deploy`).
+- **Supabase free tier pauses after 7 days of inactivity** — resume from the
+  Supabase dashboard (data is kept) or upgrade to Pro.
+
+### Verifying a deployment
+
+```bash
+BASE_URL=https://aegisreview-ai-amansaiyeddev-3325.vercel.app python deploy/e2e.py
+```
+
+`deploy/e2e.py` exercises the full matrix: auth + roles, snippet/ZIP/repo
+scans, findings + triage, all four export formats, report history, CI gate,
+projects, tickets (create → support respond → status), notifications,
+languages, stats, honest AI state, admin console, and cleanup.
+
+### If you ever outgrow serverless
+
+The same `aegis` package runs unchanged behind gunicorn/uvicorn on any host
+(Render, Fly.io, Railway, ECS) or via the Dockerfile — only `DATABASE_URL` and
+`SECRET_KEY` change. That is the path for workloads beyond Hobby limits
+(300 s function cap,4.5 MB bodies).
+
+---
+
 ## Design decisions
 
 **Why no LLM in the detection path?** Detection needs to be reproducible and
