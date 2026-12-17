@@ -3,7 +3,7 @@ name = "aegisreview"
 version = "2.0.0"
 description = "Deterministic static security analysis with taint tracing, risk scoring and SARIF export"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 # Pins mirror requirements.txt exactly — Vercel's Python build installs from
 # this file, so production runs the same versions the test suite ran against.
