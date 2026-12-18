@@ -297,6 +297,20 @@ def main() -> int:
           f"{r.status_code}")
     r = c.get("/api/admin/reports", headers=H)
     check("RBAC blocks non-admin reports history", r.status_code == 403, f"{r.status_code}")
+    # one demo account per role (shown on the login screen)
+    for dem, drole in (("demo@aegis.dev", "admin"), ("user@aegis.dev", "user"),
+                       ("developer@aegis.dev", "developer"), ("support@aegis.dev", "support")):
+        r = c.post("/api/auth/login", json={"email": dem, "password": "aegis-demo-2024"})
+        check(f"demo {drole} account login", r.status_code == 200
+              and r.json().get("user", {}).get("role") == drole,
+              f"{r.status_code} {r.text[:80]}")
+    # admin password reset: new password works, old one is refused
+    r = c.patch(f"/api/admin/users/{uid}", headers=DH, json={"password": "E2eReset123!"})
+    check("admin resets user password", r.status_code == 200, f"{r.status_code} {r.text[:80]}")
+    r = c.post("/api/auth/login", json={"email": EMAIL, "password": "E2eReset123!"})
+    check("login works with reset password", r.status_code == 200, f"{r.status_code}")
+    r = c.post("/api/auth/login", json={"email": EMAIL, "password": PASSWORD})
+    check("old password refused after reset", r.status_code == 401, f"{r.status_code}")
     r = c.patch(f"/api/admin/users/{uid}", headers=DH, json={"role": "user"})
     check("restore e2e user role (final)", r.status_code == 200 and r.json()["role"] == "user",
           f"{r.status_code}")

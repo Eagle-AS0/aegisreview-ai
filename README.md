@@ -32,6 +32,8 @@ this repository:
 | [06 — Scanning engine](docs/06-scanning-engine.md) | How a scan works: rules, traces, scoring, AI review, reports |
 | [07 — Deployment](docs/07-deployment.md) | Vercel, Supabase, environment variables, backend hosting |
 | [08 — Development guide](docs/08-development-guide.md) | Install, run, test, migrate |
+| [09 — Troubleshooting](docs/09-troubleshooting.md) | Login, scan, report, database and deployment problems — with real fixes |
+| [10 — Dashboards guide](docs/10-dashboards-guide.md) | How to use each of the four role workspaces |
 
 Project reports from earlier phases:
 [FINAL_REPORT.md](docs/FINAL_REPORT.md) ·
@@ -64,16 +66,28 @@ pip install -r requirements.txt
 python run.py            # landing page at http://localhost:8000/ · app at /app
 ```
 
-Sign in with the seeded demo account — `demo@aegis.dev` / `aegis-demo-2024`
-(admin). Local development uses a zero-config SQLite file (`aegis.db`); set
+Sign in with a seeded demo account — the login screen lists all four with
+one-click **Use** buttons (password `aegis-demo-2024`):
+
+| Role | Email |
+|---|---|
+| Admin | `demo@aegis.dev` |
+| User | `user@aegis.dev` |
+| Developer | `developer@aegis.dev` |
+| Support | `support@aegis.dev` |
+
+The login screen explains what each role does; first sign-in shows a short
+welcome, and **Help & guide** in the sidebar documents scans, severity
+levels, reports and support. Local development uses a zero-config SQLite file (`aegis.db`); set
 `DATABASE_URL` to a PostgreSQL URL to use Postgres instead.
 
 ## Testing
 
 ```bash
-python -m pytest            # 186 backend/API tests
-BASE_URL=http://127.0.0.1:8000 python deploy/e2e.py   # 65 end-to-end checks (uploads, ZIP scan,
-                                                       # reports, tickets, RBAC, assignment)
+python -m pytest            # 188 backend/API tests
+BASE_URL=http://127.0.0.1:8000 python deploy/e2e.py   # 72 end-to-end checks (uploads, ZIP scan,
+                                                       # reports, tickets, RBAC, assignment,
+                                                       # demo accounts, password reset)
 ```
 
 Browser-level role tests (Playwright) verify each dashboard, the sidebar per

@@ -364,3 +364,46 @@ def test_admin_reports_endpoint(client, auth):
                        json={"email": "noreport@test.dev", "full_name": "N", "password": "password123"}).json()
     h = {"Authorization": f"Bearer {user['access_token']}"}
     assert client.get("/api/admin/reports", headers=h).status_code == 403
+
+
+def test_admin_password_reset(client, auth):
+    """Admin can set a new password for a user; the old password stops working."""
+    reg = client.post("/api/auth/register",
+                      json={"email": "resetme@test.dev", "full_name": "Reset Me",
+                            "password": "password123"})
+    assert reg.status_code == 201
+    h = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    uid = client.get("/api/auth/me", headers=h).json()["id"]
+
+    # a normal user cannot reset anyone's password
+    assert client.patch(f"/api/admin/users/{uid}", headers=h,
+                        json={"password": "hijacked1"}).status_code == 403
+
+    # admin resets it; the new password is never echoed back
+    r = client.patch(f"/api/admin/users/{uid}", headers=auth, json={"password": "newpassword1"})
+    assert r.status_code == 200
+    assert "password" not in r.json()
+
+    # schema rejects short passwords
+    assert client.patch(f"/api/admin/users/{uid}", headers=auth,
+                        json={"password": "short"}).status_code == 422
+
+    # old password refused, new password works
+    bad = client.post("/api/auth/login", json={"email": "resetme@test.dev",
+                                               "password": "password123"})
+    assert bad.status_code == 401
+    ok = client.post("/api/auth/login", json={"email": "resetme@test.dev",
+                                              "password": "newpassword1"})
+    assert ok.status_code == 200
+
+
+def test_demo_role_accounts_seeded(client):
+    """The login screen promises one demo account per role — keep it true."""
+    for email, role in (("demo@aegis.dev", "admin"),
+                        ("user@aegis.dev", "user"),
+                        ("developer@aegis.dev", "developer"),
+                        ("support@aegis.dev", "support")):
+        r = client.post("/api/auth/login", json={"email": email,
+                                                 "password": "aegis-demo-2024"})
+        assert r.status_code == 200, f"{email} cannot log in"
+        assert r.json()["user"]["role"] == role, email

@@ -28,6 +28,7 @@
     profile: ['My profile', 'Update your name, phone and bio'],
     rules: ['Rule catalog', 'What the engine detects and why'],
     api: ['API & CI', 'Automate Aegis in your pipeline'],
+    help: ['Help & guide', 'Getting started, severity levels, reports and support'],
   };
 
   /* ------------------------------------------------------------------ *
@@ -68,6 +69,7 @@
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
+        item('help', 'Help & guide', 'book'),
       ] },
     ],
     user: [
@@ -82,6 +84,7 @@
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
+        item('help', 'Help & guide', 'book'),
       ] },
     ],
     developer: [
@@ -94,6 +97,7 @@
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
+        item('help', 'Help & guide', 'book'),
       ] },
     ],
     support: [
@@ -105,6 +109,7 @@
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
+        item('help', 'Help & guide', 'book'),
       ] },
     ],
   };
@@ -211,6 +216,7 @@ def restore():
       else if (state.view === 'profile') await renderProfile(host);
       else if (state.view === 'rules') await renderRules(host);
       else if (state.view === 'api') renderApi(host);
+      else if (state.view === 'help') renderHelp(host);
     } catch (err) {
       host.innerHTML = `<div class="view">${UI.empty('Could not load this view', err.message)}</div>`;
     }
@@ -1226,6 +1232,8 @@ def restore():
             </select>
             <button class="btn btn-sm" data-toggle-for="${u.id}" data-active="${u.is_active}">
               ${u.is_active ? 'Disable' : 'Enable'}</button>
+            <button class="btn btn-sm btn-ghost" data-reset-for="${u.id}" data-email="${UI.esc(u.email)}"
+              title="Set a new password for this user">Reset password</button>
           </div>`).join('')}
       </div></div>`;
     const me = AegisAPI.user() || {};
@@ -1242,6 +1250,19 @@ def restore():
         await AegisAPI.adminUpdateUser(btn.dataset.toggleFor, { is_active: btn.dataset.active !== 'true' });
         UI.toast('Updated', 'ok');
         renderAdmin(body.closest('.view').parentElement);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    }));
+    body.querySelectorAll('[data-reset-for]').forEach(btn => btn.addEventListener('click', async () => {
+      const pw = await UI.ask({
+        title: 'Reset password',
+        label: `New password for ${btn.dataset.email}`,
+        type: 'password', placeholder: 'At least 8 characters', confirm: 'Reset password',
+      });
+      if (pw === null) return;
+      if (pw.length < 8) return UI.toast('Password must be at least 8 characters', 'err');
+      try {
+        await AegisAPI.adminUpdateUser(btn.dataset.resetFor, { password: pw });
+        UI.toast(`Password reset for ${btn.dataset.email}`, 'ok');
       } catch (e) { UI.toast(e.message, 'err'); }
     }));
   }
@@ -1440,6 +1461,7 @@ def restore():
               <div class="lr-title">${UI.esc(r.title || 'Scan report')}</div>
               <div class="lr-meta">${UI.esc(r.user_name)} · ${UI.esc(r.user_email)} · ${UI.timeAgo(r.created_at)}</div>
             </div>
+            <button class="btn btn-sm" data-viewrep="${r.id}" data-fmt="${UI.esc(r.format)}">View</button>
             <button class="btn btn-sm" data-open-scan="${r.scan_id}">Scan</button>
             <button class="btn btn-sm" data-dl="${r.id}" title="Download">${UI.icon('download', 13)}</button>
           </div>`).join('') : UI.empty('No reports generated yet', 'Reports appear here when users export scan results')}
@@ -1448,6 +1470,8 @@ def restore():
       try { await AegisAPI.downloadReport(btn.dataset.dl); UI.toast('Downloaded', 'ok'); }
       catch (e) { UI.toast(e.message, 'err'); }
     }));
+    body.querySelectorAll('[data-viewrep]').forEach(btn => btn.addEventListener('click', () =>
+      openReportViewer(btn.dataset.viewrep, btn.dataset.fmt)));
     body.querySelectorAll('[data-open-scan]').forEach(btn =>
       btn.addEventListener('click', () => openScan(btn.dataset.openScan)));
   }
@@ -1631,6 +1655,7 @@ def restore():
                 <div class="lr-title">${UI.esc(r.title || 'Scan report')}</div>
                 <div class="lr-meta mono" style="font-size:11px">scan ${UI.esc(r.scan_id.slice(0, 10))}… · ${UI.timeAgo(r.created_at)}</div>
               </div>
+              <button class="btn btn-sm" data-viewrep="${r.id}" data-fmt="${UI.esc(r.format)}">View</button>
               <button class="btn btn-sm" data-open-scan="${r.scan_id}">Open scan</button>
               <button class="btn btn-sm" data-dl="${r.id}">${UI.icon('download', 13)} Download</button>
             </div>`).join('') : UI.empty('No reports yet', 'Generate one from any scan result — HTML, Markdown, JSON or SARIF')}
@@ -1651,8 +1676,46 @@ def restore():
       try { await AegisAPI.downloadReport(btn.dataset.dl); UI.toast('Report downloaded', 'ok'); }
       catch (e) { UI.toast(e.message, 'err'); }
     }));
+    host.querySelectorAll('[data-viewrep]').forEach(btn => btn.addEventListener('click', () =>
+      openReportViewer(btn.dataset.viewrep, btn.dataset.fmt)));
     host.querySelectorAll('[data-open-scan]').forEach(btn =>
       btn.addEventListener('click', () => openScan(btn.dataset.openScan)));
+  }
+
+  /* In-browser report preview: HTML renders directly, other formats as text.
+     Print goes through the iframe so the browser's "Save as PDF" works. */
+  async function openReportViewer(id, format) {
+    try {
+      const { text } = await AegisAPI.fetchReportText(id);
+      const isHtml = (format || '').toLowerCase() === 'html' || text.trimStart().startsWith('<!DOCTYPE');
+      const srcdoc = isHtml ? text
+        : `<pre style="margin:0;padding:24px;font:12.5px/1.7 'JetBrains Mono',monospace;color:#d7dde7;white-space:pre-wrap;word-break:break-word">${UI.esc(text)}</pre>`;
+      const wrap = document.createElement('div');
+      wrap.className = 'modal-overlay report-overlay';
+      wrap.innerHTML = `<div class="modal report-modal" role="dialog" aria-label="Report preview">
+        <div class="report-bar">
+          <b>${UI.esc(format ? format.toUpperCase() : 'Report')} report</b>
+          <div class="report-actions">
+            <button type="button" class="btn btn-sm" data-print>Print / Save as PDF</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-x>Close</button>
+          </div>
+        </div>
+        <iframe class="report-frame" title="Report preview" sandbox="allow-same-origin"></iframe>
+      </div>`;
+      document.body.appendChild(wrap);
+      const frame = wrap.querySelector('iframe');
+      frame.srcdoc = srcdoc;
+      const close = () => wrap.remove();
+      wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+      wrap.querySelector('[data-x]').addEventListener('click', close);
+      wrap.querySelector('[data-print]').addEventListener('click', () => {
+        try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+        catch { UI.toast('Use Download, then open the file to print', 'err'); }
+      });
+      document.addEventListener('keydown', function onEsc(e) {
+        if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onEsc); }
+      });
+    } catch (e) { UI.toast(e.message, 'err'); }
   }
 
   /* ------------------------------------------------------------------ *
@@ -1846,9 +1909,107 @@ curl -s ${base}/api/scans/snippet \\
   }
 
   /* ------------------------------------------------------------------ *
+   * help & guide — onboarding reference available to every role
+   * ------------------------------------------------------------------ */
+  function renderHelp(host) {
+    const role = roleOf();
+    const roleLine = {
+      admin: 'You run the platform: users, roles, projects, activity, reports and tickets all live in your Admin console.',
+      user: 'Your workspace: upload code, run scans, read findings and download reports.',
+      developer: 'You see only the projects an admin assigns to you — findings and fixes for those live here.',
+      support: 'Your workspace is the ticket queue: reply to users, forward to developers and close issues.',
+    }[role] || 'Run a scan to get started.';
+    const sevRow = (c, name, meaning, action) => `
+      <div class="help-sev-row">
+        <span class="dot" style="background:var(--${c})"></span>
+        <b>${name}</b><span>${meaning}</span><em>${action}</em>
+      </div>`;
+    host.innerHTML = `<div class="view help-view">
+      <section class="panel help-sec">
+        <div class="panel-head"><h3>Getting started</h3></div>
+        <p class="help-lead">${roleLine}</p>
+        <div class="help-steps">
+          <div class="hstep"><b>1</b><div><strong>Run your first scan</strong>
+            <span>Open <em>New scan</em> and paste a snippet, upload a ZIP, or paste a repository URL.</span></div></div>
+          <div class="hstep"><b>2</b><div><strong>Read the findings</strong>
+            <span>Every finding shows severity, the file and line, and the data-flow trace that proves it.</span></div></div>
+          <div class="hstep"><b>3</b><div><strong>Fix, triage and report</strong>
+            <span>Mark findings as you work, then generate a report in HTML, Markdown, JSON or SARIF.</span></div></div>
+        </div>
+        <button class="btn btn-primary" id="help-start">Start a scan</button>
+      </section>
+
+      <section class="panel help-sec">
+        <div class="panel-head"><h3>Understanding severity</h3></div>
+        ${sevRow('critical', 'Critical', 'Directly exploitable — remote code execution, auth bypass, exposed secrets.', 'Fix now; blocks the release.')}
+        ${sevRow('high', 'High', 'Serious risk with a realistic attack path.', 'Fix before merge.')}
+        ${sevRow('medium', 'Medium', 'Real weakness that needs context to exploit.', 'Schedule a fix.')}
+        ${sevRow('low', 'Low', 'Minor issue or hardening opportunity.', 'Clean up when convenient.')}
+        ${sevRow('info', 'Info', 'Context for reviewers — not a weakness by itself.', 'Review only.')}
+      </section>
+
+      <section class="panel help-sec">
+        <div class="panel-head"><h3>Score, grade and verdict</h3></div>
+        <p class="help-lead">Each scan gets a <b>0–100 score</b> (100 = no findings; risk points are
+        damped logarithmically), a <b>grade</b> from A+ to F, and a <b>verdict</b> driven by the worst
+        severity present: <b>Clean</b> → <b>Minor cleanup</b> → <b>Needs attention</b> →
+        <b>Fix before merge</b> → <b>Block release</b>.</p>
+      </section>
+
+      <section class="panel help-sec">
+        <div class="panel-head"><h3>Reading and downloading reports</h3></div>
+        <p class="help-lead">Reports live under <em>Reports</em> (or a scan's detail page). Formats:
+        <b>HTML</b> for sharing — open it and use Print → Save as PDF;
+        <b>Markdown</b> for pull requests; <b>JSON</b> for tooling; <b>SARIF</b> for code-scanning
+        platforms. Use <em>View</em> to preview a report in the browser and print it from there.</p>
+      </section>
+
+      <section class="panel help-sec">
+        <div class="panel-head"><h3>Need help?</h3></div>
+        <p class="help-lead">Open a ticket from <em>Support tickets</em> — the support team replies
+        inside the app. Password resets are handled by an admin from
+        <em>Admin console → Users &amp; roles</em>. Curious what the engine checks?
+        Browse the <em>Rule catalog</em>.</p>
+      </section>
+    </div>`;
+    host.querySelector('#help-start').addEventListener('click', () => go('scan'));
+  }
+
+  /* First-sign-in welcome: one dismissible overlay, role-aware copy. */
+  function maybeWelcome() {
+    try { if (localStorage.getItem('aegis.welcomed')) return; } catch { /* private mode */ }
+    try { localStorage.setItem('aegis.welcomed', '1'); } catch { /* ignore */ }
+    const u = AegisPlatformUser();
+    const copy = {
+      admin: ['Welcome, Admin', 'You run the platform — users, roles, projects, reports and tickets are in your Admin console.'],
+      user: ['Welcome to AegisReview', 'Upload a project or paste code to run your first scan. Findings and reports appear here.'],
+      developer: ['Welcome, Developer', 'Your admin assigns you projects. Open My dashboard to review findings and apply fixes.'],
+      support: ['Welcome, Support', 'The ticket queue is your workspace — reply, forward and close tickets from the Support desk.'],
+    }[u.role] || ['Welcome', 'Run a scan to see your first results.'];
+    const el = document.createElement('div');
+    el.className = 'welcome-overlay';
+    el.innerHTML = `<div class="welcome-card" role="dialog" aria-label="Welcome">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/>
+        </svg>
+      </div>
+      <h3>${copy[0]}</h3>
+      <p>${copy[1]}</p>
+      <div class="welcome-actions">
+        <button class="btn btn-ghost" id="welcome-help">Open guide</button>
+        <button class="btn btn-primary" id="welcome-go">Get started</button>
+      </div></div>`;
+    document.body.appendChild(el);
+    el.querySelector('#welcome-go').addEventListener('click', () => el.remove());
+    el.querySelector('#welcome-help').addEventListener('click', () => { el.remove(); go('help'); });
+  }
+  function AegisPlatformUser() { return AegisAPI.user() || {}; }
+
+  /* ------------------------------------------------------------------ *
    * auth
    * ------------------------------------------------------------------ */
-  function showAuth(mode = 'login') {
+  function showAuth(mode = 'login', note = '') {
     state.authMode = mode;
     document.getElementById('auth-screen').classList.remove('hide');
     document.getElementById('app').classList.add('hide');
@@ -1857,12 +2018,17 @@ curl -s ${base}/api/scans/snippet \\
     document.getElementById('auth-title').className = 'auth';
     document.getElementById('auth-sub').textContent = isLogin
       ? 'Continue to your security workspace.'
-      : 'The first account created becomes the workspace admin.';
+      : 'New accounts always start with the User role — an admin promotes you later.';
     document.getElementById('name-field').classList.toggle('hide', isLogin);
     document.getElementById('auth-submit').textContent = isLogin ? 'Sign in' : 'Create account';
     document.getElementById('auth-switch-text').textContent = isLogin ? 'No account?' : 'Already registered?';
     document.getElementById('auth-switch-link').textContent = isLogin ? 'Create one' : 'Sign in';
+    document.getElementById('demo-box').classList.toggle('hide', !isLogin);
+    document.getElementById('auth-forgot').classList.toggle('hide', !isLogin);
     document.getElementById('auth-error').classList.remove('show');
+    const noteBox = document.getElementById('auth-note');
+    noteBox.textContent = note || '';
+    noteBox.classList.toggle('show', !!note);
   }
 
   /* Render the sidebar for the signed-in role. */
@@ -1888,6 +2054,7 @@ curl -s ${base}/api/scans/snippet \\
     buildRail();
     refreshBell();
     routeFromLocation(false);
+    maybeWelcome();
   }
 
   async function boot() {
@@ -1919,7 +2086,12 @@ curl -s ${base}/api/scans/snippet \\
 
     document.getElementById('logout').addEventListener('click', () => {
       AegisAPI.logout();
-      showAuth('login');
+      showAuth('login', 'You have been signed out.');
+    });
+
+    /* expired refresh token → back to sign-in with a clear reason */
+    AegisAPI.onSessionEnd(() => {
+      showAuth('login', 'Your session expired. Please sign in again.');
     });
 
     document.getElementById('theme-toggle').addEventListener('click', (e) => {
@@ -1940,28 +2112,78 @@ curl -s ${base}/api/scans/snippet \\
       e.preventDefault();
       showAuth(state.authMode === 'login' ? 'register' : 'login');
     });
-    document.getElementById('fill-demo').addEventListener('click', (e) => {
-      e.preventDefault();
-      document.getElementById('auth-email').value = 'demo@aegis.dev';
+
+    /* password visibility toggle */
+    document.getElementById('pw-toggle').addEventListener('click', () => {
+      const inp = document.getElementById('auth-password');
+      const showing = inp.type === 'text';
+      inp.type = showing ? 'password' : 'text';
+      const btn = document.getElementById('pw-toggle');
+      btn.classList.toggle('on', !showing);
+      btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+      btn.title = showing ? 'Show password' : 'Hide password';
+    });
+
+    /* demo account rows and role cards fill the form */
+    const fillCreds = (email) => {
+      if (state.authMode !== 'login') showAuth('login');
+      document.getElementById('auth-email').value = email;
       document.getElementById('auth-password').value = 'aegis-demo-2024';
+      document.getElementById('auth-password').focus();
+    };
+    document.getElementById('demo-box').addEventListener('click', (e) => {
+      const row = e.target.closest('.demo-row');
+      if (row) fillCreds(row.dataset.email);
+    });
+    document.getElementById('auth-roles').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-role-demo]');
+      if (card) fillCreds(card.dataset.roleDemo);
+    });
+
+    /* forgot password — honest state: no mail service in this stack */
+    document.getElementById('auth-forgot').addEventListener('click', (e) => {
+      e.preventDefault();
+      const noteBox = document.getElementById('auth-note');
+      noteBox.textContent = 'Self-service email reset is not configured. Ask your workspace admin to reset it from Admin console → Users & roles, or use a demo account below.';
+      noteBox.classList.add('show');
+      document.getElementById('auth-error').classList.remove('show');
     });
 
     document.getElementById('auth-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const email = document.getElementById('auth-email').value;
+      const email = document.getElementById('auth-email').value.trim();
       const password = document.getElementById('auth-password').value;
+      const name = document.getElementById('auth-name').value.trim();
       const errBox = document.getElementById('auth-error');
       const submit = document.getElementById('auth-submit');
+      errBox.classList.remove('show');
+      document.getElementById('auth-note').classList.remove('show');
+      /* client-side validation with specific messages */
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        errBox.textContent = 'Enter a valid email address, e.g. you@company.com.';
+        errBox.classList.add('show'); return;
+      }
+      if (password.length < 8) {
+        errBox.textContent = 'Password must be at least 8 characters.';
+        errBox.classList.add('show'); return;
+      }
+      if (state.authMode === 'register' && !name) {
+        errBox.textContent = 'Enter your full name.';
+        errBox.classList.add('show'); return;
+      }
       submit.disabled = true;
       submit.innerHTML = '<span class="spinner"></span>';
-      errBox.classList.remove('show');
       try {
-        if (state.authMode === 'login') await AegisAPI.login(email, password);
-        else await AegisAPI.register(email, document.getElementById('auth-name').value || email.split('@')[0], password);
-        UI.toast('Welcome back', 'ok');
+        if (state.authMode === 'login') {
+          await AegisAPI.login(email, password);
+          UI.toast('Welcome back', 'ok');
+        } else {
+          await AegisAPI.register(email, name || email.split('@')[0], password);
+          UI.toast('Account created — you are signed in', 'ok');
+        }
         showApp();
       } catch (err) {
-        errBox.textContent = err.message;
+        errBox.textContent = err.message || 'Sign in failed. Try again.';
         errBox.classList.add('show');
       } finally {
         submit.disabled = false;

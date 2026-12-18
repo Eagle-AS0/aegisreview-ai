@@ -80,3 +80,58 @@ Stored in `users.role` (enum `UserRole`):
   in *System activity*.
 - Role changes take effect on the target's next token/me refresh — the
   frontend re-reads `/api/auth/me` on load and rebuilds the rail accordingly.
+
+## Login experience
+
+The sign-in screen is two-column: the left side explains the product and
+**which account belongs to which role** (Admin / User / Developer / Support
+with one-line duties); the right side holds the form.
+
+- **Password visibility toggle** on the password field.
+- **Demo accounts panel** — one seeded account per role with one-click
+  *Use* (password `aegis-demo-2024`, documented in the README):
+  `demo@aegis.dev`, `user@aegis.dev`, `developer@aegis.dev`,
+  `support@aegis.dev`. Created idempotently by `seed_demo()` on boot.
+- **Clear validation** — specific messages for invalid email, short
+  password, missing name; server errors (e.g. "Incorrect email or
+  password") are shown verbatim, never masked.
+- **First-login welcome** — a dismissible, role-aware overlay; the full
+  onboarding guide lives at **Help & guide** in every role's sidebar.
+
+## Password reset
+
+There is no email service in this stack, so self-service reset is not
+offered; the login screen says so honestly. The supported path:
+
+1. The user asks their workspace admin.
+2. Admin → **Users & roles** → **Reset password** → sets a new password
+   (`PATCH /api/admin/users/{id}` with `password`, admin-only, minimum
+   8 characters; the value is hashed, never logged, never echoed back).
+3. The old password stops working immediately; the change is recorded in
+   *System activity*.
+
+## Sessions and expiry
+
+- Access token:12 h (`ACCESS_TOKEN_MINUTES=720`); refresh token:14 days.
+- When a refresh attempt fails, the API client clears the session and the
+  app returns to the sign-in screen with the message
+  *"Your session expired. Please sign in again."* — no silent failures.
+- Logout (user card → sign out) clears both tokens and shows
+  *"You have been signed out."*
+- Unauthorized API calls return `401` with a clear message; forbidden
+  role access returns `403` with the server's reason.
+
+## Creating the first admin
+
+Two supported paths, neither exposing credentials in code or docs:
+
+1. **Fresh install with `ALLOW_REGISTRATION=true` and an empty user
+   table** — the very first registered account automatically becomes
+   `admin` (`register()` in `aegis/api/app.py`).
+2. **`SEED_DEMO=true`** (default in this deployment) — seeds the demo
+   admin plus the three demo role accounts on first boot.
+
+After that, admins promote other accounts from **Users & roles**. Self-
+registration can only ever create `user` accounts: the register endpoint
+accepts no role field, and roles are re-checked from the database on every
+request — changing a role through a frontend request is impossible.

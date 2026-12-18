@@ -88,7 +88,7 @@ Legend — **Access**: who may call it (server-enforced).
 |---|---|
 | `GET /api/admin/overview` | Platform statistics for the admin dashboard |
 | `GET /api/admin/users` | All users (for user/role management) |
-| `PATCH /api/admin/users/{id}` | Change role / activate / deactivate |
+| `PATCH /api/admin/users/{id}` | Change role / activate / deactivate / **reset password** |
 | `GET /api/admin/projects` | All projects across users |
 | `GET /api/admin/scans` | All scans across users |
 | `GET /api/admin/reports` | All generated reports (with user info) |

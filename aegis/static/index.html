@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AegisReview — Static Security Analysis</title>
 <meta name="description" content="Deterministic static security analysis: 53 rules, taint traces, risk scoring, SARIF export.">
-<meta name="theme-color" content="#05070d">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%232ee6d6' d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z'/></svg>">
+<meta name="theme-color" content="#090b10">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%232fbfae' d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -17,49 +17,92 @@
 
 <!-- ==================== AUTH ==================== -->
 <div id="auth-screen" class="auth-wrap hide">
-  <div class="auth-card">
-    <div class="auth-brand">
-      <div class="brand-mark">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/>
-        </svg>
-      </div>
-      <div>
-        <div class="brand-name">AegisReview</div>
-        <div class="brand-sub">static security analysis</div>
-      </div>
-    </div>
+  <div class="auth-grid">
 
-    <h1 id="auth-title" class="auth">Sign in</h1>
-    <div class="sub" id="auth-sub">Continue to your security workspace.</div>
-
-    <div class="err-msg" id="auth-error"></div>
-
-    <form id="auth-form">
-      <div class="field hide" id="name-field">
-        <label for="auth-name">Full name</label>
-        <input id="auth-name" type="text" autocomplete="name" placeholder="Ada Lovelace">
+    <!-- left: what this product is and which role is which -->
+    <aside class="auth-aside">
+      <div class="auth-brand">
+        <div class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">AegisReview</div>
+          <div class="brand-sub">static security analysis</div>
+        </div>
       </div>
-      <div class="field">
-        <label for="auth-email">Email</label>
-        <input id="auth-email" type="email" autocomplete="email" placeholder="you@company.com" required>
-      </div>
-      <div class="field">
-        <label for="auth-password">Password</label>
-        <input id="auth-password" type="password" autocomplete="current-password" placeholder="••••••••" required minlength="8">
-      </div>
-      <button class="btn btn-primary" type="submit" id="auth-submit" style="width:100%;padding:11px">Sign in</button>
-    </form>
 
-    <div class="auth-switch">
-      <span id="auth-switch-text">No account?</span>
-      <a href="#" id="auth-switch-link">Create one</a>
-    </div>
+      <div class="auth-pitch">
+        <h2>Four workspaces, one scanner.</h2>
+        <p>Upload code, run 53 deterministic rules, and fix what matters.
+           Sign in with the account that matches your job.</p>
+      </div>
 
-    <div class="demo-box">
-      Demo account — <code>demo@aegis.dev</code> / <code>aegis-demo-2024</code>
-      <div class="mt-8"><a href="#" id="fill-demo">Fill credentials</a></div>
-    </div>
+      <div class="auth-roles" id="auth-roles">
+        <div class="auth-role" data-role-demo="demo@aegis.dev">
+          <span class="ar-icon" data-sev="critical"></span>
+          <div><b>Admin</b><span>Runs the platform — users, roles, projects, reports, tickets.</span></div>
+        </div>
+        <div class="auth-role" data-role-demo="user@aegis.dev">
+          <span class="ar-icon" data-sev="high"></span>
+          <div><b>User</b><span>Uploads projects, starts scans, reads findings and reports.</span></div>
+        </div>
+        <div class="auth-role" data-role-demo="developer@aegis.dev">
+          <span class="ar-icon" data-sev="medium"></span>
+          <div><b>Developer</b><span>Works only on assigned projects — findings and fixes.</span></div>
+        </div>
+        <div class="auth-role" data-role-demo="support@aegis.dev">
+          <span class="ar-icon" data-sev="low"></span>
+          <div><b>Support</b><span>Answers tickets and tracks issues to closure.</span></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- right: the form -->
+    <main class="auth-card">
+      <h1 id="auth-title" class="auth">Sign in</h1>
+      <div class="sub" id="auth-sub">Continue to your security workspace.</div>
+
+      <div class="err-msg" id="auth-error"></div>
+      <div class="note-msg" id="auth-note"></div>
+
+      <form id="auth-form" novalidate>
+        <div class="field hide" id="name-field">
+          <label for="auth-name">Full name</label>
+          <input id="auth-name" type="text" autocomplete="name" placeholder="Ada Lovelace">
+        </div>
+        <div class="field">
+          <label for="auth-email">Email</label>
+          <input id="auth-email" type="email" autocomplete="email" placeholder="you@company.com" required>
+        </div>
+        <div class="field">
+          <label for="auth-password">Password</label>
+          <div class="pw-wrap">
+            <input id="auth-password" type="password" autocomplete="current-password" placeholder="At least 8 characters" required minlength="8">
+            <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password" title="Show password">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit" id="auth-submit" style="width:100%;padding:11px">Sign in</button>
+        <a href="#" class="auth-forgot" id="auth-forgot">Forgot password?</a>
+      </form>
+
+      <div class="auth-switch">
+        <span id="auth-switch-text">No account?</span>
+        <a href="#" id="auth-switch-link">Create one</a>
+      </div>
+
+      <div class="demo-box" id="demo-box">
+        <div class="demo-title">Try a demo account <span>same password for all four</span></div>
+        <div class="demo-row" data-email="demo@aegis.dev"><span class="badge" style="--sc:var(--critical)">admin</span><code>demo@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
+        <div class="demo-row" data-email="user@aegis.dev"><span class="badge" style="--sc:var(--high)">user</span><code>user@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
+        <div class="demo-row" data-email="developer@aegis.dev"><span class="badge" style="--sc:var(--medium)">developer</span><code>developer@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
+        <div class="demo-row" data-email="support@aegis.dev"><span class="badge" style="--sc:var(--low)">support</span><code>support@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
+        <div class="demo-pass">Password: <code>aegis-demo-2024</code></div>
+      </div>
+    </main>
   </div>
 </div>
 

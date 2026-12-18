@@ -32,10 +32,10 @@ in [07 — Deployment](07-deployment.md#environment-variables) and
 ## Tests
 
 ```bash
-# Backend / API suite (186 tests)
+# Backend / API suite (188 tests)
 python -m pytest
 
-# End-to-end checks against a running server (65 checks:
+# End-to-end checks against a running server (72 checks:
 # auth, scans, ZIP upload, reports, tickets, RBAC, assignment, admin)
 python run.py &                                        # or any base URL
 BASE_URL=http://127.0.0.1:8000 python deploy/e2e.py

@@ -45,11 +45,14 @@ class ProfileIn(BaseModel):
 
 
 class AdminUserUpdate(BaseModel):
-    """Admin user management: role, activation, name."""
+    """Admin user management: role, activation, name, password reset."""
 
     role: Literal["user", "admin", "developer", "support"] | None = None
     is_active: bool | None = None
     full_name: str | None = Field(default=None, min_length=1, max_length=120)
+    # Admin-initiated password reset (no email infrastructure in this stack,
+    # so the admin sets a new temporary password directly). Never echoed back.
+    password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
 class TokenOut(BaseModel):

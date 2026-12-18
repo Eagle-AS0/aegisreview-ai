@@ -3,6 +3,8 @@ const AegisAPI = (() => {
   const KEY = 'aegis.tokens';
   let tokens = null;
   try { tokens = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { tokens = null; }
+  /* fired when a refresh attempt fails — the app shows the sign-in screen */
+  let sessionEndHandler = null;
 
   const save = () => {
     if (tokens) localStorage.setItem(KEY, JSON.stringify(tokens));
@@ -32,7 +34,8 @@ const AegisAPI = (() => {
     const body = type.includes('application/json') ? await res.json() : await res.text();
     if (!res.ok) {
       let msg = 'Request failed';
-      if (typeof body === 'string') msg = body;
+      if (res.status === 401) msg = 'Your session expired. Please sign in again.';
+      else if (typeof body === 'string') msg = body;
       else if (Array.isArray(body?.detail)) msg = body.detail.map(d => d.msg).join(', ');
       else if (body?.detail) msg = body.detail;
       throw new ApiError(msg, res.status, body);
@@ -50,7 +53,9 @@ const AegisAPI = (() => {
       setAuth(await res.json());
       return true;
     } catch {
-      tokens = null; save(); return false;
+      tokens = null; save();
+      if (sessionEndHandler) sessionEndHandler();
+      return false;
     }
   }
 
@@ -61,6 +66,8 @@ const AegisAPI = (() => {
     isAuthed: () => !!tokens?.access,
     setAuth,
     logout() { tokens = null; save(); },
+    /* register a callback fired when the session can no longer be refreshed */
+    onSessionEnd(fn) { sessionEndHandler = fn; },
 
     login: (email, password) => raw('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }).then(d => (setAuth(d), d)),
     register: (email, full_name, password) => raw('/auth/register', { method: 'POST', body: JSON.stringify({ email, full_name, password }) }).then(d => (setAuth(d), d)),
@@ -113,6 +120,14 @@ const AegisAPI = (() => {
     /* reports (PDF M13) */
     generateReport: (scanId, format) => raw(`/scans/${scanId}/reports`, { method: 'POST', body: JSON.stringify({ format }) }),
     reports: () => raw('/reports'),
+    /* raw report content for the in-browser viewer (print → Save as PDF) */
+    fetchReportText: async (id) => {
+      const res = await fetch(`/api/reports/${id}`, {
+        headers: tokens?.access ? { Authorization: `Bearer ${tokens.access}` } : {},
+      });
+      if (!res.ok) throw new ApiError('Report fetch failed', res.status);
+      return { text: await res.text(), type: res.headers.get('content-type') || '' };
+    },
     downloadReport: async (id) => {
       const res = await fetch(`/api/reports/${id}`, {
         headers: tokens?.access ? { Authorization: `Bearer ${tokens.access}` } : {},

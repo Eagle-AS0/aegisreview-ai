@@ -58,10 +58,10 @@ for role in ("user", "developer", "support"):
     print(f"prepared {role}: {email}")
 
 EXPECT_NAV = {
-    "admin": ["admin", "dashboard", "scan", "findings", "projects", "tickets", "rules", "api"],
-    "user": ["dashboard", "scan", "findings", "projects", "reports", "tickets", "rules", "api"],
-    "developer": ["developer", "projects", "findings", "tickets", "rules", "api"],
-    "support": ["support", "tickets", "notifications", "rules", "api"],
+    "admin": ["admin", "dashboard", "scan", "findings", "projects", "tickets", "rules", "api", "help"],
+    "user": ["dashboard", "scan", "findings", "projects", "reports", "tickets", "rules", "api", "help"],
+    "developer": ["developer", "projects", "findings", "tickets", "rules", "api", "help"],
+    "support": ["support", "tickets", "notifications", "rules", "api", "help"],
 }
 HOME = {"admin": "/app/admin", "user": "/app/overview",
         "developer": "/app/developer", "support": "/app/support"}
@@ -82,6 +82,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch()
     for role in ("admin", "user", "developer", "support"):
         ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        ctx.add_init_script("try { localStorage.setItem('aegis.welcomed', '1'); } catch (e) {}")
         page = ctx.new_page()
         errors = []
         page.on("console", lambda m: errors.append(m.text)

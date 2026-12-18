@@ -112,7 +112,7 @@ streams it directly. Four formats, all generated locally:
 
 | Format | Use |
 |---|---|
-| **HTML** | Human-readable, standalone (open in browser / share) |
+| **HTML** | Human-readable, standalone — preview in the app with *View* and use **Print → Save as PDF** |
 | **Markdown** | Paste into PRs, wikis, issues |
 | **JSON** | Machine-readable, tooling |
 | **SARIF** | Standard static-analysis interchange — upload to GitHub code scanning etc. |

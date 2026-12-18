@@ -1372,6 +1372,9 @@ def admin_update_user(user_id: str, payload: AdminUserUpdate, db: Db,
     if payload.full_name is not None:
         target.full_name = payload.full_name.strip()
         changes["full_name"] = target.full_name
+    if payload.password is not None:
+        target.hashed_password = hash_password(payload.password)
+        changes["password"] = "reset"   # never record the value itself
     if not changes:
         return UserOut.model_validate(target)
     log_action(
@@ -1474,28 +1477,43 @@ DEMO_PASSWORD = "aegis-demo-2024"
 
 
 def seed_demo() -> None:
-    """Create a demo account with one analysed project so the UI is never empty."""
+    """Create one demo account per role (and one analysed project for the admin)
+    so the login screen can show which account belongs to which role."""
     db = SessionLocal()
     try:
-        if db.query(User).filter(User.email == DEMO_EMAIL).first():
-            return
-        user = User(email=DEMO_EMAIL, full_name="Demo Analyst",
-                    hashed_password=hash_password(DEMO_PASSWORD), role=UserRole.ADMIN)
-        db.add(user)
-        db.commit()
-        db.refresh(user)
+        created_admin = False
+        admin = db.query(User).filter(User.email == DEMO_EMAIL).first()
+        if not admin:
+            admin = User(email=DEMO_EMAIL, full_name="Demo Analyst",
+                         hashed_password=hash_password(DEMO_PASSWORD), role=UserRole.ADMIN)
+            db.add(admin)
+            db.commit()
+            db.refresh(admin)
+            created_admin = True
 
-        project = Project(name="Vulnerable Shop", slug="vulnerable-shop", owner_id=user.id,
-                          description="Reference Flask storefront used to benchmark the engine.")
-        db.add(project)
+        # one walkthrough account per non-admin role (idempotent)
+        for email, name, role in (
+            ("user@aegis.dev", "Demo User", UserRole.USER),
+            ("developer@aegis.dev", "Demo Developer", UserRole.DEVELOPER),
+            ("support@aegis.dev", "Demo Support", UserRole.SUPPORT),
+        ):
+            if not db.query(User).filter(User.email == email).first():
+                db.add(User(email=email, full_name=name,
+                            hashed_password=hash_password(DEMO_PASSWORD), role=role))
         db.commit()
-        db.refresh(project)
 
-        sample = BASE_DIR.parent / "samples" / "vulnerable-app"
-        if sample.exists():
-            result = scan_path(sample)
-            persist_scan(db, result, target="samples/vulnerable-app",
-                         kind="archive", owner=user, project_id=project.id)
+        if created_admin:
+            project = Project(name="Vulnerable Shop", slug="vulnerable-shop", owner_id=admin.id,
+                              description="Reference Flask storefront used to benchmark the engine.")
+            db.add(project)
+            db.commit()
+            db.refresh(project)
+
+            sample = BASE_DIR.parent / "samples" / "vulnerable-app"
+            if sample.exists():
+                result = scan_path(sample)
+                persist_scan(db, result, target="samples/vulnerable-app",
+                             kind="archive", owner=admin, project_id=project.id)
     except IntegrityError:
         db.rollback()  # concurrent cold start already created the demo data
     finally:

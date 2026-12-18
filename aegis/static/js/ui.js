@@ -133,7 +133,7 @@ const UI = (() => {
 
   function scoreChip(score, grade) {
     const color = score >= 90 ? 'var(--good)' : score >= 75 ? 'var(--accent)' : score >= 55 ? 'var(--medium)' : score >= 35 ? 'var(--high)' : 'var(--critical)';
-    return `<span class="mini-score" style="color:${color};border-color:${color}44;background:${color}11">${score} <span style="opacity:.65;font-size:10.5px">${esc(grade)}</span></span>`;
+    return `<span class="mini-score" style="color:${color};border-color:color-mix(in srgb, ${color} 30%, transparent);background:color-mix(in srgb, ${color} 8%, transparent)">${score} <span style="opacity:.65;font-size:10.5px">${esc(grade)}</span></span>`;
   }
 
   const empty = (msg, sub = '') => `<div class="empty">${icon('shield', 34)}<div style="font-weight:600;color:var(--text-dim)">${esc(msg)}</div>${sub ? `<div style="font-size:12px;margin-top:4px">${esc(sub)}</div>` : ''}</div>`;
@@ -145,5 +145,31 @@ const UI = (() => {
        <div class="skeleton" style="height:9px;width:38%;margin-top:6px"></div></div>
      </div>`).join('');
 
-  return { esc, rich, icon, toast, scoreRing, severityBars, sparkline, sevBadge, sevColor: SEV_COLOR, SEV, timeAgo, scoreChip, empty, skeletonRows };
+  /* tiny prompt dialog: resolves to the entered value, or null on cancel */
+  const ask = ({ title, label, placeholder = '', type = 'text', confirm = 'Save' }) =>
+    new Promise((resolve) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'modal-overlay';
+      wrap.innerHTML = `<div class="modal" role="dialog" aria-label="${esc(title)}">
+        <h3>${esc(title)}</h3>
+        <label class="field"><span>${esc(label)}</span>
+          <input type="${type}" placeholder="${esc(placeholder)}" autocomplete="off"></label>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-x>Cancel</button>
+          <button type="button" class="btn btn-primary" data-ok>${esc(confirm)}</button>
+        </div></div>`;
+      document.body.appendChild(wrap);
+      const input = wrap.querySelector('input');
+      input.focus();
+      const done = (v) => { wrap.remove(); resolve(v); };
+      wrap.addEventListener('click', (e) => { if (e.target === wrap) done(null); });
+      wrap.querySelector('[data-x]').addEventListener('click', () => done(null));
+      wrap.querySelector('[data-ok]').addEventListener('click', () => done(input.value || null));
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') done(input.value || null);
+        if (e.key === 'Escape') done(null);
+      });
+    });
+
+  return { esc, rich, icon, toast, scoreRing, severityBars, sparkline, sevBadge, sevColor: SEV_COLOR, SEV, timeAgo, scoreChip, empty, skeletonRows, ask };
 })();
