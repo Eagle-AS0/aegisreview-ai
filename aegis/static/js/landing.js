@@ -127,20 +127,75 @@
     wfScreens[0].classList.add("on");
   }
 
-  /* ---------- hero preview: pointer parallax (desktop only) ---------- */
+  /* ---------- 2.5D motion: hero depth parallax + preview tilt ----------
+     Three depth planes follow the pointer (far grid → mid orbs → near
+     text) while the product window tilts in3D and settles from a deeper
+     angle as it scrolls into view. Transform/opacity only, rAF-lerped,
+     desktop pointers only, fully disabled under prefers-reduced-motion. */
+  var hero = document.querySelector(".l-hero");
   var preview = document.getElementById("l-preview");
-  if (preview && !reduce && window.matchMedia("(pointer: fine)").matches) {
-    var win = preview.querySelector(".lp-window");
-    preview.addEventListener("pointermove", function (ev) {
-      var r = preview.getBoundingClientRect();
-      var x = (ev.clientX - r.left) / r.width - 0.5;
-      var y = (ev.clientY - r.top) / r.height - 0.5;
-      var rx = 4 - y * 5;
-      var ry = x * 6;
-      win.style.transform = "rotateX(" + rx + "deg) rotateY(" + ry + "deg)";
-    });
-    preview.addEventListener("pointerleave", function () {
-      win.style.transform = "";
-    });
+  var fine = window.matchMedia("(pointer: fine)").matches;
+
+  if (!reduce && (hero || preview)) {
+    var mx = 0, my = 0, tmx = 0, tmy = 0;          // hero pointer (−0.5…0.5)
+    var trx = 0, tryY = 0, ttrx = 0, ttry = 0;      // preview tilt (deg)
+    var srx = 9;                                    // scroll settle (deg)
+    var raf = null;
+
+    function frame() {
+      mx += (tmx - mx) * 0.055;
+      my += (tmy - my) * 0.055;
+      trx += (ttrx - trx) * 0.085;
+      tryY += (ttry - tryY) * 0.085;
+      if (hero) {
+        hero.style.setProperty("--mx", mx.toFixed(4));
+        hero.style.setProperty("--my", my.toFixed(4));
+      }
+      if (preview) {
+        var win = preview.querySelector(".lp-window");
+        if (win) {
+          win.style.setProperty("--trx", trx.toFixed(3));
+          win.style.setProperty("--try", tryY.toFixed(3));
+          win.style.setProperty("--srx", srx.toFixed(3));
+        }
+      }
+      var settled = Math.abs(tmx - mx) < 0.001 && Math.abs(tmy - my) < 0.001 &&
+                    Math.abs(ttrx - trx) < 0.03 && Math.abs(ttry - tryY) < 0.03;
+      raf = settled ? null : requestAnimationFrame(frame);
+    }
+    function kick() { if (!raf) raf = requestAnimationFrame(frame); }
+
+    if (hero && fine) {
+      hero.addEventListener("pointermove", function (ev) {
+        var r = hero.getBoundingClientRect();
+        tmx = (ev.clientX - r.left) / r.width - 0.5;
+        tmy = (ev.clientY - r.top) / r.height - 0.5;
+        kick();
+      });
+      hero.addEventListener("pointerleave", function () { tmx = 0; tmy = 0; kick(); });
+    }
+
+    if (preview && fine) {
+      preview.addEventListener("pointermove", function (ev) {
+        var r = preview.getBoundingClientRect();
+        var x = (ev.clientX - r.left) / r.width - 0.5;
+        var y = (ev.clientY - r.top) / r.height - 0.5;
+        ttrx = -y * 5;    // ±2.5° pitch
+        ttry = x * 8;     // ±4° yaw
+        kick();
+      });
+      preview.addEventListener("pointerleave", function () { ttrx = 0; ttry = 0; kick(); });
+    }
+
+    if (preview) {
+      var settle = function () {
+        var r = preview.getBoundingClientRect();
+        var p = Math.min(Math.max(1 - r.top / (window.innerHeight * 0.95), 0), 1);
+        srx = 9 - p * 5;   // enters at 9°, settles to 4°
+        kick();
+      };
+      settle();
+      window.addEventListener("scroll", settle, { passive: true });
+    }
   }
 })();

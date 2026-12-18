@@ -143,16 +143,25 @@ body.landing {
   display: flex; flex-direction: column; align-items: center;
   padding: calc(120px + env(safe-area-inset-top)) var(--pad) 60px;
   overflow: clip;
+  /* 2.5D depth planes — JS writes --mx/--my (−0.5…0.5) from the pointer */
+  --mx: 0; --my: 0;
 }
-.l-bg { position: absolute; inset: 0; pointer-events: none; }
+.l-bg {
+  position: absolute; inset: 0; pointer-events: none;
+  transform: translate3d(calc(var(--mx) * -26px), calc(var(--my) * -18px), 0);
+  will-change: transform;
+}
 .l-grid {
-  position: absolute; inset: 0;
+  position: absolute; inset: -40px;
   background-image:
     linear-gradient(color-mix(in srgb, var(--border) 40%, transparent) 1px, transparent 1px),
     linear-gradient(90deg, color-mix(in srgb, var(--border) 40%, transparent) 1px, transparent 1px);
   background-size: 56px 56px;
   -webkit-mask-image: radial-gradient(ellipse 78% 65% at 50% 30%, #000 30%, transparent 78%);
           mask-image: radial-gradient(ellipse 78% 65% at 50% 30%, #000 30%, transparent 78%);
+  /* farthest plane: extra drift on top of .l-bg */
+  transform: translate3d(calc(var(--mx) * -16px), calc(var(--my) * -12px), 0);
+  will-change: transform;
 }
 .l-grid.dim { opacity: .5; }
 .l-orb {
@@ -175,6 +184,9 @@ body.landing {
   position: relative; z-index: 2;
   max-width: 1080px; text-align: center;
   display: flex; flex-direction: column; align-items: center;
+  /* nearest plane: barely moves, gives the stack its depth */
+  transform: translate3d(calc(var(--mx) * -9px), calc(var(--my) * -6px), 0);
+  will-change: transform;
 }
 .l-eyebrow {
   display: inline-flex; align-items: center; gap: 9px;
@@ -224,10 +236,12 @@ body.landing {
   box-shadow:
     0 50px 100px -40px rgba(0,0,0,.9),
     0 0 0 1px color-mix(in srgb, var(--border) 80%, transparent);
-  transform: rotateX(6deg); transform-origin: center top;
-  transition: transform .8s var(--ease);
+  /* JS-driven 3D: --srx scroll settle (9°→4°) + --trx/--try pointer tilt */
+  transform: rotateX(calc((var(--srx, 6) + var(--trx, 0)) * 1deg))
+             rotateY(calc(var(--try, 0) * 1deg));
+  transform-origin: center top;
+  will-change: transform;
 }
-.l-preview:hover .lp-window { transform: rotateX(2deg); }
 .lp-titlebar {
   display: flex; align-items: center; gap: 7px; padding: 12px 16px;
   background: var(--panel-2); border-bottom: 1px solid var(--border-soft);
