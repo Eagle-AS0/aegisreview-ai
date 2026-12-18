@@ -2025,6 +2025,8 @@ curl -s ${base}/api/scans/snippet \\
     document.getElementById('auth-switch-link').textContent = isLogin ? 'Create one' : 'Sign in';
     document.getElementById('demo-box').classList.toggle('hide', !isLogin);
     document.getElementById('auth-forgot').classList.toggle('hide', !isLogin);
+    document.getElementById('pw-strength').classList.toggle('hide', isLogin);
+    document.getElementById('pw-strength').classList.toggle('show', !isLogin);
     document.getElementById('auth-error').classList.remove('show');
     const noteBox = document.getElementById('auth-note');
     noteBox.textContent = note || '';
@@ -2148,6 +2150,65 @@ curl -s ${base}/api/scans/snippet \\
       noteBox.classList.add('show');
       document.getElementById('auth-error').classList.remove('show');
     });
+
+    /* ---- security readouts: real browser session, nothing faked ---- */
+    (function initSecurityReadouts() {
+      const secure = window.isSecureContext;
+      const nav = performance.getEntriesByType('navigation')[0];
+      const raw = (nav && nav.nextHopProtocol) || '';
+      const protoMap = { h2: 'HTTP/2', h3: 'HTTP/3', 'http/1.1': 'HTTP/1.1', 'http/1.0': 'HTTP/1.0' };
+      const proto = protoMap[raw] || (raw ? raw.toUpperCase() : 'HTTPS');
+      const pill = document.getElementById('auth-conn');
+      const pillText = document.getElementById('conn-proto');
+      const tlsDot = document.getElementById('tls-dot');
+      const tlsVal = document.getElementById('tls-val');
+      if (pill && pillText) {
+        pillText.textContent = secure ? proto : 'NO TLS';
+        pill.classList.toggle('insecure', !secure);
+        pill.title = secure
+          ? `Secure context · ${proto} · credentials travel only over this connection`
+          : 'This connection is not a secure context — do not enter real credentials.';
+      }
+      if (tlsDot && tlsVal) {
+        tlsDot.className = 'as-dot ' + (secure ? 'ok' : 'warn');
+        tlsVal.textContent = secure ? `${proto} · TLS` : 'insecure context';
+      }
+    })();
+
+    /* caps lock — real modifier state, avoids failed sign-ins from case slips */
+    const pwField = document.getElementById('auth-password');
+    const capsWarn = document.getElementById('caps-warn');
+    if (pwField && capsWarn) {
+      pwField.addEventListener('keyup', (e) => {
+        const on = typeof e.getModifierState === 'function' && e.getModifierState('CapsLock');
+        capsWarn.classList.toggle('show', !!on);
+      });
+      pwField.addEventListener('blur', () => capsWarn.classList.remove('show'));
+    }
+
+    /* password strength — register mode only, computed from the actual input */
+    const psBox = document.getElementById('pw-strength');
+    const psBars = document.getElementById('ps-bars');
+    const psLabel = document.getElementById('ps-label');
+    if (pwField && psBox && psBars && psLabel) {
+      pwField.addEventListener('input', () => {
+        if (psBox.classList.contains('hide')) return;
+        const v = pwField.value;
+        let s = 0;
+        if (v.length >= 8) s += 1;
+        if (v.length >= 12) s += 1;
+        if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s += 1;
+        if (/\d/.test(v) && /[^A-Za-z0-9]/.test(v)) s += 1;
+        if (!v) s = 0;
+        const level = Math.min(s, 4);
+        const labels = ['enter password', 'weak', 'fair', 'good', 'strong'];
+        psLabel.textContent = labels[level];
+        [...psBars.children].forEach((bar, i) => {
+          bar.classList.toggle('on', i < level && level > 0);
+          bar.setAttribute('data-lv', String(level || 1));
+        });
+      });
+    }
 
     document.getElementById('auth-form').addEventListener('submit', async (e) => {
       e.preventDefault();

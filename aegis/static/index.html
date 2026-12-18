@@ -57,11 +57,30 @@
           <div><b>Support</b><span>Answers tickets and tracks issues to closure.</span></div>
         </div>
       </div>
+
+      <!-- live security posture — every value reflects how the backend actually works -->
+      <div class="auth-sec" id="auth-security">
+        <div class="as-head">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/></svg>
+          Security posture
+        </div>
+        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Password storage</span><b class="as-v">bcrypt</b></div>
+        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Session tokens</span><b class="as-v">JWT HS256 · 12h/14d</b></div>
+        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Access control</span><b class="as-v">server-side RBAC</b></div>
+        <div class="as-row"><span class="as-dot" id="tls-dot"></span><span class="as-k">Transport</span><b class="as-v" id="tls-val">checking…</b></div>
+        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Audit trail</span><b class="as-v">every action logged</b></div>
+      </div>
     </aside>
 
     <!-- right: the form -->
     <main class="auth-card">
-      <h1 id="auth-title" class="auth">Sign in</h1>
+      <div class="auth-top">
+        <h1 id="auth-title" class="auth">Sign in</h1>
+        <div class="conn-pill" id="auth-conn" title="Live connection details">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <span id="conn-proto">TLS</span>
+        </div>
+      </div>
       <div class="sub" id="auth-sub">Continue to your security workspace.</div>
 
       <div class="err-msg" id="auth-error"></div>
@@ -84,6 +103,14 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
           </div>
+          <div class="caps-warn" id="caps-warn" role="status">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+            Caps Lock is on — check before you sign in.
+          </div>
+          <div class="pw-strength hide" id="pw-strength" aria-hidden="true">
+            <div class="ps-bars" id="ps-bars"><i></i><i></i><i></i><i></i></div>
+            <span class="ps-label" id="ps-label">—</span>
+          </div>
         </div>
         <button class="btn btn-primary" type="submit" id="auth-submit" style="width:100%;padding:11px">Sign in</button>
         <a href="#" class="auth-forgot" id="auth-forgot">Forgot password?</a>
@@ -101,6 +128,11 @@
         <div class="demo-row" data-email="developer@aegis.dev"><span class="badge" style="--sc:var(--medium)">developer</span><code>developer@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
         <div class="demo-row" data-email="support@aegis.dev"><span class="badge" style="--sc:var(--low)">support</span><code>support@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
         <div class="demo-pass">Password: <code>aegis-demo-2024</code></div>
+      </div>
+
+      <div class="auth-foot">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
+        AegisReview v2.0 · demo environment · every action is audit-logged
       </div>
     </main>
   </div>
