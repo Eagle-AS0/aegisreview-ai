@@ -161,6 +161,14 @@ class ProjectOut(BaseModel):
     latest_grade: str | None = None
     scan_count: int = 0
     open_findings: int = 0
+    assigned_to_id: str | None = None
+    assigned_to_name: str | None = None
+
+
+class ProjectAssignIn(BaseModel):
+    """Admin action: assign (or unassign with null) a developer to a project."""
+
+    assigned_to_id: str | None = None
 
 
 # ---------------------------------------------------------------- misc

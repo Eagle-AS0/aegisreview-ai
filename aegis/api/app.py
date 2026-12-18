@@ -18,7 +18,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFi
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -77,6 +77,7 @@ from .schemas import (
     RepoScanIn,
     FindingOut,
     LoginIn,
+    ProjectAssignIn,
     ProjectIn,
     ProjectOut,
     RefreshIn,
@@ -321,6 +322,36 @@ def owned_project(db: Session, project_id: str, user: User) -> Project:
     if not p or (p.owner_id != user.id and user.role != UserRole.ADMIN):
         raise HTTPException(404, "Project not found")
     return p
+
+
+def accessible_scan(db: Session, scan_id: str, user: User) -> Scan:
+    """Owner, admin, or a developer assigned to the scan's project.
+
+    Used by read/analysis routes (view, export, reports, AI, triage);
+    destructive routes keep the stricter owner/admin ``owned_scan``.
+    """
+    scan = db.get(Scan, scan_id)
+    if not scan:
+        raise HTTPException(404, "Scan not found")
+    if scan.owner_id == user.id or user.role == UserRole.ADMIN:
+        return scan
+    if user.role == UserRole.DEVELOPER and scan.project_id:
+        p = db.get(Project, scan.project_id)
+        if p is not None and p.assigned_to_id == user.id:
+            return scan
+    raise HTTPException(404, "Scan not found")
+
+
+def accessible_project(db: Session, project_id: str, user: User) -> Project:
+    """Read access for owners, admins and developers assigned to the project."""
+    p = db.get(Project, project_id)
+    if not p:
+        raise HTTPException(404, "Project not found")
+    if p.owner_id == user.id or user.role == UserRole.ADMIN:
+        return p
+    if user.role == UserRole.DEVELOPER and p.assigned_to_id == user.id:
+        return p
+    raise HTTPException(404, "Project not found")
 
 
 def db_get_language(db: Session, name: str) -> SupportedLanguage | None:
@@ -663,7 +694,15 @@ def scan_repo(payload: RepoScanIn, db: Db, user: CurrentUser, request: Request):
 
 @app.get("/api/scans", response_model=list[ScanSummary], tags=["scans"])
 def list_scans(db: Db, user: CurrentUser, project_id: str | None = None, limit: int = 50):
-    q = db.query(Scan).filter(Scan.owner_id == user.id)
+    conds = [Scan.owner_id == user.id]
+    if user.role == UserRole.DEVELOPER:
+        # developers also see scans of the projects assigned to them
+        conds.append(Scan.project_id.in_(
+            db.query(Project.id)
+            .filter(Project.assigned_to_id == user.id)
+            .scalar_subquery()
+        ))
+    q = db.query(Scan).filter(or_(*conds))
     if project_id:
         q = q.filter(Scan.project_id == project_id)
     return [ScanSummary.model_validate(s) for s in q.order_by(Scan.created_at.desc()).limit(limit)]
@@ -671,7 +710,7 @@ def list_scans(db: Db, user: CurrentUser, project_id: str | None = None, limit: 
 
 @app.get("/api/scans/{scan_id}", response_model=ScanDetail, tags=["scans"])
 def get_scan(scan_id: str, db: Db, user: CurrentUser):
-    return scan_to_detail(owned_scan(db, scan_id, user))
+    return scan_to_detail(accessible_scan(db, scan_id, user))
 
 
 @app.delete("/api/scans/{scan_id}", status_code=204, tags=["scans"])
@@ -684,7 +723,14 @@ def delete_scan(scan_id: str, db: Db, user: CurrentUser):
 @app.patch("/api/findings/{finding_id}", tags=["scans"])
 def triage_finding(finding_id: str, payload: TriageIn, db: Db, user: CurrentUser):
     f = db.get(Finding, finding_id)
-    if not f or f.scan.owner_id != user.id:
+    if not f:
+        raise HTTPException(404, "Finding not found")
+    scan = f.scan
+    allowed = scan.owner_id == user.id or user.role == UserRole.ADMIN
+    if not allowed and user.role == UserRole.DEVELOPER and scan.project_id:
+        proj = db.get(Project, scan.project_id)
+        allowed = proj is not None and proj.assigned_to_id == user.id
+    if not allowed:
         raise HTTPException(404, "Finding not found")
     if payload.status is not None:
         f.status = payload.status
@@ -696,7 +742,7 @@ def triage_finding(finding_id: str, payload: TriageIn, db: Db, user: CurrentUser
 
 @app.get("/api/scans/{scan_id}/export", tags=["scans"])
 def export_scan(scan_id: str, db: Db, user: CurrentUser, fmt: str = Query("html")):
-    scan = owned_scan(db, scan_id, user)
+    scan = accessible_scan(db, scan_id, user)
     if fmt not in ("html", "json", "markdown", "md", "sarif"):
         raise HTTPException(400, "Unsupported format — use html, json, markdown or sarif")
     return _report_response(db, scan, user, fmt)
@@ -758,26 +804,39 @@ async def ci_gate(
 # --------------------------------------------------------------------------- #
 # projects
 # --------------------------------------------------------------------------- #
+def _project_out(db: Session, p: Project, names: dict[str, str] | None = None) -> ProjectOut:
+    latest = db.query(Scan).filter(Scan.project_id == p.id).order_by(Scan.created_at.desc()).first()
+    open_findings = (
+        db.query(func.count(Finding.id)).join(Scan)
+        .filter(Scan.project_id == p.id, Finding.status == "open").scalar() or 0
+    )
+    item = ProjectOut.model_validate(p)
+    item.latest_score = latest.score if latest else None
+    item.latest_grade = latest.grade if latest else None
+    item.scan_count = db.query(func.count(Scan.id)).filter(Scan.project_id == p.id).scalar() or 0
+    item.open_findings = open_findings
+    if p.assigned_to_id:
+        if names is None:
+            u = db.get(User, p.assigned_to_id)
+            names = {p.assigned_to_id: u.full_name} if u else {}
+        item.assigned_to_name = names.get(p.assigned_to_id)
+    return item
+
+
 @app.get("/api/projects", response_model=list[ProjectOut], tags=["projects"])
 def list_projects(db: Db, user: CurrentUser):
-    projects = (
-        db.query(Project).filter(Project.owner_id == user.id)
-        .order_by(Project.created_at.desc()).all()
-    )
-    out = []
-    for p in projects:
-        latest = db.query(Scan).filter(Scan.project_id == p.id).order_by(Scan.created_at.desc()).first()
-        open_findings = (
-            db.query(func.count(Finding.id)).join(Scan)
-            .filter(Scan.project_id == p.id, Finding.status == "open").scalar() or 0
-        )
-        item = ProjectOut.model_validate(p)
-        item.latest_score = latest.score if latest else None
-        item.latest_grade = latest.grade if latest else None
-        item.scan_count = db.query(func.count(Scan.id)).filter(Scan.project_id == p.id).scalar() or 0
-        item.open_findings = open_findings
-        out.append(item)
-    return out
+    q = db.query(Project)
+    if user.role == UserRole.DEVELOPER:
+        # developers see their own projects plus projects assigned to them
+        q = q.filter(or_(Project.owner_id == user.id, Project.assigned_to_id == user.id))
+    else:
+        q = q.filter(Project.owner_id == user.id)
+    projects = q.order_by(Project.created_at.desc()).all()
+    ids = {p.assigned_to_id for p in projects if p.assigned_to_id}
+    names: dict[str, str] = {}
+    if ids:
+        names = dict(db.query(User.id, User.full_name).filter(User.id.in_(ids)).all())
+    return [_project_out(db, p, names) for p in projects]
 
 
 @app.post("/api/projects", response_model=ProjectOut, status_code=201, tags=["projects"])
@@ -804,7 +863,7 @@ def delete_project(project_id: str, db: Db, user: CurrentUser, request: Request)
 @app.get("/api/projects/{project_id}/health", response_model=list[HealthScoreOut], tags=["projects"])
 def project_health(project_id: str, db: Db, user: CurrentUser):
     """PDF M11: project health score history (one row per analysis)."""
-    owned_project(db, project_id, user)
+    accessible_project(db, project_id, user)
     rows = (
         db.query(ProjectHealthScore)
         .filter(ProjectHealthScore.project_id == project_id)
@@ -837,7 +896,7 @@ def _report_response(db: Session, scan: Scan, user: User, fmt: str) -> Response:
 
 @app.post("/api/scans/{scan_id}/reports", tags=["reports"])
 def generate_report(scan_id: str, payload: ReportIn, db: Db, user: CurrentUser, request: Request):
-    scan = owned_scan(db, scan_id, user)
+    scan = accessible_scan(db, scan_id, user)
     resp = _report_response(db, scan, user, payload.format)
     log_action(db, user, "report.generated",
                f"{payload.format} report for {scan.target}", request)
@@ -862,7 +921,7 @@ def download_report(report_id: str, db: Db, user: CurrentUser):
     r = db.get(Report, report_id)
     if not r or (r.user_id != user.id and user.role != UserRole.ADMIN):
         raise HTTPException(404, "Report not found")
-    scan = owned_scan(db, r.scan_id, user)
+    scan = accessible_scan(db, r.scan_id, user)
     content, media = export_report(rebuild_result(scan), r.format, title=f"AegisReview — {scan.target}")
     ext = "md" if r.format == "markdown" else r.format
     return Response(
@@ -1109,7 +1168,7 @@ def ai_review_status():
 @app.post("/api/scans/{scan_id}/ai-review", response_model=list[AIRecommendationOut], tags=["ai"])
 def run_ai_review(scan_id: str, payload: AIReviewIn, db: Db,
                   user: CurrentUser, request: Request):
-    scan = owned_scan(db, scan_id, user)
+    scan = accessible_scan(db, scan_id, user)
 
     # consent is validated before configuration so the contract is testable
     if not payload.consent:
@@ -1167,7 +1226,7 @@ def run_ai_review(scan_id: str, payload: AIReviewIn, db: Db,
 
 @app.get("/api/scans/{scan_id}/recommendations", response_model=list[AIRecommendationOut], tags=["ai"])
 def list_ai_recommendations(scan_id: str, db: Db, user: CurrentUser):
-    scan = owned_scan(db, scan_id, user)
+    scan = accessible_scan(db, scan_id, user)
     rows = (
         db.query(AIRecommendation)
         .filter(AIRecommendation.scan_id == scan.id)
@@ -1244,6 +1303,48 @@ def admin_overview(db: Db, _: AdminUser):
 # --------------------------------------------------------------------------- #
 # admin management (PDF M2 — users, projects, analysis records, languages, logs)
 # --------------------------------------------------------------------------- #
+
+
+@app.patch("/api/projects/{project_id}", response_model=ProjectOut, tags=["projects"])
+def assign_project(project_id: str, payload: ProjectAssignIn, db: Db,
+                   admin: AdminUser, request: Request):
+    """Admin: assign a developer to a project — drives the Developer dashboard."""
+    p = db.get(Project, project_id)
+    if not p:
+        raise HTTPException(404, "Project not found")
+    if payload.assigned_to_id:
+        dev = db.get(User, payload.assigned_to_id)
+        if not dev or not dev.is_active or dev.role not in (UserRole.DEVELOPER, UserRole.ADMIN):
+            raise HTTPException(400, "Assign to an active developer or admin")
+        p.assigned_to_id = dev.id
+        log_action(db, admin, "project.assign",
+                   f"Assigned {dev.email} to project {p.name}", request)
+    else:
+        p.assigned_to_id = None
+        log_action(db, admin, "project.unassign",
+                   f"Unassigned project {p.name}", request)
+    db.commit()
+    return _project_out(db, p)
+
+
+@app.get("/api/admin/reports", tags=["admin"])
+def admin_reports(db: Db, _: AdminUser):
+    """All generated reports across users — Admin dashboard report history."""
+    rows = db.query(Report).order_by(Report.created_at.desc()).limit(200).all()
+    emails: dict[str, str] = {}
+    names: dict[str, str] = {}
+    if rows:
+        users = db.query(User).filter(User.id.in_({r.user_id for r in rows})).all()
+        emails = {u.id: u.email for u in users}
+        names = {u.id: u.full_name for u in users}
+    return [
+        {
+            **ReportOut.model_validate(r).model_dump(),
+            "user_email": emails.get(r.user_id, "—"),
+            "user_name": names.get(r.user_id, "—"),
+        }
+        for r in rows
+    ]
 @app.get("/api/admin/users", response_model=list[UserOut], tags=["admin"])
 def admin_list_users(db: Db, _: AdminUser):
     rows = db.query(User).order_by(User.created_at.desc()).all()
@@ -1414,6 +1515,11 @@ if STATIC_DIR.exists():
 
     @app.get("/app", response_class=HTMLResponse, include_in_schema=False)
     def app_shell():
+        return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+    @app.get("/app/{page:path}", response_class=HTMLResponse, include_in_schema=False)
+    def app_shell_page(page: str):
+        """Deep links for the role dashboards (/app/admin, /app/developer, …)."""
         return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 
 

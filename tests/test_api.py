@@ -285,3 +285,82 @@ def test_repo_endpoint_rejects_bad_url_and_requires_auth(client, auth):
     assert "https" in r.json()["detail"]
     r = client.post("/api/scans/repo", json={"url": "https://evil.example.com/a/b"}, headers=auth)
     assert r.status_code == 400 and "host" in r.json()["detail"]
+
+
+# --------------------------------------------------------------------------- #
+# developer dashboard — project assignment (RBAC)
+# --------------------------------------------------------------------------- #
+def test_developer_project_assignment_flow(client, auth):
+    """Admin assigns a developer: visibility + read/triage access, delete stays denied,
+    unassign revokes everything, non-admins cannot assign."""
+    dev = {"email": "dev-assign@test.dev", "full_name": "Dev One", "password": "password123"}
+    owner = {"email": "owner-assign@test.dev", "full_name": "Owner One", "password": "password123"}
+    assert client.post("/api/auth/register", json=dev).status_code == 201
+    assert client.post("/api/auth/register", json=owner).status_code == 201
+
+    users = client.get("/api/admin/users", headers=auth).json()
+    dev_id = next(u["id"] for u in users if u["email"] == dev["email"])
+    assert client.patch(f"/api/admin/users/{dev_id}", headers=auth,
+                        json={"role": "developer"}).status_code == 200
+
+    owner_h = {"Authorization": "Bearer " + client.post(
+        "/api/auth/login", json={"email": owner["email"], "password": "password123"}
+    ).json()["access_token"]}
+    dev_h = {"Authorization": "Bearer " + client.post(
+        "/api/auth/login", json={"email": dev["email"], "password": "password123"}
+    ).json()["access_token"]}
+
+    proj = client.post("/api/projects", headers=owner_h, json={"name": "Assign Proj"}).json()
+    scan = client.post("/api/scans/snippet", headers=owner_h,
+                       json={"code": VULN, "filename": "a.py", "project_id": proj["id"]}).json()
+    assert scan["project_id"] == proj["id"]
+
+    # before assignment the developer sees nothing of this project
+    assert all(p["id"] != proj["id"] for p in client.get("/api/projects", headers=dev_h).json())
+    assert client.get(f"/api/scans/{scan['id']}", headers=dev_h).status_code == 404
+    assert all(s["id"] != scan["id"] for s in client.get("/api/scans", headers=dev_h).json())
+
+    # admin assigns the developer to the project
+    r = client.patch(f"/api/projects/{proj['id']}", headers=auth,
+                     json={"assigned_to_id": dev_id})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["assigned_to_id"] == dev_id and body["assigned_to_name"]
+
+    # developer now sees the project and its scans, can read and triage…
+    projs = client.get("/api/projects", headers=dev_h).json()
+    assert any(p["id"] == proj["id"] and p["assigned_to_name"] for p in projs)
+    assert any(s["id"] == scan["id"] for s in client.get("/api/scans", headers=dev_h).json())
+    detail = client.get(f"/api/scans/{scan['id']}", headers=dev_h)
+    assert detail.status_code == 200 and detail.json()["findings"]
+    fid = detail.json()["findings"][0]["id"]
+    assert client.patch(f"/api/findings/{fid}", headers=dev_h,
+                        json={"status": "ignored"}).status_code == 200
+    assert client.get(f"/api/projects/{proj['id']}/health", headers=dev_h).status_code == 200
+    assert client.get(f"/api/scans/{scan['id']}/export?fmt=json", headers=dev_h).status_code == 200
+
+    # …but cannot delete the scan or the project
+    assert client.delete(f"/api/scans/{scan['id']}", headers=dev_h).status_code == 404
+    assert client.delete(f"/api/projects/{proj['id']}", headers=dev_h).status_code == 404
+
+    # plain users cannot assign; assigning to a non-developer is refused
+    assert client.patch(f"/api/projects/{proj['id']}", headers=dev_h,
+                        json={"assigned_to_id": dev_id}).status_code == 403
+    owner_id = next(u["id"] for u in users if u["email"] == owner["email"])
+    assert client.patch(f"/api/projects/{proj['id']}", headers=auth,
+                        json={"assigned_to_id": owner_id}).status_code == 400
+
+    # unassign revokes visibility
+    r = client.patch(f"/api/projects/{proj['id']}", headers=auth, json={"assigned_to_id": None})
+    assert r.status_code == 200 and r.json()["assigned_to_id"] is None
+    assert client.get(f"/api/scans/{scan['id']}", headers=dev_h).status_code == 404
+    assert all(p["id"] != proj["id"] for p in client.get("/api/projects", headers=dev_h).json())
+
+
+def test_admin_reports_endpoint(client, auth):
+    """Admin report history is admin-only and lists reports across users."""
+    assert client.get("/api/admin/reports", headers=auth).status_code == 200
+    user = client.post("/api/auth/register",
+                       json={"email": "noreport@test.dev", "full_name": "N", "password": "password123"}).json()
+    h = {"Authorization": f"Bearer {user['access_token']}"}
+    assert client.get("/api/admin/reports", headers=h).status_code == 403

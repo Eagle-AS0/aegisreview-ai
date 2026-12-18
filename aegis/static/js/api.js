@@ -82,6 +82,8 @@ const AegisAPI = (() => {
     projects: () => raw('/projects'),
     createProject: (name, description, language) => raw('/projects', { method: 'POST', body: JSON.stringify({ name, description, language }) }),
     deleteProject: (id) => raw(`/projects/${id}`, { method: 'DELETE' }),
+    assignProject: (projectId, assignedToId) =>
+      raw(`/projects/${projectId}`, { method: 'PATCH', body: JSON.stringify({ assigned_to_id: assignedToId }) }),
 
     stats: () => raw('/stats'),
     rules: () => raw('/rules'),
@@ -142,6 +144,7 @@ const AegisAPI = (() => {
     adminScans: () => raw('/admin/scans'),
     adminLogs: () => raw('/admin/logs'),
     adminTickets: () => raw('/admin/tickets'),
+    adminReports: () => raw('/admin/reports'),
 
     exportUrl: (id, fmt) => `/api/scans/${id}/export?fmt=${fmt}`,
     downloadExport: async (id, fmt) => {

@@ -267,6 +267,40 @@ def main() -> int:
     check("admin restores user role", r.status_code == 200 and r.json()["role"] == "user",
           f"{r.status_code}")
 
+    # ---- role dashboards: shell, assignment, developer visibility, reports ------
+    for page in ("admin", "developer", "support", "findings", "unknown-page"):
+        r = c.get(f"/app/{page}")
+        check(f"SPA shell served for /app/{page}", r.status_code == 200 and "app.js" in r.text,
+              f"{r.status_code}")
+    r = c.patch(f"/api/admin/users/{uid}", headers=DH, json={"role": "developer"})
+    check("promote e2e user to developer for assignment flow",
+          r.status_code == 200 and r.json()["role"] == "developer", f"{r.status_code}")
+    ru = c.post("/api/auth/login", json={"email": EMAIL, "password": PASSWORD})
+    HU = {"Authorization": f"Bearer {ru.json().get('access_token', '')}"} if ru.status_code == 200 else H
+    r = c.patch(f"/api/projects/{pid}", headers=DH, json={"assigned_to_id": uid})
+    check("admin assigns project to developer",
+          r.status_code == 200 and r.json().get("assigned_to_id") == uid,
+          f"{r.status_code} {r.text[:100]}")
+    r = c.get("/api/projects", headers=HU)
+    check("assigned developer sees the project",
+          r.status_code == 200 and any(p["id"] == pid for p in r.json()), f"{r.status_code}")
+    r = c.get(f"/api/projects/{pid}/health", headers=HU)
+    check("developer reads assigned project health", r.status_code == 200,
+          f"{r.status_code} {r.text[:80]}")
+    r = c.patch(f"/api/projects/{pid}", headers=HU, json={"assigned_to_id": None})
+    check("RBAC blocks non-admin project assignment", r.status_code == 403, f"{r.status_code}")
+    r = c.patch(f"/api/projects/{pid}", headers=DH, json={"assigned_to_id": None})
+    check("admin unassigns project",
+          r.status_code == 200 and r.json().get("assigned_to_id") is None, f"{r.status_code}")
+    r = c.get("/api/admin/reports", headers=DH)
+    check("admin reports history", r.status_code == 200 and isinstance(r.json(), list),
+          f"{r.status_code}")
+    r = c.get("/api/admin/reports", headers=H)
+    check("RBAC blocks non-admin reports history", r.status_code == 403, f"{r.status_code}")
+    r = c.patch(f"/api/admin/users/{uid}", headers=DH, json={"role": "user"})
+    check("restore e2e user role (final)", r.status_code == 200 and r.json()["role"] == "user",
+          f"{r.status_code}")
+
     # ---- cleanup (artifacts this run created) ---------------------------------------
     r = c.delete(f"/api/scans/{sid}", headers=H)
     check("cleanup: delete snippet scan", r.status_code == 204, f"{r.status_code}")

@@ -16,16 +16,114 @@
 
   const PAGES = {
     dashboard: ['Overview', 'Security posture across your projects'],
+    developer: ['Developer workspace', 'Assigned projects, findings and remediation'],
+    support: ['Support desk', 'Ticket queue, user requests and status updates'],
     scan: ['New scan', 'Paste code, drop a file, or upload a repository archive'],
     findings: ['Findings', 'Every issue from your scans, with remediation'],
     projects: ['Projects', 'Group scans by application'],
+    reports: ['Reports', 'Generated report history and downloads'],
     tickets: ['Support tickets', 'Raise a request or — for support staff — work the queue'],
     notifications: ['Notifications', 'Analysis results and ticket updates'],
-    admin: ['Admin console', 'Users, languages, analysis records and system activity'],
+    admin: ['Admin console', 'Users, roles, projects, activity, reports and platform statistics'],
     profile: ['My profile', 'Update your name, phone and bio'],
     rules: ['Rule catalog', 'What the engine detects and why'],
     api: ['API & CI', 'Automate Aegis in your pipeline'],
   };
+
+  /* ------------------------------------------------------------------ *
+   * role-based navigation & URL routing
+   *  - every role gets its own sidebar and landing route (/app/<slug>)
+   *  - go() refuses cross-role views: changing the URL cannot escape RBAC
+   * ------------------------------------------------------------------ */
+  const ICONS = {
+    grid: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+    scan: '<path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3"/><circle cx="12" cy="12" r="3.2"/>',
+    alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>',
+    ticket: '<path d="M4 5h16v6a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4V5z"/><path d="M12 8v8" stroke-dasharray="2 3"/>',
+    shield: '<path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/>',
+    list: '<path d="M4 5h16M4 12h16M4 19h10"/>',
+    code: '<path d="m8 9-3 3 3 3M16 9l3 3-3 3M13.5 5l-3 14"/>',
+    file: '<path d="M14 3v5h5"/><path d="M6 2h8l6 6v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/>',
+    bell: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+    desk: '<path d="M4 5h16v10H4z"/><path d="M8 19h8M12 15v4"/>',
+    book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 1 2-2h13"/>',
+  };
+  const navSvg = (name) =>
+    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
+
+  const item = (view, label, icon) => ({ view, label, icon });
+
+  /* sidebar contents per role — each role sees its own workspace */
+  const ROLE_NAV = {
+    admin: [
+      { group: 'Platform', items: [item('admin', 'Admin console', 'shield')] },
+      { group: 'Workspace', items: [
+        item('dashboard', 'Overview', 'grid'),
+        item('scan', 'New scan', 'scan'),
+        item('findings', 'Findings', 'alert'),
+        item('projects', 'Projects', 'folder'),
+        item('tickets', 'Tickets', 'ticket'),
+      ] },
+      { group: 'Reference', items: [
+        item('rules', 'Rule catalog', 'list'),
+        item('api', 'API & CI', 'code'),
+      ] },
+    ],
+    user: [
+      { group: 'Workspace', items: [
+        item('dashboard', 'Overview', 'grid'),
+        item('scan', 'New scan', 'scan'),
+        item('findings', 'Findings', 'alert'),
+        item('projects', 'Projects', 'folder'),
+        item('reports', 'Reports', 'file'),
+        item('tickets', 'Support tickets', 'ticket'),
+      ] },
+      { group: 'Reference', items: [
+        item('rules', 'Rule catalog', 'list'),
+        item('api', 'API & CI', 'code'),
+      ] },
+    ],
+    developer: [
+      { group: 'Workspace', items: [
+        item('developer', 'My dashboard', 'grid'),
+        item('projects', 'Assigned projects', 'folder'),
+        item('findings', 'Findings', 'alert'),
+        item('tickets', 'Assigned tickets', 'ticket'),
+      ] },
+      { group: 'Reference', items: [
+        item('rules', 'Rule catalog', 'list'),
+        item('api', 'API & CI', 'code'),
+      ] },
+    ],
+    support: [
+      { group: 'Workspace', items: [
+        item('support', 'Ticket desk', 'desk'),
+        item('tickets', 'All tickets', 'ticket'),
+        item('notifications', 'Notifications', 'bell'),
+      ] },
+      { group: 'Reference', items: [
+        item('rules', 'Rule catalog', 'list'),
+        item('api', 'API & CI', 'code'),
+      ] },
+    ],
+  };
+
+  /* Utility views every role may open (profile button, bell, quick scan) —
+     everything else must appear in that role's own sidebar. */
+  const UTILITY_VIEWS = ['profile', 'notifications', 'scan'];
+  const ROLE_HOME = { admin: 'admin', developer: 'developer', support: 'support', user: 'dashboard' };
+  const SLUG = Object.fromEntries(Object.keys(PAGES).map(k => [k, k]));
+  SLUG.dashboard = 'overview';
+  const UNSLUG = Object.fromEntries(Object.entries(SLUG).map(([k, v]) => [v, k]));
+
+  const allowedViews = (role) => {
+    const nav = (ROLE_NAV[role] || ROLE_NAV.user)
+      .flatMap(g => g.items.map(i => i.view));
+    return new Set([...nav, ...UTILITY_VIEWS]);
+  };
+  const roleOf = () => (AegisAPI.user() || {}).role || 'user';
+  const homeView = (role) => ROLE_HOME[role] || 'dashboard';
 
   const SAMPLE = `import hashlib, pickle, sqlite3
 from flask import Flask, request, send_file
@@ -59,9 +157,13 @@ def restore():
   /* ------------------------------------------------------------------ *
    * routing
    * ------------------------------------------------------------------ */
-  function go(next) {
-    if (!PAGES[next]) next = 'dashboard';
+  function go(next, opts = {}) {
+    const push = opts.push !== false;
+    const role = roleOf();
+    // RBAC guard: unknown or cross-role views fall back to the role home
+    if (!PAGES[next] || !allowedViews(role).has(next)) next = homeView(role);
     state.view = next;
+    if (next !== 'detail') state.lastList = next;
     const appEl = document.getElementById('app');
     if (appEl) appEl.classList.remove('rail-open');   // close mobile drawer
     document.querySelectorAll('.nav-item').forEach(el =>
@@ -69,8 +171,27 @@ def restore():
     const [title, sub] = PAGES[next];
     $('#page-title').textContent = title;
     $('#page-sub').textContent = sub;
-    history.replaceState(null, '', `#${next}`);
+    const path = `/app/${SLUG[next] || next}`;
+    if (location.pathname !== path) {
+      history[push ? 'pushState' : 'replaceState'](null, '', path);
+    }
     render();
+  }
+
+  /* Translate the URL (path, with legacy #hash fallback) into a guarded view. */
+  function routeFromLocation(push = false) {
+    let seg = location.pathname.startsWith('/app')
+      ? location.pathname.replace(/^\/app\/?/, '')
+      : '';
+    if (!seg && location.hash) {                    // legacy #view links
+      const h = location.hash.replace('#', '');
+      if (h.startsWith('scan/')) { openScan(h.slice(5)); return; }
+      go(PAGES[h] ? h : homeView(roleOf()), { push: false });
+      return;
+    }
+    if (seg.startsWith('scan/')) { openScan(seg.slice(5)); return; }
+    const viewId = UNSLUG[seg] || homeView(roleOf());
+    go(viewId, { push });
   }
 
   async function render() {
@@ -78,6 +199,9 @@ def restore():
     host.innerHTML = `<div class="view">${UI.skeletonRows(6)}</div>`;
     try {
       if (state.view === 'dashboard') await renderDashboard(host);
+      else if (state.view === 'developer') await renderDeveloper(host);
+      else if (state.view === 'support') await renderSupport(host);
+      else if (state.view === 'reports') await renderReports(host);
       else if (state.view === 'scan') await renderScan(host);
       else if (state.view === 'findings') await renderFindings(host);
       else if (state.view === 'projects') await renderProjects(host);
@@ -230,7 +354,7 @@ def restore():
           <div class="panel-body flush">
             ${projects.length ? projects.slice(0, 5).map(p => `
               <div class="list-row" data-project="${p.id}">
-                <div class="avatar" style="background:linear-gradient(140deg,var(--accent-2),#c4b5fd);color:#0b0518">${UI.esc(p.name.slice(0, 2).toUpperCase())}</div>
+                <div class="avatar">${UI.esc(p.name.slice(0, 2).toUpperCase())}</div>
                 <div class="lr-main">
                   <div class="lr-title">${UI.esc(p.name)}</div>
                   <div class="lr-meta">${p.scan_count} scans · ${p.open_findings} open</div>
@@ -467,7 +591,8 @@ def restore():
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
     $('#page-title').textContent = 'Scan result';
     $('#page-sub').textContent = 'Loading…';
-    history.replaceState(null, '', `#scan/${id}`);
+    const scanPath = `/app/scan/${id}`;
+    if (location.pathname !== scanPath) history.pushState(null, '', scanPath);
     const host = view();
     host.innerHTML = `<div class="view">${UI.skeletonRows(6)}</div>`;
     try {
@@ -633,7 +758,7 @@ def restore():
       </div>
     </div>`;
 
-    $('#back').addEventListener('click', () => go('dashboard'));
+    $('#back').addEventListener('click', () => go(state.lastList || homeView(roleOf())));
     host.querySelectorAll('[data-export]').forEach(btn => btn.addEventListener('click', async () => {
       try { await AegisAPI.downloadExport(scan.id, btn.dataset.export); UI.toast('Report downloaded', 'ok'); }
       catch (e) { UI.toast(e.message, 'err'); }
@@ -813,7 +938,7 @@ def restore():
           <div class="panel-body flush">
             ${projects.length ? projects.map(p => `
               <div class="list-row" style="cursor:default">
-                <div class="avatar" style="background:linear-gradient(140deg,var(--accent-2),#c4b5fd);color:#0b0518">${UI.esc(p.name.slice(0, 2).toUpperCase())}</div>
+                <div class="avatar">${UI.esc(p.name.slice(0, 2).toUpperCase())}</div>
                 <div class="lr-main">
                   <div class="lr-title">${UI.esc(p.name)}</div>
                   <div class="lr-meta">${p.scan_count} scans · ${p.open_findings} open findings</div>
@@ -1049,15 +1174,17 @@ def restore():
       host.innerHTML = `<div class="view">${UI.empty('Admin privileges required', 'Your role is ' + (user.role || 'unknown'))}</div>`;
       return;
     }
-    state.adminTab = state.adminTab || 'users';
+    state.adminTab = state.adminTab || 'overview';
     host.innerHTML = `<div class="view">
       <div class="tabs" id="admin-tabs" style="margin-bottom:14px">
-        <button class="tab" data-tab="users">Users</button>
-        <button class="tab" data-tab="languages">Languages</button>
-        <button class="tab" data-tab="scans">Analysis records</button>
+        <button class="tab" data-tab="overview">Overview</button>
+        <button class="tab" data-tab="users">Users &amp; roles</button>
         <button class="tab" data-tab="projects">Projects</button>
-        <button class="tab" data-tab="logs">System activity</button>
+        <button class="tab" data-tab="reports">Reports</button>
+        <button class="tab" data-tab="logs">Activity</button>
         <button class="tab" data-tab="tickets">Tickets</button>
+        <button class="tab" data-tab="scans">Analysis</button>
+        <button class="tab" data-tab="languages">Languages</button>
       </div>
       <div id="admin-body">${UI.skeletonRows(5)}</div>
     </div>`;
@@ -1068,12 +1195,14 @@ def restore():
       tabs.forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
       body.innerHTML = UI.skeletonRows(5);
       try {
-        if (tab === 'users') await adminUsers(body);
+        if (tab === 'overview') await adminOverviewTab(body);
+        else if (tab === 'users') await adminUsers(body);
         else if (tab === 'languages') await adminLanguages(body);
         else if (tab === 'scans') await adminScans(body);
         else if (tab === 'projects') await adminProjects(body);
         else if (tab === 'logs') await adminLogs(body);
         else if (tab === 'tickets') await adminTickets(body);
+        else if (tab === 'reports') await adminReports(body);
       } catch (e) { body.innerHTML = UI.empty('Could not load', e.message); }
     };
     tabs.forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
@@ -1230,6 +1359,300 @@ def restore():
             </div>
           </div>`).join('') : UI.empty('No tickets')}
       </div></div>`;
+  }
+
+  /* admin console — platform overview (stats, roles, activity, tickets) */
+  async function adminOverviewTab(body) {
+    const [ov, users, logs, tickets] = await Promise.all([
+      AegisAPI.adminOverview(), AegisAPI.adminUsers(),
+      AegisAPI.adminLogs(), AegisAPI.adminTickets(),
+    ]);
+    const roles = { admin: 0, developer: 0, support: 0, user: 0 };
+    users.forEach(u => { roles[u.role] = (roles[u.role] || 0) + 1; });
+    const open = tickets.filter(t => t.status !== 'closed');
+    const roleBar = ['admin', 'developer', 'support', 'user'].map(r => [r, roles[r], 'var(--accent)']);
+    body.innerHTML = `
+      <div class="grid g-4">
+        ${statTile('Users', ov.users, `${roles.admin} admin · ${roles.developer} developer · ${roles.support} support`, 'shield')}
+        ${statTile('Scans', ov.scans, `avg score ${ov.avg_score} / 100`, 'chart')}
+        ${statTile('Findings', ov.findings, `${ov.rules} rules · ${ov.languages} languages`, 'alert')}
+        ${statTile('Tickets', ov.tickets, `${ov.open_tickets} open`, 'ticket', ov.open_tickets ? 'var(--medium)' : null)}
+      </div>
+      <div class="grid g-split mt-16">
+        <div class="panel">
+          <div class="panel-head"><h3>Accounts by role</h3><span class="sub">${users.length} total</span></div>
+          <div class="panel-body">
+            ${roleBar.map(([label, n, color]) => `
+              <div class="bar-row" style="margin-bottom:9px">
+                <span style="min-width:78px;text-transform:capitalize">${label}</span>
+                <span class="bar-track"><span class="bar-fill" style="display:block;width:${users.length ? Math.round((n / users.length) * 100) : 0}%;background:${color}"></span></span>
+                <span class="bar-count">${n}</span>
+              </div>`).join('')}
+            <div class="sep"></div>
+            <div class="row between hint wrap" style="gap:8px">
+              <span>${ov.projects} projects · ${ov.reports} reports · ${ov.notifications} notifications</span>
+              <span class="mono">engine ${UI.esc(ov.engine_version)}</span>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>Open tickets</h3><span class="sub">${open.length} active</span></div>
+          <div class="panel-body flush">
+            ${open.length ? open.slice(0, 5).map(t => `
+              <div class="list-row" style="cursor:default">
+                <span class="badge" style="flex:none;--sc:${t.status === 'responded' ? 'var(--good)' : 'var(--high)'}">${UI.esc(t.status)}</span>
+                <div class="lr-main">
+                  <div class="lr-title" style="font-size:12.5px">${UI.esc(t.subject)}</div>
+                  <div class="lr-meta">${UI.esc(t.creator_name || t.creator_email)} · ${UI.timeAgo(t.created_at)}</div>
+                </div>
+              </div>`).join('') : UI.empty('No active tickets')}
+          </div>
+        </div>
+      </div>
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>Recent activity</h3>
+          <button class="btn btn-sm btn-ghost" data-goto="logs" style="margin-left:auto">View all</button></div>
+        <div class="panel-body flush">
+          ${logs.length ? logs.slice(0, 6).map(l => `
+            <div class="list-row" style="cursor:default">
+              <span class="badge" style="--sc:var(--accent);flex:none;max-width:150px;overflow:hidden;text-overflow:ellipsis">${UI.esc(l.action)}</span>
+              <div class="lr-main">
+                <div class="lr-title" style="font-size:12.5px">${UI.esc(l.details)}</div>
+                <div class="lr-meta">${UI.esc(l.actor_email || 'system')} · ${UI.timeAgo(l.created_at)}</div>
+              </div>
+            </div>`).join('') : UI.empty('No activity recorded yet')}
+        </div>
+      </div>`;
+    body.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () =>
+      document.querySelector(`#admin-tabs .tab[data-tab="${b.dataset.goto}"]`)?.click()));
+  }
+
+  /* admin console — all reports generated across users */
+  async function adminReports(body) {
+    const rows = await AegisAPI.adminReports();
+    body.innerHTML = `<div class="panel"><div class="panel-head"><h3>Generated reports</h3>
+      <span class="sub">${rows.length} across all users</span></div>
+      <div class="panel-body flush">
+        ${rows.length ? rows.map(r => `
+          <div class="list-row" style="cursor:default">
+            <span class="badge" style="--sc:var(--accent);flex:none;text-transform:uppercase">${UI.esc(r.format)}</span>
+            <div class="lr-main">
+              <div class="lr-title">${UI.esc(r.title || 'Scan report')}</div>
+              <div class="lr-meta">${UI.esc(r.user_name)} · ${UI.esc(r.user_email)} · ${UI.timeAgo(r.created_at)}</div>
+            </div>
+            <button class="btn btn-sm" data-open-scan="${r.scan_id}">Scan</button>
+            <button class="btn btn-sm" data-dl="${r.id}" title="Download">${UI.icon('download', 13)}</button>
+          </div>`).join('') : UI.empty('No reports generated yet', 'Reports appear here when users export scan results')}
+      </div></div>`;
+    body.querySelectorAll('[data-dl]').forEach(btn => btn.addEventListener('click', async () => {
+      try { await AegisAPI.downloadReport(btn.dataset.dl); UI.toast('Downloaded', 'ok'); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    }));
+    body.querySelectorAll('[data-open-scan]').forEach(btn =>
+      btn.addEventListener('click', () => openScan(btn.dataset.openScan)));
+  }
+
+  /* ------------------------------------------------------------------ *
+   * developer dashboard — assigned projects, findings, remediation
+   * ------------------------------------------------------------------ */
+  async function renderDeveloper(host) {
+    const me = AegisAPI.user() || {};
+    if (me.role !== 'developer' && me.role !== 'admin') {
+      host.innerHTML = `<div class="view">${UI.empty('Developer role required', 'Your role is ' + (me.role || 'unknown'))}</div>`;
+      return;
+    }
+    const [projects, scans, tickets] = await Promise.all([
+      AegisAPI.projects(), AegisAPI.scans(30), AegisAPI.tickets(),
+    ]);
+    const assignedIds = new Set(projects.filter(p => p.assigned_to_id === me.id).map(p => p.id));
+    const assignedScans = scans.filter(s => assignedIds.has(s.project_id));
+    const details = await Promise.all(
+      assignedScans.slice(0, 8).map(s => AegisAPI.scan(s.id).catch(() => null)));
+    const findings = [];
+    details.filter(Boolean).forEach(s => s.findings.forEach(f => {
+      if (f.status === 'open') findings.push({ ...f, scanId: s.id, scanTarget: s.target });
+    }));
+    const order = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+    findings.sort((a, b) => order[a.severity] - order[b.severity]);
+    const severe = findings.filter(f => f.severity === 'critical' || f.severity === 'high');
+    const openTickets = tickets.filter(t => t.status !== 'closed');
+    const fixLine = (f) => String(f.fix_hint || '').split('\n')[0].slice(0, 130);
+
+    host.innerHTML = `<div class="view">
+      <div class="grid g-4">
+        ${statTile('Assigned projects', assignedIds.size, 'yours to review', 'folder')}
+        ${statTile('Critical & high', severe.length, 'open · fix first', 'alert', severe.length ? 'var(--critical)' : 'var(--good)')}
+        ${statTile('Open findings', findings.length, 'across assignments', 'chart')}
+        ${statTile('Assigned tickets', openTickets.length, 'forwarded to you', 'ticket', openTickets.length ? 'var(--medium)' : null)}
+      </div>
+
+      <div class="grid g-split mt-16">
+        <div class="panel">
+          <div class="panel-head"><h3>${UI.icon('folder', 15)} Projects</h3>
+            <span class="sub">${assignedIds.size} assigned · ${projects.length - assignedIds.size} owned by you</span></div>
+          <div class="panel-body flush">
+            ${projects.length ? projects.map(p => `
+              <div class="list-row" data-project="${p.id}" style="cursor:${assignedIds.has(p.id) ? 'pointer' : 'default'}">
+                <div class="avatar">${UI.esc(p.name.slice(0, 2).toUpperCase())}</div>
+                <div class="lr-main">
+                  <div class="lr-title">${UI.esc(p.name)}${assignedIds.has(p.id) ? ' <span class="badge" style="--sc:var(--accent)">assigned to you</span>' : ''}</div>
+                  <div class="lr-meta">${p.scan_count} scans · ${p.open_findings} open findings${p.assigned_to_name && !assignedIds.has(p.id) ? ' · ' + UI.esc(p.assigned_to_name) : ''}</div>
+                </div>
+                ${p.latest_score != null ? UI.scoreChip(p.latest_score, p.latest_grade) : '<span class="hint">no scans</span>'}
+              </div>`).join('') : UI.empty('No projects yet', 'An admin assigns projects to your account')}
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>${UI.icon('ticket', 15)} Assigned tickets</h3>
+            <span class="sub">${openTickets.length} open</span></div>
+          <div class="panel-body flush" id="dev-tickets">
+            ${tickets.length ? tickets.slice(0, 6).map(t => `
+              <div class="list-row" data-dev-ticket style="cursor:pointer;align-items:flex-start">
+                <span class="badge" style="flex:none;--sc:${t.status === 'closed' ? 'var(--text-mute)' : t.status === 'responded' ? 'var(--good)' : t.status === 'forwarded' ? 'var(--medium)' : 'var(--high)'}">${UI.esc(t.status)}</span>
+                <div class="lr-main">
+                  <div class="lr-title">${UI.esc(t.subject)}</div>
+                  <div class="lr-meta">${UI.esc(t.creator_name || t.creator_email)} · ${UI.timeAgo(t.created_at)}</div>
+                </div>
+              </div>`).join('') : UI.empty('No assigned tickets', 'Support forwards issues to developers here')}
+          </div>
+        </div>
+      </div>
+
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>${UI.icon('alert', 15)} Remediation queue</h3>
+          <span class="sub">${findings.length} open finding${findings.length === 1 ? '' : 's'} on assigned projects</span></div>
+        <div class="panel-body flush">
+          ${findings.length ? findings.slice(0, 20).map(f => `
+            <div class="list-row" data-scan="${f.scanId}" style="align-items:flex-start">
+              <i class="sev-dot sev-${f.severity}" style="flex:none;margin-top:5px"></i>
+              <div class="lr-main">
+                <div class="lr-title">${UI.esc(f.title)} ${UI.sevBadge(f.severity)}</div>
+                <div class="lr-meta"><span class="mono">${UI.esc(f.file)}:${f.line}</span> · ${UI.esc(f.scanTarget)} · ${UI.esc(f.cwe)}</div>
+                <div class="lr-meta" style="color:var(--text-mute)">Fix: ${UI.esc(fixLine(f))}</div>
+              </div>
+              <span class="chev">${UI.icon('chev', 14)}</span>
+            </div>`).join('') : UI.empty('Nothing to remediate', 'Assigned projects have no open findings')}
+        </div>
+      </div>
+    </div>`;
+
+    host.querySelectorAll('[data-scan]').forEach(el =>
+      el.addEventListener('click', () => openScan(el.dataset.scan)));
+    host.querySelectorAll('[data-project]').forEach(el => {
+      if (el.style.cursor === 'pointer') el.addEventListener('click', () => go('projects'));
+    });
+    host.querySelectorAll('[data-dev-ticket]').forEach(el =>
+      el.addEventListener('click', () => go('tickets')));
+  }
+
+  /* ------------------------------------------------------------------ *
+   * support desk — ticket queue with status tracking
+   * ------------------------------------------------------------------ */
+  async function renderSupport(host) {
+    const me = AegisAPI.user() || {};
+    if (me.role !== 'support' && me.role !== 'admin') {
+      host.innerHTML = `<div class="view">${UI.empty('Support role required', 'Your role is ' + (me.role || 'unknown'))}</div>`;
+      return;
+    }
+    const tickets = await AegisAPI.tickets();
+    state.tickets = tickets;
+    const counts = { open: 0, responded: 0, forwarded: 0, closed: 0 };
+    tickets.forEach(t => { counts[t.status] = (counts[t.status] || 0) + 1; });
+    const filter = state.supportFilter || 'active';
+    const match = (t) => filter === 'all' ? true
+      : filter === 'active' ? t.status !== 'closed'
+      : t.status === filter;
+    const shown = tickets.filter(match);
+
+    host.innerHTML = `<div class="view">
+      <div class="grid g-4">
+        ${statTile('Open', counts.open, 'awaiting first response', 'desk', counts.open ? 'var(--high)' : 'var(--good)')}
+        ${statTile('Responded', counts.responded, 'answered, not closed', 'ticket', counts.responded ? 'var(--accent)' : null)}
+        ${statTile('Forwarded', counts.forwarded, 'with developers', 'code', counts.forwarded ? 'var(--medium)' : null)}
+        ${statTile('Closed', counts.closed, 'resolved', 'check', 'var(--good)')}
+      </div>
+
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>${UI.icon('desk', 15)} Ticket queue</h3>
+          <span class="sub">${tickets.length} total · ${counts.open + counts.responded + counts.forwarded} active</span></div>
+        <div class="filters">
+          <div class="row wrap" style="gap:6px" id="sup-filters">
+            ${[['active', 'Active'], ['open', 'Open'], ['responded', 'Responded'], ['forwarded', 'Forwarded'], ['closed', 'Closed'], ['all', 'All']]
+              .map(([k, l]) => `<button class="chip ${k === filter ? 'on' : ''}" data-sup="${k}">${l}</button>`).join('')}
+          </div>
+          <div class="search">${UI.icon('search', 14)}
+            <input id="sup-search" placeholder="Search subject or requester…"></div>
+        </div>
+        <div class="panel-body flush" id="sup-list">
+          ${shown.length ? shown.map(t => `
+            <div class="list-row" data-ticket="${t.id}" style="align-items:flex-start">
+              <span class="badge" style="flex:none;--sc:${t.status === 'closed' ? 'var(--text-mute)' : t.status === 'responded' ? 'var(--good)' : t.status === 'forwarded' ? 'var(--medium)' : 'var(--high)'}">${UI.esc(t.status)}</span>
+              <div class="lr-main">
+                <div class="lr-title">${UI.esc(t.subject)}</div>
+                <div class="lr-meta">${UI.esc(t.creator_name || t.creator_email)} · ${UI.timeAgo(t.created_at)}</div>
+              </div>
+              <span class="chev">${UI.icon('chev', 14)}</span>
+            </div>`).join('') : UI.empty('No tickets in this view', 'Switch the filter above')}
+        </div>
+      </div>
+      <div id="ticket-detail" class="mt-16"></div>
+    </div>`;
+
+    host.querySelectorAll('[data-ticket]').forEach(row =>
+      row.addEventListener('click', () => openTicket(row.dataset.ticket, host)));
+    host.querySelectorAll('[data-sup]').forEach(chip => chip.addEventListener('click', () => {
+      state.supportFilter = chip.dataset.sup;
+      renderSupport(host);
+    }));
+    const search = host.querySelector('#sup-search');
+    if (search) search.addEventListener('input', () => {
+      const q = search.value.toLowerCase();
+      host.querySelectorAll('#sup-list .list-row').forEach(row => {
+        row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * reports — saved report history and downloads
+   * ------------------------------------------------------------------ */
+  async function renderReports(host) {
+    const reports = await AegisAPI.reports();
+    host.innerHTML = `<div class="view">
+      <div class="panel">
+        <div class="panel-head"><h3>${UI.icon('file', 15)} Report history</h3>
+          <span class="sub">${reports.length} generated</span>
+          <button class="btn btn-sm btn-ghost" id="rep-refresh" style="margin-left:auto">Refresh</button></div>
+        <div class="panel-body flush">
+          ${reports.length ? reports.map(r => `
+            <div class="list-row" style="cursor:default">
+              <span class="badge" style="--sc:var(--accent);flex:none;text-transform:uppercase">${UI.esc(r.format)}</span>
+              <div class="lr-main">
+                <div class="lr-title">${UI.esc(r.title || 'Scan report')}</div>
+                <div class="lr-meta mono" style="font-size:11px">scan ${UI.esc(r.scan_id.slice(0, 10))}… · ${UI.timeAgo(r.created_at)}</div>
+              </div>
+              <button class="btn btn-sm" data-open-scan="${r.scan_id}">Open scan</button>
+              <button class="btn btn-sm" data-dl="${r.id}">${UI.icon('download', 13)} Download</button>
+            </div>`).join('') : UI.empty('No reports yet', 'Generate one from any scan result — HTML, Markdown, JSON or SARIF')}
+        </div>
+      </div>
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>How reporting works</h3></div>
+        <div class="panel-body">
+          <div class="prose">Each scan can export <b>HTML, Markdown, JSON and SARIF</b> from its result page.
+          Saved HTML reports appear here with one-click download; the generating scan stays one click away.
+          Reports are stored per user — administrators can review every generated report from the Admin console.</div>
+        </div>
+      </div>
+    </div>`;
+
+    host.querySelector('#rep-refresh').addEventListener('click', () => renderReports(host));
+    host.querySelectorAll('[data-dl]').forEach(btn => btn.addEventListener('click', async () => {
+      try { await AegisAPI.downloadReport(btn.dataset.dl); UI.toast('Report downloaded', 'ok'); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    }));
+    host.querySelectorAll('[data-open-scan]').forEach(btn =>
+      btn.addEventListener('click', () => openScan(btn.dataset.openScan)));
   }
 
   /* ------------------------------------------------------------------ *
@@ -1442,6 +1865,17 @@ curl -s ${base}/api/scans/snippet \\
     document.getElementById('auth-error').classList.remove('show');
   }
 
+  /* Render the sidebar for the signed-in role. */
+  function buildRail() {
+    const role = roleOf();
+    const groups = ROLE_NAV[role] || ROLE_NAV.user;
+    document.getElementById('rail-nav').innerHTML = groups.map(g => `
+      <div class="nav-label">${g.group}</div>
+      ${g.items.map(it => `
+        <div class="nav-item" data-view="${it.view}">${navSvg(it.icon)}<span>${it.label}</span></div>`).join('')}
+    `).join('');
+  }
+
   function showApp() {
     document.getElementById('auth-screen').classList.add('hide');
     document.getElementById('app').classList.remove('hide');
@@ -1450,21 +1884,19 @@ curl -s ${base}/api/scans/snippet \\
       document.getElementById('user-name').textContent = u.full_name;
       document.getElementById('user-role').textContent = u.role;
       document.getElementById('user-avatar').textContent = (u.full_name || 'U').slice(0, 1).toUpperCase();
-      // PDF roles: Admin gets the admin console; everyone else never sees it
-      const isAdmin = u.role === 'admin';
-      document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
-      const label = document.getElementById('admin-nav-label');
-      if (label) label.style.display = isAdmin ? '' : 'none';
     }
+    buildRail();
     refreshBell();
-    const hash = location.hash.replace('#', '');
-    if (hash.startsWith('scan/')) openScan(hash.slice(5));
-    else go(PAGES[hash] ? hash : 'dashboard');
+    routeFromLocation(false);
   }
 
   async function boot() {
-    document.querySelectorAll('.nav-item').forEach(el =>
-      el.addEventListener('click', () => go(el.dataset.view)));
+    /* delegated: the rail is rebuilt per role */
+    document.getElementById('rail-nav').addEventListener('click', (e) => {
+      const el = e.target.closest('.nav-item');
+      if (el && el.dataset.view) go(el.dataset.view);
+    });
+    window.addEventListener('popstate', () => routeFromLocation(false));
     document.getElementById('quick-scan').addEventListener('click', () => go('scan'));
     document.getElementById('bell').addEventListener('click', () => go('notifications'));
     document.getElementById('nav-profile').addEventListener('click', () => go('profile'));
