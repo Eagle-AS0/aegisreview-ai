@@ -13,3 +13,4 @@ build/
 .DS_Store
 reports/
 .aegis_secret
+ui_evidence/
