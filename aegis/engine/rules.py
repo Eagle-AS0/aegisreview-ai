@@ -1479,7 +1479,11 @@ RULES: tuple[Rule, ...] = (
         fix_example="re.match(r'^\\w{1,64}$', user_input)   # bounded, no nesting",
         patterns=(
             Pattern(
-                regex=r"\([^()\n]*[+*][^()\n]*\)\s*[+*]",
+                # A quantifier must sit *inside* the group, right before its
+                # closing paren — `(a+)+`, `(\w+\s?)*`. Requiring the inner
+                # quantifier avoids flagging ordinary arithmetic such as
+                # `(i * 42) + x` or `Math.sin(u * f + t) * amp`.
+                regex=r"\([^()\n]*[+*?]\s*\)\s*[+*]",
                 message="Nested quantifier — potential exponential backtracking.",
                 not_if=(r"#|//",),
             ),

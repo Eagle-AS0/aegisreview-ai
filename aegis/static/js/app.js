@@ -689,6 +689,7 @@ def restore():
           <button class="btn btn-sm" data-export="markdown">${UI.icon('download', 13)} Markdown</button>
           <button class="btn btn-sm" data-export="sarif">${UI.icon('download', 13)} SARIF</button>
           <button class="btn btn-sm" data-export="json">${UI.icon('download', 13)} JSON</button>
+          <button class="btn btn-sm" data-export="pdf">${UI.icon('download', 13)} PDF</button>
         </div>
       </div>
 
@@ -1660,13 +1661,13 @@ def restore():
               <button class="btn btn-sm" data-viewrep="${r.id}" data-fmt="${UI.esc(r.format)}">View</button>
               <button class="btn btn-sm" data-open-scan="${r.scan_id}">Open scan</button>
               <button class="btn btn-sm" data-dl="${r.id}">${UI.icon('download', 13)} Download</button>
-            </div>`).join('') : UI.empty('No reports yet', 'Generate one from any scan result — HTML, Markdown, JSON or SARIF')}
+            </div>`).join('') : UI.empty('No reports yet', 'Generate one from any scan result — HTML, Markdown, JSON, SARIF or PDF')}
         </div>
       </div>
       <div class="panel mt-16">
         <div class="panel-head"><h3>How reporting works</h3></div>
         <div class="panel-body">
-          <div class="prose">Each scan can export <b>HTML, Markdown, JSON and SARIF</b> from its result page.
+          <div class="prose">Each scan can export <b>HTML, Markdown, JSON, SARIF and PDF</b> from its result page. PDF reports download directly; HTML reports can also be previewed here.
           Saved HTML reports appear here with one-click download; the generating scan stays one click away.
           Reports are stored per user — administrators can review every generated report from the Admin console.</div>
         </div>
@@ -1687,6 +1688,27 @@ def restore():
   /* In-browser report preview: HTML renders directly, other formats as text.
      Print goes through the iframe so the browser's "Save as PDF" works. */
   async function openReportViewer(id, format) {
+    if ((format || '').toLowerCase() === 'pdf') {
+      const wrap = document.createElement('div');
+      wrap.className = 'modal-overlay report-overlay';
+      wrap.innerHTML = `<div class="modal report-modal" role="dialog" aria-label="PDF report">
+        <div class="report-bar"><b>PDF report</b>
+          <div class="report-actions">
+            <button type="button" class="btn btn-sm" data-dl>Download PDF</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-x>Close</button>
+          </div></div>
+        <div class="panel-body">PDF reports are downloaded as a file so they can be archived, shared or printed from any PDF reader.</div>
+      </div>`;
+      document.body.appendChild(wrap);
+      const closePdf = () => wrap.remove();
+      wrap.addEventListener('click', (e) => { if (e.target === wrap) closePdf(); });
+      wrap.querySelector('[data-x]').addEventListener('click', closePdf);
+      wrap.querySelector('[data-dl]').addEventListener('click', async () => {
+        try { await AegisAPI.downloadReport(id); UI.toast('Report downloaded', 'ok'); }
+        catch (e) { UI.toast(e.message, 'err'); }
+      });
+      return;
+    }
     try {
       const { text } = await AegisAPI.fetchReportText(id);
       const isHtml = (format || '').toLowerCase() === 'html' || text.trimStart().startsWith('<!DOCTYPE');
@@ -1887,7 +1909,7 @@ curl -s ${base}/api/scans/snippet \\
             ['POST', '/api/scans/upload', 'Scan an uploaded file or .zip archive'],
             ['GET', '/api/scans', 'List your scans'],
             ['GET', '/api/scans/{id}', 'Full report with findings'],
-            ['GET', '/api/scans/{id}/export?fmt=sarif', 'Export: sarif · json · markdown · html'],
+            ['GET', '/api/scans/{id}/export?fmt=sarif', 'Export: sarif · json · markdown · html · pdf'],
             ['PATCH', '/api/findings/{id}', 'Triage: fixed / ignored / false-positive'],
             ['POST', '/api/ci/gate', 'Policy gate — returns 409 when the build should fail'],
             ['GET', '/api/stats', 'Aggregated posture metrics'],
@@ -2024,6 +2046,7 @@ curl -s ${base}/api/scans/snippet \\
 
   function showAuth(mode = 'login', note = '') {
     state.authMode = mode;
+    document.getElementById('boot-splash')?.classList.add('hide');
     document.getElementById('auth-screen').classList.remove('hide');
     document.getElementById('app').classList.add('hide');
     const isLogin = mode === 'login';
@@ -2036,23 +2059,22 @@ curl -s ${base}/api/scans/snippet \\
       ? 'Continue to your security workspace.'
       : (isReset
         ? 'Pick a fresh password — signing in uses it from now on.'
-        : 'Choose how you’ll use AegisReview — access is enforced by the server, not this form.');
+        : 'Create your account to start scanning.');
     document.getElementById('name-field').classList.toggle('hide', !isRegister);
     document.getElementById('role-field').classList.toggle('hide', !isRegister);
-    /* register & reset = clean form-only layout; the security panel is login-only */
-    document.querySelector('.auth-aside').classList.toggle('hide', !isLogin);
-    document.querySelector('.auth-layout').classList.toggle('register-mode', !isLogin);
+    document.getElementById('confirm-field').classList.toggle('hide', !(isRegister || isReset));
+    document.getElementById('terms-field').classList.toggle('hide', !isRegister);
+    document.getElementById('remember-row').classList.toggle('hide', !isLogin);
+    document.getElementById('auth-password').setAttribute('autocomplete', isLogin ? 'current-password' : 'new-password');
     if (isRegister) setAuthRole('user');
     document.getElementById('auth-submit').textContent =
       isRegister ? 'Create account' : (isReset ? 'Update password' : 'Sign in');
-    document.getElementById('auth-switch-text').textContent = isLogin ? 'No account?' : 'Already registered?';
+    document.getElementById('auth-switch-text').textContent = isLogin ? 'Don’t have an account?' : 'Already have an account?';
     document.getElementById('auth-switch-link').textContent = isLogin ? 'Create one' : 'Sign in';
-    document.getElementById('demo-box').classList.toggle('hide', !isLogin);
-    document.getElementById('auth-forgot').classList.toggle('hide', !isLogin);
-    /* social sign-in shows for login & registration, never for reset */
-    const showSocial = isLogin || isRegister;
-    document.getElementById('or-line').classList.toggle('hide', !showSocial);
-    document.getElementById('oauth-row').classList.toggle('hide', !showSocial);
+    /* social sign-in appears only when at least one provider is configured
+       server-side — the login screen stays minimal otherwise */
+    const showSocial = (isLogin || isRegister) && !!state.oauthAny;
+    document.getElementById('oauth-block').classList.toggle('hide', !showSocial);
     document.getElementById('pw-strength').classList.toggle('hide', !isRegister);
     document.getElementById('pw-strength').classList.toggle('show', isRegister);
       document.getElementById('auth-error').classList.remove('show');
@@ -2083,6 +2105,7 @@ curl -s ${base}/api/scans/snippet \\
   }
 
   function showApp() {
+    document.getElementById('boot-splash')?.classList.add('hide');
     document.getElementById('auth-screen').classList.add('hide');
     document.getElementById('app').classList.remove('hide');
     const u = AegisAPI.user();
@@ -2126,11 +2149,13 @@ curl -s ${base}/api/scans/snippet \\
 
     document.getElementById('logout').addEventListener('click', () => {
       AegisAPI.logout();
+      history.replaceState({}, '', '/app');
       showAuth('login', 'You have been signed out.');
     });
 
     /* expired refresh token → back to sign-in with a clear reason */
     AegisAPI.onSessionEnd(() => {
+      history.replaceState({}, '', '/app');
       showAuth('login', 'Your session expired. Please sign in again.');
     });
 
@@ -2167,18 +2192,6 @@ curl -s ${base}/api/scans/snippet \\
       btn.classList.toggle('on', !showing);
       btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
       btn.title = showing ? 'Show password' : 'Hide password';
-    });
-
-    /* demo account rows and role cards fill the form */
-    const fillCreds = (email) => {
-      if (state.authMode !== 'login') showAuth('login');
-      document.getElementById('auth-email').value = email;
-      document.getElementById('auth-password').value = 'aegis-demo-2024';
-      document.getElementById('auth-password').focus();
-    };
-    document.getElementById('demo-box').addEventListener('click', (e) => {
-      const row = e.target.closest('.demo-row');
-      if (row) fillCreds(row.dataset.email);
     });
 
     /* forgot password — honest state: no mail service in this stack */
@@ -2224,30 +2237,6 @@ curl -s ${base}/api/scans/snippet \\
         noteBox.classList.add('show');
       }
     });
-
-    /* ---- security readouts: real browser session, nothing faked ---- */
-    (function initSecurityReadouts() {
-      const secure = window.isSecureContext;
-      const nav = performance.getEntriesByType('navigation')[0];
-      const raw = (nav && nav.nextHopProtocol) || '';
-      const protoMap = { h2: 'HTTP/2', h3: 'HTTP/3', 'http/1.1': 'HTTP/1.1', 'http/1.0': 'HTTP/1.0' };
-      const proto = protoMap[raw] || (raw ? raw.toUpperCase() : 'HTTPS');
-      const pill = document.getElementById('auth-conn');
-      const pillText = document.getElementById('conn-proto');
-      const tlsDot = document.getElementById('tls-dot');
-      const tlsVal = document.getElementById('tls-val');
-      if (pill && pillText) {
-        pillText.textContent = secure ? proto : 'NO TLS';
-        pill.classList.toggle('insecure', !secure);
-        pill.title = secure
-          ? `Secure context · ${proto} · credentials travel only over this connection`
-          : 'This connection is not a secure context — do not enter real credentials.';
-      }
-      if (tlsDot && tlsVal) {
-        tlsDot.className = 'as-dot ' + (secure ? 'ok' : 'warn');
-        tlsVal.textContent = secure ? `${proto} · TLS` : 'insecure context';
-      }
-    })();
 
     /* caps lock — real modifier state, avoids failed sign-ins from case slips */
     const pwField = document.getElementById('auth-password');
@@ -2306,6 +2295,15 @@ curl -s ${base}/api/scans/snippet \\
         errBox.textContent = 'Enter your full name.';
         errBox.classList.add('show'); return;
       }
+      if ((state.authMode === 'register' || state.authMode === 'reset')
+          && password !== document.getElementById('auth-confirm').value) {
+        errBox.textContent = 'Passwords do not match.';
+        errBox.classList.add('show'); return;
+      }
+      if (state.authMode === 'register' && !document.getElementById('auth-terms').checked) {
+        errBox.textContent = 'Please accept the terms of service to create your account.';
+        errBox.classList.add('show'); return;
+      }
       submit.disabled = true;
       submit.innerHTML = '<span class="spinner"></span>';
       try {
@@ -2316,7 +2314,7 @@ curl -s ${base}/api/scans/snippet \\
           UI.toast('Password updated', 'ok');
           showAuth('login', 'Password updated — sign in with your new password.');
         } else if (state.authMode === 'login') {
-          await AegisAPI.login(email, password);
+          await AegisAPI.login(email, password, document.getElementById('auth-remember')?.checked !== false);
           UI.toast('Welcome back', 'ok');
           showApp();
         } else {
@@ -2379,27 +2377,27 @@ curl -s ${base}/api/scans/snippet \\
       return;
     }
 
-    /* social buttons: enabled only when the server reports the provider
+    /* social buttons: rendered only for providers the server reports as
        configured — never a fake button, never a silent no-op */
     try {
       const prov = await AegisAPI.oauthProviders();
-      let anyOff = false;
+      let anyOn = false;
       document.querySelectorAll('.oauth-btn').forEach((btn) => {
         const p = btn.dataset.provider;
         const label = (btn.querySelector('span') || {}).textContent || p;
         if (prov[p]) {
+          anyOn = true;
+          btn.classList.remove('hide');
           btn.disabled = false;
           btn.title = `Continue with ${label}`;
           btn.addEventListener('click', () => { location.href = '/api/auth/oauth/' + p; });
         } else {
-          anyOff = true;
-          btn.disabled = true;
-          btn.title = `${label} sign-in isn't configured yet — see docs/11-auth-setup.md`;
+          btn.classList.add('hide');
         }
       });
-      if (anyOff) document.getElementById('oauth-hint').classList.remove('hide');
+      state.oauthAny = anyOn;
     } catch {
-      /* endpoint unreachable → buttons stay disabled (honest default) */
+      state.oauthAny = false; /* endpoint unreachable → no social buttons */
     }
 
     if (AegisAPI.isAuthed()) {
@@ -2416,7 +2414,8 @@ curl -s ${base}/api/scans/snippet \\
         showAuth('login');
       }
     } else {
-      showAuth('login');
+      const wantRegister = q.get('mode') === 'register' || q.get('mode') === 'signup';
+      showAuth(wantRegister ? 'register' : 'login');
     }
   }
 

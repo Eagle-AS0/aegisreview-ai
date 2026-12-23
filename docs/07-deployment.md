@@ -79,7 +79,7 @@ never commit values):
 | `DATABASE_URL` | optional | Explicit DB URL; overrides the resolution above (used for self-hosted Postgres) | `postgresql+psycopg2://…` |
 | `MAX_UPLOAD_MB` | optional | ZIP upload size cap | `5` |
 | `MAX_REPO_MB` | optional | Repository clone size cap | `25` |
-| `SEED_DEMO` | optional | Seed `demo@aegis.dev` on first boot | `true` |
+| `SEED_DEMO` | optional | Seed demo accounts on first boot — **local evaluation only, never production** | `false` |
 | `ALLOW_REGISTRATION` | optional | Allow new sign-ups | `true` |
 | `ACCESS_TOKEN_MINUTES` / `REFRESH_TOKEN_DAYS` | optional | Token lifetimes | `720` / `14` |
 | `CORS_ORIGINS` | optional | Allowed origins (default all) | `*` |

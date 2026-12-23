@@ -3,11 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AegisReview — Static Security Analysis</title>
-<meta name="description" content="Deterministic static security analysis: 53 rules, taint traces, risk scoring, SARIF export.">
+<title>AegisReview AI — Security Workspace</title>
+<meta name="description" content="Sign in to AegisReview AI: deterministic static security analysis, findings, reports and role-based dashboards.">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#090b10">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%232fbfae' d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z'/></svg>">
+<meta name="theme-color" content="#07080d">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/static/img/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -16,135 +18,106 @@
 </head>
 <body>
 
+<!-- boot splash: visible until app.js decides auth vs. workspace -->
+<div id="boot-splash" aria-hidden="true">
+  <img src="/static/img/logo-mark.png" alt="" width="72" height="72">
+</div>
+
 <!-- ==================== AUTH ==================== -->
 <div id="auth-screen" class="auth-wrap hide">
-  <div class="auth-bg" aria-hidden="true"></div>
+  <main class="auth-card">
+    <img class="auth-logo" src="/static/img/logo-full.png" alt="AegisReview AI" width="568" height="367">
 
-  <div class="auth-brand">
-    <div class="brand-mark">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/>
-      </svg>
-    </div>
-    <div>
-      <div class="brand-name">AegisReview</div>
-      <div class="brand-sub">static security analysis</div>
-    </div>
-  </div>
+    <h1 id="auth-title" class="auth">Welcome back!</h1>
+    <div class="sub" id="auth-sub">Sign in to continue to your security workspace.</div>
 
-  <div class="auth-layout">
-    <!-- left: headline + form straight on the photo -->
-    <main class="auth-card">
-      <div class="auth-top">
-        <h1 id="auth-title" class="auth">Welcome back!</h1>
-        <div class="conn-pill" id="auth-conn" title="Live connection details">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-          <span id="conn-proto">TLS</span>
+    <div class="err-msg" id="auth-error" role="alert"></div>
+    <div class="note-msg" id="auth-note" role="status"></div>
+    <div class="resend-line hide" id="resend-line"><a href="#" id="resend-verify">Resend verification email</a></div>
+
+    <form id="auth-form" novalidate>
+      <div class="field hide" id="name-field">
+        <label for="auth-name">Full name</label>
+        <input id="auth-name" type="text" autocomplete="name" placeholder="Ada Lovelace">
+      </div>
+      <div class="field hide" id="role-field">
+        <label id="role-label">I’ll use AegisReview as a</label>
+        <div class="role-picks" id="role-picks" role="group" aria-labelledby="role-label">
+          <button type="button" class="role-pick on" data-role="user" aria-pressed="true">User</button>
+          <button type="button" class="role-pick" data-role="developer" aria-pressed="false">Developer</button>
+          <button type="button" class="role-pick" data-role="support" aria-pressed="false">Support</button>
         </div>
       </div>
-      <div class="sub" id="auth-sub">Continue to your security workspace.</div>
-
-      <div class="err-msg" id="auth-error"></div>
-      <div class="note-msg" id="auth-note"></div>
-      <div class="resend-line hide" id="resend-line"><a href="#" id="resend-verify">Resend verification email</a></div>
-
-      <form id="auth-form" novalidate>
-        <div class="field hide" id="name-field">
-          <label for="auth-name">Full name</label>
-          <input id="auth-name" type="text" autocomplete="name" placeholder="Ada Lovelace">
+      <div class="field" id="email-field">
+        <label for="auth-email">Email address</label>
+        <input id="auth-email" type="email" autocomplete="email" placeholder="you@company.com" required>
+      </div>
+      <div class="field">
+        <label for="auth-password">Password</label>
+        <div class="pw-wrap">
+          <input id="auth-password" type="password" autocomplete="current-password" placeholder="At least 8 characters" required minlength="8">
+          <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password" title="Show password">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
         </div>
-        <div class="field hide" id="role-field">
-          <label id="role-label">Role</label>
-          <div class="role-picks" id="role-picks" role="group" aria-labelledby="role-label">
-            <button type="button" class="role-pick on" data-role="user" aria-pressed="true">
-              <span class="rp-dot" data-sev="high"></span>
-              <span class="rp-text"><b>User</b><small>Upload projects, run scans, read findings</small></span>
-            </button>
-            <button type="button" class="role-pick" data-role="developer" aria-pressed="false">
-              <span class="rp-dot" data-sev="medium"></span>
-              <span class="rp-text"><b>Developer</b><small>Work on assigned projects — findings and fixes</small></span>
-            </button>
-            <button type="button" class="role-pick" data-role="support" aria-pressed="false">
-              <span class="rp-dot" data-sev="low"></span>
-              <span class="rp-text"><b>Support</b><small>Answer tickets and track issues to closure</small></span>
-            </button>
-          </div>
+        <div class="caps-warn" id="caps-warn" role="status">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+          Caps Lock is on — check before you sign in.
         </div>
-        <div class="field" id="email-field">
-          <label for="auth-email">Email</label>
-          <input id="auth-email" type="email" autocomplete="email" placeholder="you@company.com" required>
+        <div class="pw-strength hide" id="pw-strength" aria-hidden="true">
+          <div class="ps-bars" id="ps-bars"><i></i><i></i><i></i><i></i></div>
+          <span class="ps-label" id="ps-label">—</span>
         </div>
-        <div class="field">
-          <label for="auth-password">Password</label>
-          <div class="pw-wrap">
-            <input id="auth-password" type="password" autocomplete="current-password" placeholder="At least 8 characters" required minlength="8">
-            <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password" title="Show password">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
-          </div>
-          <div class="caps-warn" id="caps-warn" role="status">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-            Caps Lock is on — check before you sign in.
-          </div>
-          <div class="pw-strength hide" id="pw-strength" aria-hidden="true">
-            <div class="ps-bars" id="ps-bars"><i></i><i></i><i></i><i></i></div>
-            <span class="ps-label" id="ps-label">—</span>
-          </div>
+      </div>
+      <div class="field hide" id="confirm-field">
+        <label for="auth-confirm">Confirm password</label>
+        <div class="pw-wrap">
+          <input id="auth-confirm" type="password" autocomplete="new-password" placeholder="Repeat your password">
         </div>
-        <button class="btn btn-primary" type="submit" id="auth-submit">Sign in</button>
+      </div>
+      <div class="field hide" id="terms-field">
+        <label class="check-line" for="auth-terms">
+          <input id="auth-terms" type="checkbox">
+          <span>I agree to the <b>terms of service</b> and <b>privacy policy</b>.</span>
+        </label>
+      </div>
+      <div class="auth-row" id="remember-row">
+        <label class="check-line" for="auth-remember">
+          <input id="auth-remember" type="checkbox" checked>
+          <span>Remember me</span>
+        </label>
         <a href="#" class="auth-forgot" id="auth-forgot">Forgot password?</a>
-      </form>
+      </div>
+      <button class="btn btn-primary auth-submit" type="submit" id="auth-submit">Sign in</button>
+    </form>
 
-      <div class="or-line" id="or-line"><span>or continue with</span></div>
+    <div id="oauth-block" class="hide">
+      <div class="or-line"><span>or continue with</span></div>
       <div class="oauth-row" id="oauth-row">
-        <button type="button" class="oauth-btn" data-provider="google" disabled>
+        <button type="button" class="oauth-btn hide" data-provider="google">
           <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
           <span>Google</span>
         </button>
-        <button type="button" class="oauth-btn" data-provider="github" disabled>
+        <button type="button" class="oauth-btn hide" data-provider="github">
           <svg viewBox="0 0 16 16" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
           <span>GitHub</span>
         </button>
-        <button type="button" class="oauth-btn" data-provider="microsoft" disabled>
+        <button type="button" class="oauth-btn hide" data-provider="microsoft">
           <svg viewBox="0 0 23 23" width="16" height="16" aria-hidden="true"><path fill="#f25022" d="M1 1h10v10H1z"/><path fill="#7fba00" d="M12 1h10v10H12z"/><path fill="#00a4ef" d="M1 12h10v10H1z"/><path fill="#ffb900" d="M12 12h10v10H12z"/></svg>
           <span>Microsoft</span>
         </button>
-        <button type="button" class="oauth-btn" data-provider="apple" disabled>
+        <button type="button" class="oauth-btn hide" data-provider="apple">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/></svg>
           <span>Apple</span>
         </button>
       </div>
-      <p class="oauth-hint hide" id="oauth-hint">Some sign-in options aren't configured yet — ask the workspace admin (docs/11-auth-setup.md).</p>
+    </div>
 
-      <div class="auth-switch">
-        <span id="auth-switch-text">No account?</span>
-        <a href="#" id="auth-switch-link">Create one</a>
-      </div>
-
-      <div class="demo-box" id="demo-box">
-        <div class="demo-title">Try a demo account <span>same password for all three</span></div>
-        <div class="demo-row" data-email="developer@aegis.dev"><span class="badge" style="--sc:var(--medium)">developer</span><code>developer@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
-        <div class="demo-row" data-email="user@aegis.dev"><span class="badge" style="--sc:var(--high)">user</span><code>user@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
-        <div class="demo-row" data-email="support@aegis.dev"><span class="badge" style="--sc:var(--low)">support</span><code>support@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
-        <div class="demo-pass">Password: <code>aegis-demo-2024</code></div>
-      </div>
-    </main>
-
-    <!-- right: live security posture over the photo -->
-    <aside class="auth-aside">
-      <!-- live security posture — every value reflects how the backend actually works -->
-      <div class="auth-sec" id="auth-security">
-        <div class="as-head">
-          Security posture
-        </div>
-        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Password storage</span><b class="as-v">bcrypt</b></div>
-        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Session tokens</span><b class="as-v">JWT HS256 · 12h/14d</b></div>
-        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Access control</span><b class="as-v">server-side RBAC</b></div>
-        <div class="as-row"><span class="as-dot" id="tls-dot"></span><span class="as-k">Transport</span><b class="as-v" id="tls-val">checking…</b></div>
-        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Audit trail</span><b class="as-v">every action logged</b></div>
-      </div>
-    </aside>
-  </div>
+    <div class="auth-switch">
+      <span id="auth-switch-text">Don’t have an account?</span>
+      <a href="#" id="auth-switch-link">Create one</a>
+    </div>
+  </main>
 </div>
 
 <!-- ==================== APP ==================== -->
@@ -153,14 +126,10 @@
   <!-- rail -->
   <nav class="rail">
     <div class="brand">
-      <div class="brand-mark">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/>
-        </svg>
-      </div>
+      <img class="brand-logo" src="/static/img/logo-mark.png" alt="" width="34" height="34">
       <div>
-        <div class="brand-name">AegisReview</div>
-        <div class="brand-sub">v2.0</div>
+        <div class="brand-name">AegisReview <span>AI</span></div>
+        <div class="brand-sub">security workspace</div>
       </div>
     </div>
 

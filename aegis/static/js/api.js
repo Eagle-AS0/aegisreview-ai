@@ -1,17 +1,33 @@
 /* API client: token storage, refresh, typed errors. */
 const AegisAPI = (() => {
   const KEY = 'aegis.tokens';
+  /* Remember-me: persistent sessions live in localStorage; sessions with
+     remember-me unticked live only in sessionStorage (cleared when the tab
+     closes). Both are cleared on logout / refresh failure. */
+  let storage = localStorage;
   let tokens = null;
-  try { tokens = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { tokens = null; }
+  try {
+    tokens = JSON.parse(localStorage.getItem(KEY) || sessionStorage.getItem(KEY) || 'null');
+    if (tokens && !localStorage.getItem(KEY)) storage = sessionStorage;
+  } catch { tokens = null; }
   /* fired when a refresh attempt fails — the app shows the sign-in screen */
   let sessionEndHandler = null;
 
   const save = () => {
-    if (tokens) localStorage.setItem(KEY, JSON.stringify(tokens));
-    else localStorage.removeItem(KEY);
+    try {
+      localStorage.removeItem(KEY);
+      sessionStorage.removeItem(KEY);
+      if (tokens) storage.setItem(KEY, JSON.stringify(tokens));
+    } catch { /* storage unavailable (private mode) — session is in-memory only */ }
   };
 
-  const setAuth = (data) => { tokens = { access: data.access_token, refresh: data.refresh_token, user: data.user }; save(); };
+  /* remember=true → localStorage, remember=false → sessionStorage,
+     remember=undefined → keep the storage the current session uses */
+  const setAuth = (data, remember) => {
+    if (remember !== undefined) storage = remember ? localStorage : sessionStorage;
+    tokens = { access: data.access_token, refresh: data.refresh_token, user: data.user };
+    save();
+  };
 
   class ApiError extends Error {
     constructor(message, status, body) { super(message); this.status = status; this.body = body; }
@@ -73,7 +89,7 @@ const AegisAPI = (() => {
     /* register a callback fired when the session can no longer be refreshed */
     onSessionEnd(fn) { sessionEndHandler = fn; },
 
-    login: (email, password) => raw('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }).then(d => (setAuth(d), d)),
+    login: (email, password, remember = true) => raw('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }).then(d => (setAuth(d, remember), d)),
     register: (email, full_name, password, role) => raw('/auth/register', { method: 'POST', body: JSON.stringify({ email, full_name, password, role }) }).then(d => (setAuth(d), d)),
     /* multi-auth: providers + one-time exchange + e-mail flows */
     oauthProviders: () => raw('/auth/oauth/providers'),
