@@ -451,13 +451,20 @@ def register(payload: RegisterIn, db: Db, request: Request):
         raise HTTPException(403, "Registration is disabled")
     if db.query(User).filter(func.lower(User.email) == payload.email.lower()).first():
         raise HTTPException(409, "An account with this email already exists")
-    # first user becomes admin so a fresh install is manageable
+    # first user on an empty install becomes the operator so a fresh
+    # deployment is manageable; afterwards public registration may only
+    # grant user/developer/support (RegisterIn rejects "admin" with 422) —
+    # admin accounts are created/promoted exclusively by an existing admin
     first_user = db.query(User).count() == 0
+    if first_user:
+        chosen_role = UserRole.ADMIN
+    else:
+        chosen_role = UserRole(payload.role or "user")
     user = User(
         email=payload.email.lower(),
         full_name=payload.full_name.strip(),
         hashed_password=hash_password(payload.password),
-        role=UserRole.ADMIN if first_user else UserRole.USER,
+        role=chosen_role,
     )
     db.add(user)
     log_action(db, None, "auth.register",

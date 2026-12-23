@@ -9,6 +9,7 @@
     currentScan: null,
     filters: { severity: 'all', q: '', showTriage: 'open' },
     authMode: 'login',
+    authRole: 'user',
   };
 
   const view = () => document.getElementById('view');
@@ -2009,6 +2010,17 @@ curl -s ${base}/api/scans/snippet \\
   /* ------------------------------------------------------------------ *
    * auth
    * ------------------------------------------------------------------ */
+  /* register role picker — user/developer/support only (admin is granted
+     by an existing admin, never chosen here) */
+  function setAuthRole(role) {
+    state.authRole = role;
+    document.querySelectorAll('.role-pick').forEach((el) => {
+      const on = el.dataset.role === role;
+      el.classList.toggle('on', on);
+      el.setAttribute('aria-pressed', String(on));
+    });
+  }
+
   function showAuth(mode = 'login', note = '') {
     state.authMode = mode;
     document.getElementById('auth-screen').classList.remove('hide');
@@ -2018,8 +2030,13 @@ curl -s ${base}/api/scans/snippet \\
     document.getElementById('auth-title').className = 'auth';
     document.getElementById('auth-sub').textContent = isLogin
       ? 'Continue to your security workspace.'
-      : 'New accounts always start with the User role — an admin promotes you later.';
+      : 'Choose how you’ll use AegisReview — access is enforced by the server, not this form.';
     document.getElementById('name-field').classList.toggle('hide', isLogin);
+    document.getElementById('role-field').classList.toggle('hide', isLogin);
+    /* register = clean form-only layout; the security panel is login-only */
+    document.querySelector('.auth-aside').classList.toggle('hide', !isLogin);
+    document.querySelector('.auth-layout').classList.toggle('register-mode', !isLogin);
+    if (!isLogin) setAuthRole('user');
     document.getElementById('auth-submit').textContent = isLogin ? 'Sign in' : 'Create account';
     document.getElementById('auth-switch-text').textContent = isLogin ? 'No account?' : 'Already registered?';
     document.getElementById('auth-switch-link').textContent = isLogin ? 'Create one' : 'Sign in';
@@ -2115,6 +2132,11 @@ curl -s ${base}/api/scans/snippet \\
       showAuth(state.authMode === 'login' ? 'register' : 'login');
     });
 
+    document.getElementById('role-picks').addEventListener('click', (e) => {
+      const pick = e.target.closest('.role-pick');
+      if (pick) setAuthRole(pick.dataset.role);
+    });
+
     /* password visibility toggle */
     document.getElementById('pw-toggle').addEventListener('click', () => {
       const inp = document.getElementById('auth-password');
@@ -2136,10 +2158,6 @@ curl -s ${base}/api/scans/snippet \\
     document.getElementById('demo-box').addEventListener('click', (e) => {
       const row = e.target.closest('.demo-row');
       if (row) fillCreds(row.dataset.email);
-    });
-    document.getElementById('auth-roles').addEventListener('click', (e) => {
-      const card = e.target.closest('[data-role-demo]');
-      if (card) fillCreds(card.dataset.roleDemo);
     });
 
     /* forgot password — honest state: no mail service in this stack */
@@ -2239,7 +2257,7 @@ curl -s ${base}/api/scans/snippet \\
           await AegisAPI.login(email, password);
           UI.toast('Welcome back', 'ok');
         } else {
-          await AegisAPI.register(email, name || email.split('@')[0], password);
+          await AegisAPI.register(email, name || email.split('@')[0], password, state.authRole);
           UI.toast('Account created — you are signed in', 'ok');
         }
         showApp();

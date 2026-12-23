@@ -722,6 +722,31 @@ h1.auth {
 .auth-switch { display: flex; gap: 7px; font-size: 13px; color: rgba(255,255,255,.5); margin-top: 16px; }
 .auth-switch a { font-weight: 600; color: #8b95e0; }
 .auth-switch a:hover { color: #fff; text-decoration: none; }
+/* register mode: form-only — right panel hidden, single clean column */
+.auth-layout.register-mode { grid-template-columns: minmax(0, 470px); }
+/* role picker — user / developer / support (public registration has no admin) */
+.role-picks { display: grid; gap: 8px; }
+.role-pick {
+  display: flex; align-items: flex-start; gap: 10px; text-align: left;
+  width: 100%; padding: 10px 12px; border-radius: 8px; cursor: pointer;
+  background: rgba(255,255,255,.05);
+  border: 1px solid rgba(255,255,255,.12);
+  color: #fff; font-family: inherit;
+  transition: border-color .15s var(--ease), background .15s var(--ease);
+}
+.role-pick:hover { background: rgba(255,255,255,.09); border-color: rgba(255,255,255,.26); }
+.role-pick.on {
+  background: rgba(76,89,168,.3);
+  border-color: #7d88d8;
+  box-shadow: inset 0 0 0 1px rgba(125,136,216,.55);
+}
+.role-pick:focus-visible { outline: 2px solid #7d88d8; outline-offset: 2px; }
+.rp-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; background: rgba(255,255,255,.5); }
+.rp-dot[data-sev="high"] { background: var(--high); }
+.rp-dot[data-sev="medium"] { background: var(--medium); }
+.rp-dot[data-sev="low"] { background: var(--low); }
+.rp-text b { display: block; font-size: 13px; font-weight: 650; }
+.rp-text small { display: block; font-size: 11.5px; color: rgba(255,255,255,.55); line-height: 1.45; }
 /* messages stay readable on the photo */
 .auth-card .err-msg {
   background: rgba(38,10,15,.82);
@@ -763,11 +788,6 @@ h1.auth {
   padding: 2px 8px; border-radius: 6px;
   border: 1px solid rgba(255,255,255,.15); color: rgba(255,255,255,.88);
 }
-.auth-foot {
-  display: flex; align-items: center; gap: 7px;
-  margin-top: 16px; font-size: 11px; color: rgba(255,255,255,.42);
-}
-.auth-foot svg { width: 13px; height: 13px; flex: none; color: rgba(255,255,255,.65); }
 .err-msg { display: none; font-size: 12.5px; color: var(--critical); margin-bottom: 12px;
   background: color-mix(in srgb, var(--critical) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--critical) 35%, transparent);
@@ -788,21 +808,6 @@ h1.auth {
   display: flex; flex-direction: column; gap: 14px;
   animation: rise .5s var(--ease) .08s both;
 }
-.auth-roles { display: grid; gap: 8px; }
-.auth-role {
-  display: flex; gap: 12px; align-items: flex-start;
-  padding: 11px 13px; border: 1px solid rgba(255,255,255,.1);
-  border-radius: 10px; background: rgba(255,255,255,.05);
-  transition: border-color .15s var(--ease), background .15s var(--ease);
-}
-.auth-role:hover { border-color: rgba(255,255,255,.24); background: rgba(255,255,255,.09); }
-.auth-role b { display: block; font-size: 13px; font-weight: 650; color: #fff; }
-.auth-role div span { font-size: 12px; color: rgba(255,255,255,.55); line-height: 1.45; }
-.ar-icon { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; background: rgba(255,255,255,.5); }
-.ar-icon[data-sev="critical"] { background: var(--critical); box-shadow: 0 0 6px color-mix(in srgb, var(--critical) 65%, transparent); }
-.ar-icon[data-sev="high"] { background: var(--high); }
-.ar-icon[data-sev="medium"] { background: var(--medium); }
-.ar-icon[data-sev="low"] { background: var(--low); }
 .auth-sec {
   border: 1px solid rgba(255,255,255,.11);
   background: rgba(255,255,255,.045);
@@ -813,7 +818,6 @@ h1.auth {
   font-size: 10.5px; font-weight: 700; letter-spacing: .13em;
   text-transform: uppercase; color: rgba(255,255,255,.5); margin-bottom: 8px;
 }
-.as-head svg { width: 13px; height: 13px; color: #7d88d8; }
 .as-row { display: flex; align-items: center; gap: 8px; padding: 4.5px 0; font-size: 12px; }
 .as-row + .as-row { border-top: 1px solid rgba(255,255,255,.08); }
 .as-k { color: rgba(255,255,255,.55); flex: 1; }

@@ -13,6 +13,9 @@ class RegisterIn(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=8, max_length=128)
+    # public registration may only pick these three — "admin" is rejected by
+    # validation (422) and can only be granted by an existing admin
+    role: Literal["user", "developer", "support"] | None = None
 
 
 class LoginIn(BaseModel):
