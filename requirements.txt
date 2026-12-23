@@ -5,6 +5,7 @@ sqlalchemy==2.0.36
 pydantic[email]==2.10.4
 pydantic-settings==2.7.0
 python-jose[cryptography]==3.5.0
+httpx==0.28.1
 bcrypt==4.2.1
 python-multipart==0.0.34
 psycopg2-binary==2.9.10 ; platform_system != "Darwin"

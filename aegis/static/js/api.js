@@ -34,10 +34,14 @@ const AegisAPI = (() => {
     const body = type.includes('application/json') ? await res.json() : await res.text();
     if (!res.ok) {
       let msg = 'Request failed';
-      if (res.status === 401) msg = 'Your session expired. Please sign in again.';
-      else if (typeof body === 'string') msg = body;
+      if (typeof body === 'string') msg = body;
       else if (Array.isArray(body?.detail)) msg = body.detail.map(d => d.msg).join(', ');
       else if (body?.detail) msg = body.detail;
+      /* bare 401 without a reason (expired/absent token) → session message;
+         a server-supplied detail always wins so the user sees the truth */
+      if (res.status === 401 && !body?.detail) {
+        msg = 'Your session expired. Please sign in again.';
+      }
       throw new ApiError(msg, res.status, body);
     }
     return body;
@@ -71,6 +75,13 @@ const AegisAPI = (() => {
 
     login: (email, password) => raw('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }).then(d => (setAuth(d), d)),
     register: (email, full_name, password, role) => raw('/auth/register', { method: 'POST', body: JSON.stringify({ email, full_name, password, role }) }).then(d => (setAuth(d), d)),
+    /* multi-auth: providers + one-time exchange + e-mail flows */
+    oauthProviders: () => raw('/auth/oauth/providers'),
+    oauthExchange: (code) => raw('/auth/oauth/exchange', { method: 'POST', body: JSON.stringify({ code }) }),
+    forgot: (email) => raw('/auth/forgot', { method: 'POST', body: JSON.stringify({ email }) }),
+    resetPassword: (token, password) => raw('/auth/reset', { method: 'POST', body: JSON.stringify({ token, password }) }),
+    verifyEmail: (token) => raw('/auth/verify', { method: 'POST', body: JSON.stringify({ token }) }),
+    resendVerify: (email) => raw('/auth/verify/resend', { method: 'POST', body: JSON.stringify({ email }) }),
     me: () => raw('/auth/me'),
 
     scanSnippet: (code, filename, language) => raw('/scans/snippet', { method: 'POST', body: JSON.stringify({ code, filename, language }) }),

@@ -9,7 +9,7 @@ import re
 import shutil
 import tempfile
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from contextlib import asynccontextmanager
@@ -142,6 +142,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# multi-factor sign-in: OAuth providers + e-mail flows (docs/11-auth-setup.md)
+from .auth_email import email_ready, router as auth_email_router  # noqa: E402
+from .oauth import router as oauth_router  # noqa: E402
+
+app.include_router(oauth_router)
+app.include_router(auth_email_router)
 
 
 # --------------------------------------------------------------------------- #
@@ -460,17 +467,32 @@ def register(payload: RegisterIn, db: Db, request: Request):
         chosen_role = UserRole.ADMIN
     else:
         chosen_role = UserRole(payload.role or "user")
+    # e-mail verification is opt-in (REQUIRE_EMAIL_VERIFICATION + SMTP ready);
+    # default deployments behave exactly as before
+    verify_required = settings.REQUIRE_EMAIL_VERIFICATION and email_ready()
     user = User(
         email=payload.email.lower(),
         full_name=payload.full_name.strip(),
         hashed_password=hash_password(payload.password),
         role=chosen_role,
+        email_verified=not verify_required,
     )
     db.add(user)
     log_action(db, None, "auth.register",
                f"New account: {user.email} (role {user.role.value})", request)
     db.commit()
     db.refresh(user)
+    if verify_required:
+        from ..security import create_token as _mk
+        token = _mk(user.id, "verify", timedelta(hours=24))
+        link = f"{settings.PUBLIC_ORIGIN.rstrip('/')}/app?verify={token}"
+        try:
+            from .mail import send_mail
+            send_mail(user.email, "Verify your AegisReview email",
+                      f"Hello {user.full_name},\n\nConfirm your email address to activate "
+                      f"your account:\n\n{link}\n\nThe link expires in 24 hours.\n\n— AegisReview")
+        except Exception:  # noqa: BLE001 — resend endpoint is the recovery path
+            pass
     return TokenOut(
         access_token=access_token(user), refresh_token=refresh_token(user),
         user=UserOut.model_validate(user),
@@ -490,6 +512,9 @@ def login(payload: LoginIn, db: Db, request: Request):
                    f"Disabled account login attempt: {user.email}", request)
         db.commit()
         raise HTTPException(403, "This account is disabled")
+    if settings.REQUIRE_EMAIL_VERIFICATION and email_ready() and not user.email_verified:
+        raise HTTPException(403, "Email not verified. Check your inbox for the "
+                                 "verification link, or resend it from the sign-in page.")
     log_action(db, user, "auth.login", f"Signed in as {user.email}", request)
     db.commit()
     return TokenOut(

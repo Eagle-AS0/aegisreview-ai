@@ -9,6 +9,7 @@
     currentScan: null,
     filters: { severity: 'all', q: '', showTriage: 'open' },
     authMode: 'login',
+    resetToken: '',
     authRole: 'user',
   };
 
@@ -2026,28 +2027,48 @@ curl -s ${base}/api/scans/snippet \\
     document.getElementById('auth-screen').classList.remove('hide');
     document.getElementById('app').classList.add('hide');
     const isLogin = mode === 'login';
-    document.getElementById('auth-title').textContent = isLogin ? 'Welcome back!' : 'Create account';
+    const isRegister = mode === 'register';
+    const isReset = mode === 'reset';
+    document.getElementById('auth-title').textContent =
+      isLogin ? 'Welcome back!' : (isReset ? 'Set a new password' : 'Create account');
     document.getElementById('auth-title').className = 'auth';
     document.getElementById('auth-sub').textContent = isLogin
       ? 'Continue to your security workspace.'
-      : 'Choose how you’ll use AegisReview — access is enforced by the server, not this form.';
-    document.getElementById('name-field').classList.toggle('hide', isLogin);
-    document.getElementById('role-field').classList.toggle('hide', isLogin);
-    /* register = clean form-only layout; the security panel is login-only */
+      : (isReset
+        ? 'Pick a fresh password — signing in uses it from now on.'
+        : 'Choose how you’ll use AegisReview — access is enforced by the server, not this form.');
+    document.getElementById('name-field').classList.toggle('hide', !isRegister);
+    document.getElementById('role-field').classList.toggle('hide', !isRegister);
+    /* register & reset = clean form-only layout; the security panel is login-only */
     document.querySelector('.auth-aside').classList.toggle('hide', !isLogin);
     document.querySelector('.auth-layout').classList.toggle('register-mode', !isLogin);
-    if (!isLogin) setAuthRole('user');
-    document.getElementById('auth-submit').textContent = isLogin ? 'Sign in' : 'Create account';
+    if (isRegister) setAuthRole('user');
+    document.getElementById('auth-submit').textContent =
+      isRegister ? 'Create account' : (isReset ? 'Update password' : 'Sign in');
     document.getElementById('auth-switch-text').textContent = isLogin ? 'No account?' : 'Already registered?';
     document.getElementById('auth-switch-link').textContent = isLogin ? 'Create one' : 'Sign in';
     document.getElementById('demo-box').classList.toggle('hide', !isLogin);
     document.getElementById('auth-forgot').classList.toggle('hide', !isLogin);
-    document.getElementById('pw-strength').classList.toggle('hide', isLogin);
-    document.getElementById('pw-strength').classList.toggle('show', !isLogin);
-    document.getElementById('auth-error').classList.remove('show');
-    const noteBox = document.getElementById('auth-note');
+    /* social sign-in shows for login & registration, never for reset */
+    const showSocial = isLogin || isRegister;
+    document.getElementById('or-line').classList.toggle('hide', !showSocial);
+    document.getElementById('oauth-row').classList.toggle('hide', !showSocial);
+    document.getElementById('pw-strength').classList.toggle('hide', !isRegister);
+    document.getElementById('pw-strength').classList.toggle('show', isRegister);
+      document.getElementById('auth-error').classList.remove('show');
+      document.getElementById('resend-line').classList.add('hide');
+      document.getElementById('email-field').classList.toggle('hide', isReset);
+      const noteBox = document.getElementById('auth-note');
     noteBox.textContent = note || '';
     noteBox.classList.toggle('show', !!note);
+  }
+
+  /* Failure paths land in the red error box (never the neutral note). */
+  function showLoginError(msg) {
+    showAuth('login');
+    const box = document.getElementById('auth-error');
+    box.textContent = msg;
+    box.classList.add('show');
   }
 
   /* Render the sidebar for the signed-in role. */
@@ -2161,12 +2182,47 @@ curl -s ${base}/api/scans/snippet \\
     });
 
     /* forgot password — honest state: no mail service in this stack */
-    document.getElementById('auth-forgot').addEventListener('click', (e) => {
+    document.getElementById('auth-forgot').addEventListener('click', async (e) => {
       e.preventDefault();
       const noteBox = document.getElementById('auth-note');
-      noteBox.textContent = 'Self-service email reset is not configured. Ask your workspace admin to reset it from Admin console → Users & roles, or use a demo account below.';
-      noteBox.classList.add('show');
+      const email = document.getElementById('auth-email').value.trim();
       document.getElementById('auth-error').classList.remove('show');
+      if (!email.includes('@')) {
+        noteBox.textContent = 'Enter your email address first, then request a reset link.';
+        noteBox.classList.add('show');
+        return;
+      }
+      try {
+        /* the server answers honestly: real link when SMTP is configured,
+           the admin-reset note when it is not — never a pretend "sent" */
+        const r = await AegisAPI.forgot(email);
+        noteBox.textContent = r.detail;
+        noteBox.classList.add('show');
+      } catch (err) {
+        noteBox.textContent = err.message || 'Could not request a reset link. Try again.';
+        noteBox.classList.add('show');
+      }
+    });
+
+    /* resend verification — shown only when the server rejected sign-in
+       for an unverified address (see submit handler below) */
+    document.getElementById('resend-verify').addEventListener('click', async (e) => {
+      e.preventDefault();
+      const noteBox = document.getElementById('auth-note');
+      const email = document.getElementById('auth-email').value.trim();
+      if (!email.includes('@')) {
+        noteBox.textContent = 'Enter your email address first.';
+        noteBox.classList.add('show');
+        return;
+      }
+      try {
+        const r = await AegisAPI.resendVerify(email);
+        noteBox.textContent = r.detail;
+        noteBox.classList.add('show');
+      } catch (err) {
+        noteBox.textContent = err.message || 'Could not resend the email. Try again.';
+        noteBox.classList.add('show');
+      }
     });
 
     /* ---- security readouts: real browser session, nothing faked ---- */
@@ -2238,7 +2294,7 @@ curl -s ${base}/api/scans/snippet \\
       errBox.classList.remove('show');
       document.getElementById('auth-note').classList.remove('show');
       /* client-side validation with specific messages */
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      if (state.authMode !== 'reset' && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
         errBox.textContent = 'Enter a valid email address, e.g. you@company.com.';
         errBox.classList.add('show'); return;
       }
@@ -2253,22 +2309,98 @@ curl -s ${base}/api/scans/snippet \\
       submit.disabled = true;
       submit.innerHTML = '<span class="spinner"></span>';
       try {
-        if (state.authMode === 'login') {
+        if (state.authMode === 'reset') {
+          /* success toast + navigation only after the server confirms */
+          await AegisAPI.resetPassword(state.resetToken, password);
+          state.resetToken = '';
+          UI.toast('Password updated', 'ok');
+          showAuth('login', 'Password updated — sign in with your new password.');
+        } else if (state.authMode === 'login') {
           await AegisAPI.login(email, password);
           UI.toast('Welcome back', 'ok');
+          showApp();
         } else {
           await AegisAPI.register(email, name || email.split('@')[0], password, state.authRole);
           UI.toast('Account created — you are signed in', 'ok');
+          showApp();
         }
-        showApp();
       } catch (err) {
         errBox.textContent = err.message || 'Sign in failed. Try again.';
         errBox.classList.add('show');
+        /* unverified e-mail → offer the resend action (server said so) */
+        document.getElementById('resend-line').classList.toggle('hide',
+          !(err.status === 403 && /verif/i.test(err.message || '')));
       } finally {
         submit.disabled = false;
-        submit.textContent = state.authMode === 'login' ? 'Sign in' : 'Create account';
+        submit.textContent = state.authMode === 'login' ? 'Sign in'
+          : (state.authMode === 'reset' ? 'Update password' : 'Create account');
       }
     });
+
+    /* ---- auth handoffs from email links & OAuth providers ---- */
+    const q = new URLSearchParams(location.search);
+    const otc = q.get('otc');
+    const oauthErr = q.get('oauth_error');
+    const resetTok = q.get('reset');
+    const verifyTok = q.get('verify');
+    if (otc || oauthErr || resetTok || verifyTok) {
+      history.replaceState({}, '', location.pathname);
+    }
+    if (otc) {
+      /* single-use code from the OAuth callback — exchange it for a real
+         session; success message only after the server confirms */
+      try {
+        const d = await AegisAPI.oauthExchange(otc);
+        AegisAPI.setAuth(d);
+        UI.toast('Signed in', 'ok');
+        showApp();
+        return;
+      } catch (err) {
+        showLoginError(err.message || 'Sign-in failed. Please try again.');
+        return;
+      }
+    }
+    if (oauthErr) {
+      showLoginError(oauthErr);
+      return;
+    }
+    if (verifyTok) {
+      try {
+        const r = await AegisAPI.verifyEmail(verifyTok);
+        showAuth('login', r.detail || 'Email verified — sign in now.');
+      } catch (err) {
+        showLoginError(err.message || 'This verification link is invalid or has expired.');
+      }
+      return;
+    }
+    if (resetTok) {
+      state.resetToken = resetTok;
+      showAuth('reset');
+      return;
+    }
+
+    /* social buttons: enabled only when the server reports the provider
+       configured — never a fake button, never a silent no-op */
+    try {
+      const prov = await AegisAPI.oauthProviders();
+      let anyOff = false;
+      document.querySelectorAll('.oauth-btn').forEach((btn) => {
+        const p = btn.dataset.provider;
+        const label = (btn.querySelector('span') || {}).textContent || p;
+        if (prov[p]) {
+          btn.disabled = false;
+          btn.title = `Continue with ${label}`;
+          btn.addEventListener('click', () => { location.href = '/api/auth/oauth/' + p; });
+        } else {
+          anyOff = true;
+          btn.disabled = true;
+          btn.title = `${label} sign-in isn't configured yet — see docs/11-auth-setup.md`;
+        }
+      });
+      if (anyOff) document.getElementById('oauth-hint').classList.remove('hide');
+    } catch {
+      /* endpoint unreachable → buttons stay disabled (honest default) */
+    }
 
     if (AegisAPI.isAuthed()) {
       try {
