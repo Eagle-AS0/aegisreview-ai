@@ -1,0 +1,17 @@
+# AegisReview AI — robots.txt
+# Public marketing pages are open; the authenticated app and API are not.
+User-agent: *
+Allow: /
+Disallow: /app
+Disallow: /api/
+Disallow: /docs
+Disallow: /redoc
+Disallow: /openapi.json
+Disallow: /*?otc=
+Disallow: /*?reset=
+Disallow: /*?verify=
+Disallow: /*?oauth_error=
+
+# Essential public resources stay crawlable: /static/** (css, js, images)
+
+Sitemap: https://aegisreview-ai.vercel.app/sitemap.xml

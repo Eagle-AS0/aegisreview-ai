@@ -151,6 +151,21 @@ app.include_router(oauth_router)
 app.include_router(auth_email_router)
 
 
+@app.middleware("http")
+async def private_pages_noindex(request: Request, call_next):
+    """Defense-in-depth: the app shell, API docs and OpenAPI schema are
+    machine-private. Public pages are served with index,follow (their HTML
+    carries canonical + meta robots); /app also carries a noindex meta tag
+    because on Vercel it is served statically without this header."""
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/app" or path.startswith("/app/") or path in (
+        "/docs", "/redoc", "/openapi.json"
+    ):
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
 # --------------------------------------------------------------------------- #
 # helpers
 # --------------------------------------------------------------------------- #
@@ -1571,6 +1586,40 @@ if STATIC_DIR.exists():
     def app_shell_page(page: str):
         """Deep links for the role dashboards (/app/admin, /app/developer, …)."""
         return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+    # ------------------------------------------------------------------ #
+    # public SEO pages (single source: aegis/pages/, never under /static
+    # so no duplicate URL paths exist)
+    # ------------------------------------------------------------------ #
+    PAGES_DIR = BASE_DIR / "pages"
+    SEO_PAGES = ("features", "how-it-works", "security-guide", "about", "contact")
+
+    @app.get("/robots.txt", include_in_schema=False)
+    def robots_txt():
+        return Response(
+            (PAGES_DIR / "robots.txt").read_text(encoding="utf-8"),
+            media_type="text/plain; charset=utf-8",
+        )
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    def sitemap_xml():
+        return Response(
+            (PAGES_DIR / "sitemap.xml").read_text(encoding="utf-8"),
+            media_type="application/xml; charset=utf-8",
+        )
+
+    for _page in SEO_PAGES:
+
+        def _make(name: str):
+            def handler():
+                return HTMLResponse((PAGES_DIR / f"{name}.html").read_text(encoding="utf-8"))
+            handler.__name__ = f"seo_{name.replace('-', '_')}"
+            return handler
+
+        app.add_api_route(
+            f"/{_page}", _make(_page), methods=["GET"], include_in_schema=False,
+            response_class=HTMLResponse,
+        )
 
 
 # Import-time bootstrap: guarantees schema + seeds on runtimes (Vercel) that

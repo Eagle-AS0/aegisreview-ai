@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Features — AI Security Code Review Platform | AegisReview AI</title>
+<meta name="description" content="Developer security tools in one platform: deterministic scanning, taint tracing, risk scoring, CI policy gate, SARIF export and role-based workspaces.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#05070d">
+<link rel="canonical" href="https://aegisreview-ai.vercel.app/features">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AegisReview AI">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://aegisreview-ai.vercel.app/features">
+<meta property="og:title" content="Features — AI Security Code Review Platform | AegisReview AI">
+<meta property="og:description" content="Deterministic scanning, taint tracing, risk scoring, CI gate, SARIF export and four enforced roles — the full feature set of the AegisReview AI platform.">
+<meta property="og:image" content="https://aegisreview-ai.vercel.app/static/img/login-bg.png">
+<meta property="og:image:alt" content="AegisReview AI — security analysis workspace">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Features — AI Security Code Review Platform | AegisReview AI">
+<meta name="twitter:description" content="Deterministic scanning, taint tracing, risk scoring, CI gate and SARIF export in one developer security platform.">
+<meta name="twitter:image" content="https://aegisreview-ai.vercel.app/static/img/login-bg.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[
+ {"@type":"ListItem","position":1,"name":"Home","item":"https://aegisreview-ai.vercel.app/"},
+ {"@type":"ListItem","position":2,"name":"Features","item":"https://aegisreview-ai.vercel.app/features"}]}
+</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%232ee6d6' d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/landing.css">
+</head>
+<body class="landing">
+
+<header class="l-nav" id="l-nav">
+  <a class="l-logo" href="/" aria-label="AegisReview home">
+    <span class="l-logo-mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
+    </span>
+    <span class="l-logo-text">AegisReview<em>AI</em></span>
+  </a>
+  <nav class="l-links" id="l-links" aria-label="Primary">
+    <span class="l-bead" id="l-bead" aria-hidden="true"></span>
+    <a href="/#vulnerabilities">Vulnerabilities</a>
+    <a href="/#workflow">How it scans</a>
+    <a href="/features" aria-current="page">Features</a>
+    <a href="/#languages">Languages</a>
+    <a href="/#faq">FAQ</a>
+  </nav>
+  <div class="l-nav-cta">
+    <a class="l-btn ghost" href="/app">Sign in</a>
+    <a class="l-btn solid" href="/app">Get started</a>
+    <button class="l-burger" id="l-burger" aria-label="Menu" aria-expanded="false">
+      <span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+
+<section class="l-section l-page-head">
+  <div class="l-kicker">Platform features</div>
+  <h1 class="l-h1">Developer security tools,<br><span class="grad">without the ceremony.</span></h1>
+  <p class="l-sub">Everything AegisReview AI ships with — scan engine, evidence,
+    workflow and governance — in one place. No agents to install, no schema to
+    learn, no black boxes.</p>
+</section>
+
+<section class="l-section" id="scanning">
+  <div class="l-head">
+    <div class="l-kicker">Scanning &amp; detection</div>
+    <h2>A code security scanner that shows its work.</h2>
+  </div>
+  <div class="l-feat-grid">
+    <article class="l-feat">
+      <div class="lf-ico i-shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg></div>
+      <h3>Deterministic engine</h3>
+      <p>53 security rules, 22 languages, 43 CWE classes. Same input, same
+        report — offline, auditable, and reproducible in CI.</p>
+    </article>
+    <article class="l-feat">
+      <div class="lf-ico i-flow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="18" r="2.4"/><path d="M7.4 6H14a3 3 0 0 1 3 3v6.6"/><path d="M10 17.5 7.4 15 10 12.5"/></svg></div>
+      <h3>Taint tracing</h3>
+      <p>Every high-impact finding carries a source → sink data-flow path with
+        real file names and line numbers, not a guessed severity badge.</p>
+    </article>
+    <article class="l-feat">
+      <div class="lf-ico i-score"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 19V9"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M21 19H3"/></svg></div>
+      <h3>0–100 risk scoring</h3>
+      <p>Findings roll up into one release verdict — score, grade and a
+        block/ship decision that humans and pipelines both understand.</p>
+    </article>
+    <article class="l-feat">
+      <div class="lf-ico i-repo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7"/><path d="M18 10.5c0 4-6 2.5-6 7.5"/></svg></div>
+      <h3>Repository &amp; snippet scanning</h3>
+      <p>Upload a ZIP, paste a snippet, or clone from allowlisted forges.
+        Language detection per file; admins control which languages accept uploads.</p>
+    </article>
+    <article class="l-feat">
+      <div class="lf-ico i-secret"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+      <h3>Hardcoded secret detection</h3>
+      <p>API keys, tokens and credentials committed to source are flagged as
+        findings — the class of bug that never shows up in code review comments.</p>
+    </article>
+    <article class="l-feat">
+      <div class="lf-ico i-ai"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 4v4"/><path d="M12 16v4"/><path d="M4 12h4"/><path d="M16 12h4"/><circle cx="12" cy="12" r="3.2"/></svg></div>
+      <h3>Optional AI recommendations</h3>
+      <p>Off by default. Enable it with your own API key and give explicit
+        consent per scan — source code leaves the server only then, never before.</p>
+    </article>
+  </div>
+</section>
+
+<section class="l-section" id="workflow-features">
+  <div class="l-head">
+    <div class="l-kicker">Workflow &amp; delivery</div>
+    <h2>From finding to fixed,<br><span class="grad">with the paper trail.</span></h2>
+  </div>
+  <div class="l-feat-grid">
+    <article class="l-feat">
+      <h3>CI policy gate</h3>
+      <p><code>python -m aegis ./src --max-critical 0 --min-score 80</code> exits
+        non-zero on violation; the HTTP gate returns 409 so a pipeline fails
+        before the merge, not after it.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Four report formats</h3>
+      <p>HTML for humans, Markdown for wikis, JSON for machines, SARIF 2.1.0
+        for GitHub code scanning — stored in report history, re-downloadable.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Projects &amp; health scores</h3>
+      <p>Group scans into projects, assign owners, and track a health score
+        that climbs as findings get closed.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Triage &amp; tickets</h3>
+      <p>Mark findings, open support tickets with full finding context, and
+        drive issues to closure without leaving the workspace.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Notifications &amp; audit log</h3>
+      <p>Unread bells for what changed, and an admin audit trail where every
+        action — login, upload, role change — is recorded.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Four roles, enforced server-side</h3>
+      <p>Admin, Developer, Support and User workspaces with server-enforced
+        permissions. Roles are granted by an admin — never self-assigned.</p>
+    </article>
+  </div>
+</section>
+
+<section class="l-section l-cta-band" style="max-width:1240px;">
+  <h2>See the features<br><span class="grad">on your own code.</span></h2>
+  <p>Create a workspace, upload a project, and get a scored, evidenced verdict
+    in about three minutes.</p>
+  <div class="l-cta">
+    <a class="l-btn solid xl" href="/app">Open AegisReview
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </a>
+    <a class="l-btn ghost xl" href="/how-it-works">How it works</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="l-footer">
+  <div class="l-foot-top">
+    <a class="l-logo" href="/">
+      <span class="l-logo-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+      <span class="l-logo-text">AegisReview<em>AI</em></span>
+    </a>
+    <nav aria-label="Footer">
+      <a href="/app">Open app</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/security-guide">Security guide</a>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
+      <a href="/docs">API docs</a>
+      <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+  <div class="l-foot-bot">
+    <span>© 2026 AegisReview AI — deterministic static security analysis.</span>
+    <span class="mono">53 rules · 22 languages · SARIF 2.1.0</span>
+  </div>
+</footer>
+
+<script src="/static/js/landing.js"></script>
+</body>
+</html>

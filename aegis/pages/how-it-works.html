@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How Static Security Analysis Works | AegisReview AI</title>
+<meta name="description" content="How SAST finds vulnerabilities in source code: parsing, 53 security rules, taint tracing, CWE mapping, 0–100 risk scoring and a CI gate — explained.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#05070d">
+<link rel="canonical" href="https://aegisreview-ai.vercel.app/how-it-works">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AegisReview AI">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://aegisreview-ai.vercel.app/how-it-works">
+<meta property="og:title" content="How Static Security Analysis Works | AegisReview AI">
+<meta property="og:description" content="Inside the AegisReview AI SAST pipeline: parse, detect with 53 rules, trace tainted data, map to 43 CWEs, score 0–100, gate the release.">
+<meta property="og:image" content="https://aegisreview-ai.vercel.app/static/img/login-bg.png">
+<meta property="og:image:alt" content="AegisReview AI — security analysis workspace">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How Static Security Analysis Works | AegisReview AI">
+<meta name="twitter:description" content="Inside the AegisReview AI SAST pipeline: parse, detect, trace, score and gate — explained for developers.">
+<meta name="twitter:image" content="https://aegisreview-ai.vercel.app/static/img/login-bg.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[
+ {"@type":"ListItem","position":1,"name":"Home","item":"https://aegisreview-ai.vercel.app/"},
+ {"@type":"ListItem","position":2,"name":"How it works","item":"https://aegisreview-ai.vercel.app/how-it-works"}]}
+</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%232ee6d6' d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/landing.css">
+</head>
+<body class="landing">
+
+<header class="l-nav" id="l-nav">
+  <a class="l-logo" href="/" aria-label="AegisReview home">
+    <span class="l-logo-mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
+    </span>
+    <span class="l-logo-text">AegisReview<em>AI</em></span>
+  </a>
+  <nav class="l-links" id="l-links" aria-label="Primary">
+    <span class="l-bead" id="l-bead" aria-hidden="true"></span>
+    <a href="/#vulnerabilities">Vulnerabilities</a>
+    <a href="/#workflow">How it scans</a>
+    <a href="/features">Features</a>
+    <a href="/#languages">Languages</a>
+    <a href="/#faq">FAQ</a>
+  </nav>
+  <div class="l-nav-cta">
+    <a class="l-btn ghost" href="/app">Sign in</a>
+    <a class="l-btn solid" href="/app">Get started</a>
+    <button class="l-burger" id="l-burger" aria-label="Menu" aria-expanded="false">
+      <span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+
+<section class="l-section l-page-head">
+  <div class="l-kicker">How it works</div>
+  <h1 class="l-h1">How static security<br><span class="grad">analysis works.</span></h1>
+  <p class="l-sub">Static application security testing reads code without running
+    it. Here is the actual pipeline AegisReview AI uses — from uploaded files to
+    a release verdict your CI can enforce.</p>
+</section>
+
+<section class="l-section">
+  <div class="l-head">
+    <div class="l-kicker">The analysis pipeline</div>
+    <h2>Four stages, one verdict.</h2>
+  </div>
+  <div class="l-prose">
+    <h3>1. Parse</h3>
+    <p>Uploaded projects are unpacked into a temp directory and parsed
+      per file. Language detection picks the right grammar for each file —
+      Python, JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, PHP, Ruby,
+      Kotlin, Swift, Shell and common configuration formats are supported.
+      The code is never executed; analysis is purely structural.</p>
+    <h3>2. Detect with 53 security rules</h3>
+    <p>Each file is matched against a rule set covering 43 CWE classes and
+      the OWASP Top 10: SQL injection, cross-site scripting, command
+      injection, path traversal, SSRF, insecure deserialisation, weak
+      cryptography, hardcoded secrets and more. Rules are deterministic —
+      the same input always produces the same findings, which is what makes
+      the report auditable and diffable across builds.</p>
+    <h3>3. Trace tainted data</h3>
+    <p>For high-impact classes the engine performs taint analysis: it follows
+      untrusted input from its source (a request parameter, an environment
+      variable, a file read) through transformations to the sink where it
+      becomes dangerous — a SQL string, a shell command, a redirect. Every
+      finding shows that source → sink path with real line numbers, so a
+      reviewer sees <em>why</em> the finding is real instead of trusting a
+      severity badge.</p>
+    <h3>4. Score, grade, gate</h3>
+    <p>Findings roll up into a 0–100 risk score and a letter grade, then a
+      release verdict. Teams wire that verdict into CI: the CLI exits non-zero
+      on policy violation and the HTTP policy gate returns 409, so a build can
+      fail before the merge. Reports export as HTML, Markdown, JSON and
+      SARIF 2.1.0 for GitHub code scanning.</p>
+  </div>
+</section>
+
+<section class="l-section">
+  <div class="l-head">
+    <div class="l-kicker">In the product</div>
+    <h2>Upload to verdict<br><span class="grad">in four steps.</span></h2>
+  </div>
+  <ol class="l-how">
+    <li>
+      <span>1</span>
+      <h3>Upload anything</h3>
+      <p>Drop a ZIP, paste a snippet, or point at an allowlisted repository.
+        Pick a language or let per-file detection figure it out.</p>
+    </li>
+    <li>
+      <span>2</span>
+      <h3>The engine analyses</h3>
+      <p>Rules fire, taint paths resolve, severity is assigned, and the score
+        is computed — typically in seconds for a mid-sized project.</p>
+    </li>
+    <li>
+      <span>3</span>
+      <h3>Triage together</h3>
+      <p>Developers see findings with evidence and fixes; support answers
+        tickets; admins watch the audit log and health scores.</p>
+    </li>
+    <li>
+      <span>4</span>
+      <h3>Ship the report</h3>
+      <p>Export HTML, Markdown, JSON or SARIF, or enforce the policy gate in
+        CI so regressions never reach the default branch.</p>
+    </li>
+  </ol>
+</section>
+
+<section class="l-section">
+  <div class="l-head">
+    <div class="l-kicker">Why static</div>
+    <h2>Why source code<br><span class="grad">security matters early.</span></h2>
+  </div>
+  <div class="l-prose">
+    <p>Vulnerabilities found after release cost orders of magnitude more to
+      fix than the same defect caught in review — by then the code is shipped,
+      the branch is merged, and often the data has already moved. Static
+      analysis shifts that work left: it runs on every upload and every CI
+      build, needs no staging environment, and never needs the application to
+      run to expose a flaw.</p>
+    <p>It is not a silver bullet — dynamic testing and manual review still
+      matter — but for injection flaws, secrets in source and unsafe data
+      flows, SAST is the cheapest first line of defence a development team
+      can add. Read the <a href="/security-guide">source code security guide</a>
+      for the vulnerability classes it catches, or
+      <a href="/features">explore the full feature set</a>.</p>
+  </div>
+</section>
+
+<section class="l-section l-cta-band" style="max-width:1240px;">
+  <h2>Run the pipeline<br><span class="grad">on your repository.</span></h2>
+  <p>First verdict in about three minutes — no agents, no runtime required.</p>
+  <div class="l-cta">
+    <a class="l-btn solid xl" href="/app">Open AegisReview
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </a>
+    <a class="l-btn ghost xl" href="/security-guide">Security guide</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="l-footer">
+  <div class="l-foot-top">
+    <a class="l-logo" href="/">
+      <span class="l-logo-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+      <span class="l-logo-text">AegisReview<em>AI</em></span>
+    </a>
+    <nav aria-label="Footer">
+      <a href="/app">Open app</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/security-guide">Security guide</a>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
+      <a href="/docs">API docs</a>
+      <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+  <div class="l-foot-bot">
+    <span>© 2026 AegisReview AI — deterministic static security analysis.</span>
+    <span class="mono">53 rules · 22 languages · SARIF 2.1.0</span>
+  </div>
+</footer>
+
+<script src="/static/js/landing.js"></script>
+</body>
+</html>
