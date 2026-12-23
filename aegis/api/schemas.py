@@ -305,3 +305,25 @@ class AIRecommendationOut(BaseModel):
     line: int
     source: str
     created_at: datetime
+
+# ---------------------------------------------------------------- api keys (v1)
+
+
+class ApiKeyCreateIn(BaseModel):
+    name: str = Field(default="API key", min_length=1, max_length=120)
+
+
+class ApiKeyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    key_prefix: str
+    usage_count: int = 0
+    last_used_at: datetime | None = None
+    revoked: bool = False
+    created_at: datetime | None = None
+
+
+class ApiKeyCreatedOut(ApiKeyOut):
+    api_key: str  # plaintext secret — returned once at creation, never stored

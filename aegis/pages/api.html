@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AegisReview API — Security Intelligence for Developers</title>
+<meta name="description" content="Programmatic access to AegisReview AI deterministic static security analysis. Submit code, run scans, and retrieve findings and reports via a versioned REST API.">
+<link rel="canonical" href="https://aegisreview-ai.vercel.app/api">
+<meta property="og:type" content="website">
+<meta property="og:title" content="AegisReview API — Security Intelligence for Developers">
+<meta property="og:description" content="Submit code, run deterministic security scans, and retrieve findings and reports from your CI pipeline or internal tools.">
+<meta property="og:url" content="https://aegisreview-ai.vercel.app/api">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/static/img/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/landing.css">
+<link rel="stylesheet" href="/static/css/api.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebPage","name":"AegisReview API","url":"https://aegisreview-ai.vercel.app/api","description":"Programmatic access to deterministic static security analysis: submit code, run scans, retrieve findings and reports.","isPartOf":{"@type":"WebSite","name":"AegisReview AI","url":"https://aegisreview-ai.vercel.app/"}}
+</script>
+</head>
+<body class="landing">
+
+<header class="l-nav" id="l-nav">
+  <a class="l-logo" href="/" aria-label="AegisReview AI home">
+    <img class="l-logo-img" src="/static/img/logo-mark.png" alt="" width="32" height="32">
+    <span class="l-logo-text">AegisReview<em>AI</em></span>
+  </a>
+  <nav class="l-links" id="l-links" aria-label="Primary">
+    <a href="/">Home</a>
+    <a href="/features">Features</a>
+    <a href="/how-it-works">How It Works</a>
+    <a href="/api" aria-current="page">API</a>
+    <a href="/docs">Documentation</a>
+  </nav>
+  <div class="l-nav-cta">
+    <a class="l-btn ghost" href="/app">Sign in</a>
+    <a class="l-btn solid" href="/app?mode=register">Get started</a>
+    <button class="l-burger" id="l-burger" aria-label="Menu" aria-expanded="false">
+      <span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+
+  <!-- ============ HERO ============ -->
+  <section class="l-section ap-hero">
+    <p class="band-eyebrow">AegisReview API</p>
+    <h1 class="l-h1">Security Intelligence.<br><span class="grad">Integrated Into Your Workflow.</span></h1>
+    <p class="l-sub">Programmatic access to the same deterministic static analysis that powers the AegisReview dashboard. Submit snippets or files, run scans on demand, and retrieve severity-rated findings with remediation guidance — from CI pipelines, IDEs, and internal tools.</p>
+    <div class="ap-cta-row">
+      <a class="l-btn solid" href="#capabilities">Explore API</a>
+      <a class="l-btn ghost" href="#access">Request API Access</a>
+      <a class="l-btn ghost" href="/docs">View Documentation</a>
+    </div>
+    <div class="stat-row ap-stats" aria-label="Engine facts">
+      <div class="stat-cell"><span class="stat-num">53</span><span class="stat-lab">Detection rules</span></div>
+      <div class="stat-cell"><span class="stat-num">22</span><span class="stat-lab">Languages</span></div>
+      <div class="stat-cell"><span class="stat-num">43</span><span class="stat-lab">CWEs mapped</span></div>
+      <div class="stat-cell"><span class="stat-num">SARIF</span><span class="stat-lab">2.1.0 export</span></div>
+    </div>
+  </section>
+
+  <!-- ============ CODE DEMO ============ -->
+  <section class="l-section ap-codeband" aria-label="API example">
+    <div class="ap-code" data-reveal>
+      <div class="ap-code-head">
+        <span class="ap-code-title">Submit a snippet · POST /api/v1/scans/snippet</span>
+        <button class="ap-copy" type="button" data-copy-target="ap-demo-req">Copy</button>
+      </div>
+      <pre id="ap-demo-req"><code>curl -X POST https://aegisreview-ai.vercel.app/api/v1/scans/snippet \
+  -H "X-API-Key: ar_live_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+        "code": "import os\nos.system(\"ls \" + name)",
+        "filename": "demo.py",
+        "language": "python"
+      }'</code></pre>
+    </div>
+    <div class="ap-code" data-reveal>
+      <div class="ap-code-head">
+        <span class="ap-code-title">Response · 200 OK (trimmed)</span>
+        <button class="ap-copy" type="button" data-copy-target="ap-demo-res">Copy</button>
+      </div>
+      <pre id="ap-demo-res"><code>{
+  "id": "9f2c…",
+  "status": "completed",
+  "score": 42,
+  "grade": "D",
+  "verdict": "High findings present",
+  "n_critical": 0, "n_high": 1, "n_medium": 0,
+  "n_low": 0, "n_info": 0,
+  "files_scanned": 1, "lines_scanned": 2,
+  "findings": [{
+    "rule_id": "…",
+    "severity": "high",
+    "cwe": "CWE-78",
+    "file": "demo.py",
+    "line": 2,
+    "message": "Unsanitised input reaches os.system (command injection).",
+    "fix_hint": "Use subprocess with an argument list and validate input."
+  }]
+}</code></pre>
+    </div>
+  </section>
+
+  <!-- ============ CAPABILITIES ============ -->
+  <section class="l-section" id="capabilities">
+    <div class="band-head" data-reveal>
+      <p class="band-eyebrow">Capabilities</p>
+      <h2>Everything the dashboard scans,<br>exposed as an API.</h2>
+      <p>The v1 API wraps the same analysis engine, findings, and report exporters used by the web application — no separate rule set, no reduced fidelity.</p>
+    </div>
+    <div class="ap-cap-grid">
+      <article class="ap-card" data-reveal>
+        <svg class="lf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+        <h3>Submit code</h3>
+        <p>Send a single snippet as JSON, or upload a source file or <code>.zip</code> archive as multipart form data.</p>
+      </article>
+      <article class="ap-card" data-reveal>
+        <svg class="lf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <h3>Deterministic scans</h3>
+        <p>53 rules across 22 languages produce reproducible results — the same input always yields the same findings.</p>
+      </article>
+      <article class="ap-card" data-reveal>
+        <svg class="lf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <h3>Status &amp; results</h3>
+        <p>Create a scan, then poll its status and retrieve the full result — counts, grade, verdict, and every finding.</p>
+      </article>
+      <article class="ap-card" data-reveal>
+        <svg class="lf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        <h3>Severity-rated findings</h3>
+        <p>Each finding carries severity, CWE and OWASP references, file and line evidence, and a stable fingerprint.</p>
+      </article>
+      <article class="ap-card" data-reveal>
+        <svg class="lf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+        <h3>Remediation guidance</h3>
+        <p>Findings include a plain-language explanation, a concrete fix hint, and secure-code examples where applicable.</p>
+      </article>
+      <article class="ap-card" data-reveal>
+        <svg class="lf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+        <h3>Exportable reports</h3>
+        <p>Retrieve reports as JSON, SARIF 2.1.0, HTML, Markdown, or PDF — ready for CI gates and issue trackers.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ HOW IT WORKS ============ -->
+  <section class="l-section" id="how">
+    <div class="band-head" data-reveal>
+      <p class="band-eyebrow">How it works</p>
+      <h2>From account to first scan<br>in six steps.</h2>
+    </div>
+    <ol class="ap-steps">
+      <li class="ap-step" data-reveal>
+        <span class="ap-step-num">01</span>
+        <h3>Create an account</h3>
+        <p>Register in the web dashboard — API access is tied to your account, separate from any website subscription state.</p>
+      </li>
+      <li class="ap-step" data-reveal>
+        <span class="ap-step-num">02</span>
+        <h3>Generate an API key</h3>
+        <p>Create a key in <a href="/app/apikeys">API Keys</a>. The secret is shown once; only its SHA-256 hash is stored server-side.</p>
+      </li>
+      <li class="ap-step" data-reveal>
+        <span class="ap-step-num">03</span>
+        <h3>Connect your application</h3>
+        <p>Send the key as <code>X-API-Key: ar_live_…</code> (or <code>Authorization: Bearer ar_live_…</code>) with every request.</p>
+      </li>
+      <li class="ap-step" data-reveal>
+        <span class="ap-step-num">04</span>
+        <h3>Submit code for scanning</h3>
+        <p><code>POST /api/v1/scans/snippet</code> for JSON payloads, or <code>POST /api/v1/scans/upload</code> for files and archives.</p>
+      </li>
+      <li class="ap-step" data-reveal>
+        <span class="ap-step-num">05</span>
+        <h3>Review status &amp; findings</h3>
+        <p><code>GET /api/v1/scans/{id}</code> returns status, counts, and full findings; <code>/findings</code> returns findings only.</p>
+      </li>
+      <li class="ap-step" data-reveal>
+        <span class="ap-step-num">06</span>
+        <h3>Retrieve reports</h3>
+        <p>Export with <code>GET /api/v1/scans/{id}/report?fmt=sarif</code> — or json, html, markdown, pdf — and gate your pipeline.</p>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ============ DOCUMENTATION ============ -->
+  <section class="l-section" id="docs">
+    <div class="band-head" data-reveal>
+      <p class="band-eyebrow">Developer documentation</p>
+      <h2>Versioned, authenticated,<br>predictable.</h2>
+      <p>Base URL: <code>https://aegisreview-ai.vercel.app</code> · All endpoints live under <code>/api/v1</code>. Interactive OpenAPI reference: <a href="/docs">/docs</a>.</p>
+    </div>
+
+    <div class="ap-doc-block" data-reveal>
+      <h3>Authentication</h3>
+      <p>Scan endpoints accept either an API key or a signed-in account token:</p>
+      <ul class="ap-list">
+        <li><code>X-API-Key: ar_live_…</code> — recommended for servers and CI.</li>
+        <li><code>Authorization: Bearer ar_live_…</code> — same key, bearer form.</li>
+        <li><code>Authorization: Bearer &lt;JWT&gt;</code> — your dashboard session token.</li>
+      </ul>
+      <p>Keys are created and revoked from the dashboard (<a href="/app/apikeys">API Keys</a>) or with <code>POST /api/v1/keys</code> using a JWT. A key belongs to the account that created it: it can only read that account's scans. Only a SHA-256 hash of the secret is stored — the plaintext is shown exactly once, at creation.</p>
+    </div>
+
+    <div class="ap-doc-block" data-reveal>
+      <h3>Endpoints</h3>
+      <div class="ap-table-wrap">
+        <table class="ap-table">
+          <thead><tr><th>Method</th><th>Path</th><th>Purpose</th><th>Auth</th></tr></thead>
+          <tbody>
+            <tr><td><span class="ap-method post">POST</span></td><td class="mono">/api/v1/scans/snippet</td><td>Scan a code snippet (JSON body)</td><td>Key or JWT</td></tr>
+            <tr><td><span class="ap-method post">POST</span></td><td class="mono">/api/v1/scans/upload</td><td>Scan an uploaded file or .zip archive (multipart)</td><td>Key or JWT</td></tr>
+            <tr><td><span class="ap-method get">GET</span></td><td class="mono">/api/v1/scans/{scan_id}</td><td>Scan status, counts, grade, and full findings</td><td>Key or JWT</td></tr>
+            <tr><td><span class="ap-method get">GET</span></td><td class="mono">/api/v1/scans/{scan_id}/findings</td><td>Findings only, with severity and evidence</td><td>Key or JWT</td></tr>
+            <tr><td><span class="ap-method get">GET</span></td><td class="mono">/api/v1/scans/{scan_id}/report?fmt=</td><td>Report export — json, html, markdown, sarif, pdf</td><td>Key or JWT</td></tr>
+            <tr><td><span class="ap-method post">POST</span></td><td class="mono">/api/v1/keys</td><td>Create an API key (secret returned once)</td><td>JWT</td></tr>
+            <tr><td><span class="ap-method get">GET</span></td><td class="mono">/api/v1/keys</td><td>List your keys with prefix, usage, and status</td><td>JWT</td></tr>
+            <tr><td><span class="ap-method del">DELETE</span></td><td class="mono">/api/v1/keys/{key_id}</td><td>Revoke a key immediately</td><td>JWT</td></tr>
+            <tr><td><span class="ap-method get">GET</span></td><td class="mono">/api/v1/usage</td><td>Total requests and per-key usage counters</td><td>Key or JWT</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="ap-doc-grid">
+      <div class="ap-doc-block" data-reveal>
+        <h3>Snippet parameters</h3>
+        <div class="ap-table-wrap">
+          <table class="ap-table">
+            <thead><tr><th>Field</th><th>Required</th><th>Notes</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">code</td><td>Yes</td><td>Source code as a string</td></tr>
+              <tr><td class="mono">filename</td><td>No</td><td>Default <code>snippet.py</code>; drives language detection</td></tr>
+              <tr><td class="mono">language</td><td>No</td><td>Explicit language override</td></tr>
+              <tr><td class="mono">project_id</td><td>No</td><td>Attach the scan to one of your projects</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 style="margin-top:22px">Upload parameters</h3>
+        <div class="ap-table-wrap">
+          <table class="ap-table">
+            <thead><tr><th>Field</th><th>Required</th><th>Notes</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">file</td><td>Yes</td><td>Source file or .zip archive (multipart)</td></tr>
+              <tr><td class="mono">language</td><td>No</td><td>Explicit language override</td></tr>
+              <tr><td class="mono">project_id</td><td>No</td><td>Attach the scan to one of your projects</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="ap-doc-block" data-reveal>
+        <h3>Errors</h3>
+        <div class="ap-table-wrap">
+          <table class="ap-table">
+            <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">400</td><td>Bad request, or unsupported report format (<code>fmt</code>)</td></tr>
+              <tr><td class="mono">401</td><td>Missing, invalid, or revoked API key / token</td></tr>
+              <tr><td class="mono">404</td><td>Scan not found, or not accessible to this credential</td></tr>
+              <tr><td class="mono">413</td><td>Upload exceeds the deployment size limit</td></tr>
+              <tr><td class="mono">422</td><td>Validation failed (e.g. empty <code>code</code>)</td></tr>
+              <tr><td class="mono">429</td><td>Hourly scan-creation limit reached for this credential</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 style="margin-top:22px">Rate limits &amp; key management</h3>
+        <ul class="ap-list">
+          <li><strong>100 scan creations per hour</strong> per credential (API key or account token). Reads — status, findings, reports — are not counted toward this cap.</li>
+          <li>Every key tracks a total request counter and last-used timestamp, visible in the dashboard and at <code>GET /api/v1/usage</code>.</li>
+          <li>Create, list, and revoke keys in <a href="/app/apikeys">API Keys</a>. Revocation takes effect immediately; creation and revocation are written to the account audit log.</li>
+          <li>Treat keys like passwords: store them in server-side secret storage, never in client code or repositories.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="ap-doc-block" data-reveal>
+      <h3>Upload &amp; report examples</h3>
+      <div class="ap-code">
+        <pre><code># Scan a file
+curl -X POST https://aegisreview-ai.vercel.app/api/v1/scans/upload \
+  -H "X-API-Key: ar_live_..." \
+  -F file=@app.py \
+  -F language=python
+
+# Retrieve a SARIF report for CI ingestion
+curl https://aegisreview-ai.vercel.app/api/v1/scans/{scan_id}/report?fmt=sarif \
+  -H "X-API-Key: ar_live_..."</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ PRICING ============ -->
+  <!-- Plan tiers are deployment-configurable: edit names, descriptions, and
+       included capabilities here. No prices are published by default; do not
+       add prices unless billing is actually implemented. -->
+  <section class="l-section" id="pricing">
+    <div class="band-head" data-reveal>
+      <p class="band-eyebrow">Pricing &amp; access</p>
+      <h2>Plans that scale<br>with your pipeline.</h2>
+      <p>Access levels are provisioned per workspace and configured per deployment. API access is managed separately from website account features — your API keys, usage, and limits live in the <a href="/app/apikeys">API Keys dashboard</a>.</p>
+    </div>
+    <div class="ap-price-grid">
+      <article class="ap-price" data-reveal>
+        <h3>Starter</h3>
+        <p class="ap-price-tag">For individuals evaluating the API.</p>
+        <p class="ap-price-value">Configured per deployment</p>
+        <ul class="ap-list">
+          <li>API key access (<code>/api/v1</code>)</li>
+          <li>Snippet &amp; file-upload scans</li>
+          <li>Findings with severity, CWE &amp; remediation</li>
+          <li>JSON &amp; SARIF report export</li>
+        </ul>
+        <a class="l-btn ghost ap-price-cta" href="/app?mode=register">Request Access</a>
+      </article>
+      <article class="ap-price featured" data-reveal>
+        <p class="ap-price-flag">For active teams</p>
+        <h3>Developer</h3>
+        <p class="ap-price-tag">For product teams automating scans.</p>
+        <p class="ap-price-value">Configured per deployment</p>
+        <ul class="ap-list">
+          <li>Everything in Starter</li>
+          <li>All report formats — HTML, Markdown, PDF</li>
+          <li>API key dashboard with usage tracking</li>
+          <li>Multiple keys per account</li>
+        </ul>
+        <a class="l-btn solid ap-price-cta" href="/app?mode=register">Request Access</a>
+      </article>
+      <article class="ap-price" data-reveal>
+        <h3>Business</h3>
+        <p class="ap-price-tag">For organizations gating CI on security results.</p>
+        <p class="ap-price-value">Configured per deployment</p>
+        <ul class="ap-list">
+          <li>Everything in Developer</li>
+          <li>Team projects &amp; shared scan history</li>
+          <li>Administrator-managed keys &amp; audit log</li>
+          <li>Higher configured rate limits</li>
+        </ul>
+        <a class="l-btn ghost ap-price-cta" href="/contact">Contact Sales</a>
+      </article>
+      <article class="ap-price" data-reveal>
+        <h3>Enterprise</h3>
+        <p class="ap-price-tag">For regulated environments and platforms.</p>
+        <p class="ap-price-value">Custom</p>
+        <ul class="ap-list">
+          <li>Everything in Business</li>
+          <li>Deployment-specific configuration</li>
+          <li>Custom limits &amp; retention policy</li>
+          <li>Direct support channel</li>
+        </ul>
+        <a class="l-btn ghost ap-price-cta" href="/contact">Contact Sales</a>
+      </article>
+    </div>
+    <p class="ap-price-note">Plans describe access profiles provisioned by an administrator. This deployment does not process online payments — pricing and limits are agreed per deployment.</p>
+  </section>
+
+  <!-- ============ ACCESS ============ -->
+  <section class="l-section" id="access">
+    <div class="band-head" data-reveal>
+      <p class="band-eyebrow">Get access</p>
+      <h2>Request API access<br>in minutes.</h2>
+    </div>
+    <div class="ap-access-grid">
+      <article class="ap-card" data-reveal>
+        <h3>1 · Create your account</h3>
+        <p>Sign up for AegisReview, then open the API Keys dashboard from the sidebar.</p>
+        <p><a class="l-btn solid" href="/app?mode=register">Create account</a></p>
+      </article>
+      <article class="ap-card" data-reveal>
+        <h3>2 · Generate a key</h3>
+        <p>Keys look like <code>ar_live_…</code>, are shown once, and can be revoked at any time. One key per integration keeps usage attributable.</p>
+        <p><a class="l-btn ghost" href="/app/apikeys">Manage API keys</a></p>
+      </article>
+      <article class="ap-card" data-reveal>
+        <h3>3 · Integrate &amp; monitor</h3>
+        <p>Call the API from your server or CI, then track per-key request counts and last-used times in the dashboard.</p>
+        <p><a class="l-btn ghost" href="/docs">Read the API reference</a></p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ FAQ ============ -->
+  <section class="l-section faq" id="faq">
+    <div class="band-head" data-reveal>
+      <p class="band-eyebrow">FAQ</p>
+      <h2>API questions,<br>answered.</h2>
+    </div>
+    <details data-reveal>
+      <summary>Is the API a separate product from the web dashboard?</summary>
+      <p>The API is a developer interface to the same engine. API access and keys are managed separately inside your account, but scans created via the API appear in the dashboard with identical findings and reports.</p>
+    </details>
+    <details data-reveal>
+      <summary>How are API keys stored?</summary>
+      <p>Only a SHA-256 hash of each secret is stored. The plaintext key is displayed once when you create it and cannot be retrieved afterwards — if you lose it, revoke it and generate a new one.</p>
+    </details>
+    <details data-reveal>
+      <summary>What happens if a key leaks?</summary>
+      <p>Revoke it immediately in the API Keys dashboard (or with <code>DELETE /api/v1/keys/{key_id}</code>). Revocation is instant and recorded in your audit log. A key can only ever access its owning account's scans.</p>
+    </details>
+    <details data-reveal>
+      <summary>What are the rate limits?</summary>
+      <p>Scan creation is limited to 100 requests per hour per credential on this deployment; status, findings, and report reads are not counted. Key usage counters are visible at <code>GET /api/v1/usage</code> and in the dashboard.</p>
+    </details>
+    <details data-reveal>
+      <summary>Which languages and report formats are supported?</summary>
+      <p>The engine covers 22 languages with 53 deterministic rules. Reports export as JSON, HTML, Markdown, SARIF 2.1.0, and PDF via <code>/report?fmt=</code>.</p>
+    </details>
+  </section>
+
+  <!-- ============ CLOSING ============ -->
+  <section class="l-section l-closing" data-reveal>
+    <h2>Ship code with a security verdict attached.</h2>
+    <p>Generate a key, submit your first scan, and gate your pipeline on findings — not opinions.</p>
+    <div class="ap-cta-row">
+      <a class="l-btn solid" href="/app?mode=register">Request API Access</a>
+      <a class="l-btn ghost" href="/docs">View Documentation</a>
+    </div>
+  </section>
+
+</main>
+
+<footer class="l-footer">
+  <div class="l-foot-top">
+    <a class="l-logo" href="/">
+      <img class="l-logo-img" src="/static/img/logo-mark.png" alt="" width="32" height="32">
+      <span class="l-logo-text">AegisReview<em>AI</em></span>
+    </a>
+    <nav aria-label="Footer">
+      <a href="/app">Open app</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/api">API</a>
+      <a href="/security-guide">Security guide</a>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
+      <a href="/docs">API docs</a>
+      <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+  <div class="l-foot-bot">
+    <span>© 2026 AegisReview AI — deterministic static security analysis.</span>
+    <span class="mono">53 rules · 22 languages · SARIF 2.1.0</span>
+  </div>
+</footer>
+
+<script src="/static/js/landing.js"></script>
+<script src="/static/js/api-product.js"></script>
+</body>
+</html>

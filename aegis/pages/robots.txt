@@ -3,6 +3,7 @@
 User-agent: *
 Allow: /
 Disallow: /app
+Allow: /api
 Disallow: /api/
 Disallow: /docs
 Disallow: /redoc

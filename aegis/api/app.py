@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import hashlib
 import json
+import secrets
 import time
 import re
 import shutil
@@ -31,6 +33,7 @@ from ..db import (
     ProjectFile,
     ProjectHealthScore,
     OAuthCode,
+    ApiKey,
     Report,
     Scan,
     ScanStatus,
@@ -77,6 +80,9 @@ from .schemas import (
     NotificationOut,
     ProfileIn,
     RepoScanIn,
+    ApiKeyCreateIn,
+    ApiKeyCreatedOut,
+    ApiKeyOut,
     FindingOut,
     LoginIn,
     ProjectAssignIn,
@@ -1113,6 +1119,151 @@ def update_ticket_status(ticket_id: str, payload: TicketStatusIn, db: Db,
 
 
 # --------------------------------------------------------------------------- #
+# versioned customer API (/api/v1) — API-key or JWT auth, usage-tracked
+# --------------------------------------------------------------------------- #
+_API_KEY_HOURLY_LIMIT = 100
+_api_key_calls: dict[str, list[float]] = {}
+
+
+def _hash_api_key(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _authenticate_v1(request: Request, db: Db) -> tuple[User, ApiKey | None]:
+    """Resolve the caller for /api/v1: API key (X-API-Key header or
+    `Authorization: Bearer ar_live_...`) or a normal JWT bearer token.
+    Returns (user, key|None); updates usage counters for key callers."""
+    raw = (request.headers.get("X-API-Key") or "").strip()
+    if not raw:
+        auth = request.headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth.split(" ", 1)[1].strip()
+            if token.startswith("ar_live_"):
+                raw = token
+            else:
+                payload = decode(token)
+                user = db.get(User, payload.get("sub", "")) if payload else None
+                if user is None or not user.is_active:
+                    raise HTTPException(401, "Invalid or expired token")
+                return user, None
+    if not raw:
+        raise HTTPException(401, "Missing API key (X-API-Key header) or Authorization token")
+    key = db.query(ApiKey).filter(ApiKey.key_hash == _hash_api_key(raw)).first()
+    if key is None or key.revoked:
+        raise HTTPException(401, "Invalid API key")
+    user = db.get(User, key.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(401, "Invalid API key")
+    key.usage_count = (key.usage_count or 0) + 1
+    key.last_used_at = datetime.now(timezone.utc)
+    db.commit()
+    return user, key
+
+
+def _throttle_v1(user: User, key: ApiKey | None) -> None:
+    """Per-credential hourly cap on scan creation (expensive operations)."""
+    throttle_key = key.id if key is not None else f"jwt:{user.id}"
+    now = time.time()
+    calls = [t for t in _api_key_calls.get(throttle_key, []) if now - t < 3600]
+    _api_key_calls[throttle_key] = calls
+    if len(calls) >= _API_KEY_HOURLY_LIMIT:
+        raise HTTPException(
+            429, f"API hourly limit reached ({_API_KEY_HOURLY_LIMIT}/hour) for this credential."
+        )
+    calls.append(now)
+
+
+@app.post("/api/v1/scans/snippet", response_model=ScanDetail, tags=["v1"])
+def v1_scan_snippet(payload: SnippetIn, db: Db, request: Request):
+    user, key = _authenticate_v1(request, db)
+    _throttle_v1(user, key)
+    return scan_snippet(payload, db, user)
+
+
+@app.post("/api/v1/scans/upload", response_model=ScanDetail, tags=["v1"])
+async def v1_scan_upload(db: Db, request: Request,
+                         file: UploadFile = File(...),
+                         project_id: str | None = Form(default=None),
+                         language: str | None = Form(default=None)):
+    user, key = _authenticate_v1(request, db)
+    _throttle_v1(user, key)
+    return await scan_upload(db, user, request, file, project_id, language)
+
+
+@app.get("/api/v1/scans/{scan_id}", response_model=ScanDetail, tags=["v1"])
+def v1_get_scan(scan_id: str, db: Db, request: Request):
+    user, _key = _authenticate_v1(request, db)
+    return get_scan(scan_id, db, user)
+
+
+@app.get("/api/v1/scans/{scan_id}/findings", response_model=list[FindingOut], tags=["v1"])
+def v1_scan_findings(scan_id: str, db: Db, request: Request):
+    user, _key = _authenticate_v1(request, db)
+    scan = accessible_scan(db, scan_id, user)
+    return [FindingOut.from_orm_finding(f) for f in scan.findings]
+
+
+@app.get("/api/v1/scans/{scan_id}/report", tags=["v1"])
+def v1_scan_report(scan_id: str, db: Db, request: Request, fmt: str = Query("json")):
+    user, _key = _authenticate_v1(request, db)
+    return export_scan(scan_id, db, user, fmt)
+
+
+@app.post("/api/v1/keys", response_model=ApiKeyCreatedOut, status_code=201, tags=["v1"])
+def v1_create_key(payload: ApiKeyCreateIn, db: Db, user: CurrentUser, request: Request):
+    raw = "ar_live_" + secrets.token_urlsafe(32)
+    key = ApiKey(
+        user_id=user.id,
+        name=payload.name.strip() or "API key",
+        key_prefix=raw[:12],
+        key_hash=_hash_api_key(raw),
+    )
+    db.add(key)
+    db.flush()
+    log_action(db, user, "api_key.created", f"Created API key {key.key_prefix}…", request)
+    db.commit()
+    db.refresh(key)
+    return ApiKeyCreatedOut(
+        id=key.id, name=key.name, key_prefix=key.key_prefix,
+        usage_count=key.usage_count or 0, last_used_at=key.last_used_at,
+        revoked=bool(key.revoked), created_at=key.created_at, api_key=raw,
+    )
+
+
+@app.get("/api/v1/keys", response_model=list[ApiKeyOut], tags=["v1"])
+def v1_list_keys(db: Db, user: CurrentUser):
+    rows = (
+        db.query(ApiKey)
+        .filter(ApiKey.user_id == user.id)
+        .order_by(ApiKey.created_at.desc())
+        .all()
+    )
+    return [ApiKeyOut.model_validate(k) for k in rows]
+
+
+@app.delete("/api/v1/keys/{key_id}", status_code=204, tags=["v1"])
+def v1_revoke_key(key_id: str, db: Db, user: CurrentUser, request: Request):
+    key = db.get(ApiKey, key_id)
+    if key is None or key.user_id != user.id:
+        raise HTTPException(404, "API key not found")
+    if not key.revoked:
+        key.revoked = True
+        log_action(db, user, "api_key.revoked", f"Revoked API key {key.key_prefix}…", request)
+        db.commit()
+
+
+@app.get("/api/v1/usage", tags=["v1"])
+def v1_usage(db: Db, request: Request):
+    user, _key = _authenticate_v1(request, db)
+    keys = db.query(ApiKey).filter(ApiKey.user_id == user.id).all()
+    return {
+        "total_requests": sum(k.usage_count or 0 for k in keys),
+        "hourly_limit_per_key": _API_KEY_HOURLY_LIMIT,
+        "keys": [ApiKeyOut.model_validate(k).model_dump(mode="json") for k in keys],
+    }
+
+
+# --------------------------------------------------------------------------- #
 # system notifications (PDF M14)
 # --------------------------------------------------------------------------- #
 @app.get("/api/notifications", tags=["notifications"])
@@ -1652,6 +1803,8 @@ def health(db: Db):
         "rules": len(RULES),
         "database_engine": database_engine,
         "admin_exists": admin_exists,
+        "bootstrap_configured": bool((settings.ADMIN_PASSWORD or "").strip()),
+        "bootstrap_email_configured": bool((settings.ADMIN_EMAIL or "").strip()),
         "time": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -1668,10 +1821,13 @@ def ensure_admin_from_env() -> None:
 
     ADMIN_EMAIL / ADMIN_PASSWORD come from the server environment only
     (e.g. Vercel → Settings → Environment Variables); they are never
-    committed to the repo. If the account is missing it is created with
-    role=ADMIN; if it already exists it is promoted/activated but its
-    password is left untouched, so restarts never reset credentials.
-    No-op when either variable is unset.
+    committed to the repo. ADMIN_PASSWORD alone is sufficient (the
+    email defaults to admin@aegis.dev). A missing account is created
+    with role=ADMIN; an existing one is promoted/activated and its
+    password hash is repaired to match ADMIN_PASSWORD when it differs
+    — the env var is the recovery source of truth, so remove it after
+    recovering if panel password changes should persist. No-op without
+    a password.
     """
     # ADMIN_PASSWORD alone is enough (the common case): the account then
     # defaults to admin@aegis.dev / "Admin". Values pasted into a hosting
@@ -1701,6 +1857,8 @@ def ensure_admin_from_env() -> None:
             user.role = UserRole.ADMIN
             user.is_active = True
             user.email_verified = True
+            if not verify_password(password, user.hashed_password):
+                user.hashed_password = hash_password(password)
         db.commit()
     except IntegrityError:
         db.rollback()  # concurrent cold start already created the account
@@ -1750,6 +1908,17 @@ def seed_demo() -> None:
         db.rollback()  # concurrent cold start already created the demo data
     finally:
         db.close()
+
+
+@app.exception_handler(404)
+async def not_found_handler(request: Request, exc: HTTPException):
+    """Custom cosmic 404 page for web paths; JSON stays JSON under /api/."""
+    detail = exc.detail if isinstance(getattr(exc, "detail", None), str) else "Not Found"
+    if request.url.path.startswith("/api"):
+        return JSONResponse({"detail": detail}, status_code=404)
+    return HTMLResponse(
+        (STATIC_DIR / "404.html").read_text(encoding="utf-8"), status_code=404
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -1815,6 +1984,14 @@ if STATIC_DIR.exists():
             f"/{_page}", _make(_page), methods=["GET"], include_in_schema=False,
             response_class=HTMLResponse,
         )
+
+
+    @app.get("/api", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/api-product", response_class=HTMLResponse, include_in_schema=False)
+    def api_product_page():
+        """API product landing page. Exact-match routes only — every
+        /api/* path remains a JSON API endpoint."""
+        return (PAGES_DIR / "api.html").read_text(encoding="utf-8")
 
 
 # Import-time bootstrap: guarantees schema + seeds on runtimes (Vercel) that
