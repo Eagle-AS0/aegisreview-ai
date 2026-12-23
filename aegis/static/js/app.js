@@ -1207,6 +1207,7 @@ def restore():
         <button class="tab" data-tab="scans">Analysis</button>
         <button class="tab" data-tab="languages">Languages</button>
       </div>
+      <p style="margin:0 0 12px"><a href="/admin">Open the standalone Admin Panel (/admin) →</a></p>
       <div id="admin-body">${UI.skeletonRows(5)}</div>
     </div>`;
     const body = host.querySelector('#admin-body');

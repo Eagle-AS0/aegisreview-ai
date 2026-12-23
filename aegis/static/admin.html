@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Panel — AegisReview AI</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Administrator sign-in for AegisReview AI. Restricted to admin accounts.">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/static/img/favicon-64.png">
+<link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 15px; line-height: 1.55;
+    min-height: 100vh; display: flex; flex-direction: column;
+  }
+  a { color: var(--accent-bright); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  .topbar {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px var(--pad); border-bottom: 1px solid var(--border-soft);
+  }
+  .topbar img.mark { width: 30px; height: 30px; object-fit: contain; }
+  .topbar .brand { font-weight: 650; letter-spacing: .01em; }
+  .badge {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--accent-bright); background: var(--accent-soft);
+    border: 1px solid var(--border); border-radius: var(--radius-pill);
+    padding: 3px 10px;
+  }
+
+  main#admin-root { flex: 1; width: 100%; max-width: var(--wrap); margin: 0 auto; padding: 40px var(--pad) 64px; }
+
+  /* ---------- sign-in / denied cards ---------- */
+  .card {
+    max-width: 420px; margin: 6vh auto 0; background: var(--panel);
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    padding: 32px 28px; box-shadow: var(--shadow-soft);
+  }
+  .card .logo { display: block; width: 190px; max-width: 70%; height: auto; margin: 0 auto 20px; }
+  .card h1 { font-size: 22px; margin: 0 0 8px; text-align: center; }
+  .card .sub { color: var(--text-dim); margin: 0 0 22px; text-align: center; font-size: 14px; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 6px; }
+  .field input {
+    width: 100%; padding: 11px 12px; border-radius: var(--radius);
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+    font: inherit;
+  }
+  .pw-wrap { position: relative; }
+  .pw-wrap input { padding-right: 76px; }
+  .pw-toggle {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    background: none; border: 0; color: var(--accent-bright); font: inherit; font-size: 13px;
+    cursor: pointer; padding: 6px 8px;
+  }
+  .btn {
+    display: inline-block; padding: 11px 18px; border-radius: var(--radius);
+    background: var(--accent); color: #fff; border: 1px solid transparent;
+    font: inherit; font-weight: 600; cursor: pointer; text-decoration: none;
+  }
+  .btn:hover { background: var(--accent-bright); color: #0b0c14; }
+  .btn:disabled { opacity: .55; cursor: wait; }
+  .btn-block { width: 100%; }
+  .btn-ghost {
+    background: transparent; color: var(--text); border-color: var(--border); font-weight: 500;
+  }
+  .btn-ghost:hover { background: var(--panel-3); color: var(--text); }
+  .btn-sm { padding: 6px 12px; font-size: 13px; font-weight: 500; }
+  .form-error {
+    background: rgba(251, 77, 109, .12); border: 1px solid var(--critical);
+    color: #ffb3c2; border-radius: var(--radius); padding: 10px 12px;
+    font-size: 14px; margin: 0 0 16px;
+  }
+  .card .foot { text-align: center; margin-top: 18px; font-size: 14px; color: var(--text-mute); }
+  .denied-icon {
+    font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-align: center;
+    color: var(--critical); border: 1px solid var(--critical); border-radius: var(--radius-pill);
+    width: fit-content; margin: 0 auto 16px; padding: 6px 14px; text-transform: uppercase;
+  }
+
+  /* ---------- panel ---------- */
+  .panel-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 8px; }
+  .panel-head h1 { margin: 0; font-size: 26px; }
+  .panel-head .who { color: var(--text-dim); margin: 4px 0 0; font-size: 14px; }
+  .panel-actions { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
+  #panel-status { min-height: 22px; font-size: 14px; color: var(--good); margin: 10px 0 0; }
+  #panel-status.err { color: var(--critical); }
+
+  .stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px; margin: 22px 0 28px;
+  }
+  .stat {
+    background: var(--panel); border: 1px solid var(--border-soft);
+    border-radius: var(--radius-lg); padding: 16px 18px;
+  }
+  .stat .num { font-size: 28px; font-weight: 700; line-height: 1.15; }
+  .stat .num b { color: var(--accent-bright); font-weight: 700; }
+  .stat .lbl { color: var(--text-mute); font-size: 12px; text-transform: uppercase; letter-spacing: .07em; margin-top: 4px; }
+
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .tab {
+    padding: 8px 16px; border-radius: var(--radius-pill); cursor: pointer;
+    background: transparent; color: var(--text-dim); border: 1px solid var(--border);
+    font: inherit; font-size: 14px;
+  }
+  .tab:hover { color: var(--text); border-color: var(--accent); }
+  .tab.active { background: var(--accent-soft); color: var(--accent-bright); border-color: var(--accent); }
+
+  .table-wrap {
+    background: var(--panel); border: 1px solid var(--border-soft);
+    border-radius: var(--radius-lg); overflow-x: auto;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 640px; }
+  th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+  th {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--text-mute); font-weight: 500; background: var(--panel-2);
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  td .dim { color: var(--text-mute); font-size: 12.5px; }
+  select.role-select {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 6px 8px; font: inherit; font-size: 13px;
+  }
+  .pill {
+    font-family: var(--mono); font-size: 11px; padding: 2px 9px; border-radius: var(--radius-pill);
+    border: 1px solid var(--border); color: var(--text-dim);
+  }
+  .pill.on { color: var(--good); border-color: var(--good); }
+  .pill.off { color: var(--critical); border-color: var(--critical); }
+  .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .empty { padding: 28px; text-align: center; color: var(--text-mute); }
+
+  @media (max-width: 560px) {
+    .card { margin-top: 3vh; padding: 26px 20px; }
+    .panel-actions { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <img class="mark" src="/static/img/logo-mark.png" alt="" width="30" height="30">
+  <span class="brand">AegisReview AI</span>
+  <span class="badge">Admin Panel</span>
+</header>
+
+<main id="admin-root">
+
+  <!-- ===== Admin sign-in (only admin accounts pass) ===== -->
+  <section id="view-login" class="card">
+    <img class="logo" src="/static/img/logo-full.png" alt="AegisReview AI">
+    <h1>Admin sign in</h1>
+    <p class="sub">This area is restricted to administrators. Only an admin account can sign in here.</p>
+    <form id="login-form" novalidate>
+      <p id="login-error" class="form-error" role="alert" hidden></p>
+      <div class="field">
+        <label for="email">Email address</label>
+        <input id="email" type="email" autocomplete="username" required placeholder="you@example.com">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <div class="pw-wrap">
+          <input id="password" type="password" autocomplete="current-password" required placeholder="Your password">
+          <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password">Show</button>
+        </div>
+      </div>
+      <button id="login-btn" class="btn btn-block" type="submit">Sign in to Admin Panel</button>
+    </form>
+    <p class="foot">Not an admin? <a href="/app">Go to the main app</a></p>
+  </section>
+
+  <!-- ===== Access denied (signed in, but not an admin) ===== -->
+  <section id="view-denied" class="card" hidden>
+    <div class="denied-icon">Access denied</div>
+    <h1>Admin access only</h1>
+    <p class="sub">The account you used does not have administrator rights, so it cannot sign in to this panel. This visit was not signed in to the Admin Panel.</p>
+    <button id="denied-back" class="btn btn-block" type="button">Back to admin sign in</button>
+    <p class="foot"><a href="/app">Go to the main app</a></p>
+  </section>
+
+  <!-- ===== Admin Panel (admins only) ===== -->
+  <section id="view-panel" hidden>
+    <div class="panel-head">
+      <div>
+        <h1>Admin Panel</h1>
+        <p class="who" id="panel-who"></p>
+      </div>
+      <div class="panel-actions">
+        <button id="refresh-data" class="btn btn-ghost btn-sm" type="button">Refresh data</button>
+        <a class="btn btn-ghost btn-sm" href="/app">Main app</a>
+        <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">Sign out</button>
+      </div>
+    </div>
+    <p id="panel-status" role="status"></p>
+
+    <div class="stats" id="stats"></div>
+
+    <nav class="tabs" id="tabs" aria-label="Admin sections">
+      <button type="button" class="tab active" data-tab="users">Users</button>
+      <button type="button" class="tab" data-tab="projects">Projects</button>
+      <button type="button" class="tab" data-tab="scans">Scans</button>
+      <button type="button" class="tab" data-tab="tickets">Tickets</button>
+      <button type="button" class="tab" data-tab="logs">Activity log</button>
+    </nav>
+    <div id="tab-body"><div class="empty">Loading…</div></div>
+  </section>
+
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  /* The panel keeps its OWN session (separate key from the main app), so a
+     non-admin signing in here never disturbs their main-app session — and
+     is never kept signed in to the panel. Server-side, every
+     /api/admin/* endpoint independently requires role=admin (403). */
+  var KEY = 'aegis.admin.tokens';
+  var tokens = null;
+  try { tokens = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { tokens = null; }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
+  var fmtDate = function (iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    return isNaN(d.getTime()) ? '—' : d.toLocaleString();
+  };
+  var fmtNum = function (n) {
+    var v = Number(n);
+    return isNaN(v) ? '—' : v.toLocaleString();
+  };
+
+  function saveTokens(data) {
+    tokens = { access: data.access_token, refresh: data.refresh_token, user: data.user };
+    try { localStorage.setItem(KEY, JSON.stringify(tokens)); } catch (e) { /* private mode: in-memory only */ }
+  }
+  function clearTokens() {
+    tokens = null;
+    try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+  }
+  function show(view) {
+    ['view-login', 'view-denied', 'view-panel'].forEach(function (id) {
+      $(id).hidden = id !== view;
+    });
+  }
+  function status(msg, isErr) {
+    var el = $('panel-status');
+    el.textContent = msg || '';
+    el.className = isErr ? 'err' : '';
+  }
+
+  function errMessage(body, httpStatus) {
+    if (body && typeof body === 'object') {
+      if (typeof body.detail === 'string' && body.detail) return body.detail;
+      if (Array.isArray(body.detail)) {
+        return body.detail.map(function (d) { return d.msg || 'Invalid input'; }).join(', ');
+      }
+    }
+    if (typeof body === 'string' && body) return body;
+    if (httpStatus === 401) return 'Your session expired. Please sign in again.';
+    return 'Request failed (' + httpStatus + ').';
+  }
+
+  /* Authenticated fetch with one silent refresh-and-retry on 401. */
+  async function api(path, options, retry) {
+    options = options || {};
+    var headers = Object.assign({}, options.headers || {});
+    if (tokens && tokens.access) headers.Authorization = 'Bearer ' + tokens.access;
+    if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
+    var res = await fetch('/api' + path, Object.assign({}, options, { headers: headers }));
+    if (res.status === 401 && retry !== false && tokens && tokens.refresh) {
+      var ok = await refreshTokens();
+      if (ok) return api(path, options, false);
+    }
+    if (res.status === 204) return null;
+    var type = res.headers.get('content-type') || '';
+    var body = type.indexOf('application/json') >= 0 ? await res.json().catch(function () { return null; }) : await res.text();
+    if (!res.ok) {
+      var err = new Error(errMessage(body, res.status));
+      err.status = res.status;
+      throw err;
+    }
+    return body;
+  }
+
+  async function refreshTokens() {
+    try {
+      var res = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: tokens.refresh })
+      });
+      if (!res.ok) return false;
+      saveTokens(await res.json());
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* ---------------- sign-in ---------------- */
+  $('pw-toggle').addEventListener('click', function () {
+    var pw = $('password');
+    var showPw = pw.type === 'password';
+    pw.type = showPw ? 'text' : 'password';
+    this.textContent = showPw ? 'Hide' : 'Show';
+  });
+
+  function loginError(msg) {
+    var el = $('login-error');
+    el.textContent = msg;
+    el.hidden = !msg;
+  }
+
+  $('login-form').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    loginError('');
+    var btn = $('login-btn');
+    btn.disabled = true;
+    try {
+      var res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value })
+      });
+      var body = await res.json().catch(function () { return null; });
+      if (!res.ok) {
+        /* Never reveal whether the email exists or only the password was wrong. */
+        loginError(res.status === 401 ? 'Invalid email or password.' : errMessage(body, res.status));
+        return;
+      }
+      if (!body.user || body.user.role !== 'admin') {
+        clearTokens();
+        $('password').value = '';
+        show('view-denied');
+        return;
+      }
+      saveTokens(body);
+      enterPanel(body.user);
+    } catch (e) {
+      loginError('Cannot reach the server. Please try again.');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('denied-back').addEventListener('click', function () { show('view-login'); });
+
+  /* ---------------- panel ---------------- */
+  var me = null;
+  var currentTab = 'users';
+
+  function enterPanel(user) {
+    me = user;
+    $('panel-who').textContent = user.full_name + ' · ' + user.email + ' · Administrator';
+    $('password').value = '';
+    show('view-panel');
+    status('');
+    loadAll();
+  }
+
+  function signOut() {
+    clearTokens();
+    me = null;
+    show('view-login');
+  }
+  $('logout-btn').addEventListener('click', signOut);
+  $('refresh-data').addEventListener('click', loadAll);
+
+  $('tabs').addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('[data-tab]') : null;
+    if (!btn) return;
+    currentTab = btn.dataset.tab;
+    document.querySelectorAll('#tabs .tab').forEach(function (t) {
+      t.classList.toggle('active', t === btn);
+    });
+    renderTab();
+  });
+
+  async function loadAll() {
+    await loadStats();
+    await renderTab();
+  }
+
+  async function loadStats() {
+    try {
+      var o = await api('/admin/overview');
+      var cards = [
+        [o.users, 'Users'], [o.projects, 'Projects'], [o.scans, 'Scans'],
+        [o.findings, 'Findings'], [o.open_tickets, 'Open tickets'],
+        [o.tickets, 'Total tickets'], [o.reports, 'Reports'],
+        [(o.avg_score == null ? '—' : Number(o.avg_score).toFixed(1)), 'Avg score']
+      ];
+      $('stats').innerHTML = cards.map(function (c) {
+        var raw = String(c[0]);
+        var head = raw.replace(/^[0-9]/, function (d) { return '<b>' + d + '</b>'; });
+        return '<div class="stat"><div class="num">' + head + '</div><div class="lbl">' + esc(c[1]) + '</div></div>';
+      }).join('');
+    } catch (e) {
+      if (e.status === 403) { clearTokens(); show('view-denied'); }
+      else if (e.status === 401) { signOut(); }
+      else status('Could not load statistics: ' + e.message, true);
+    }
+  }
+
+  function tableHtml(headers, rows) {
+    var head = headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('');
+    var body = rows.length
+      ? rows.join('')
+      : '<tr><td colspan="' + headers.length + '"><div class="empty">No data yet.</div></td></tr>';
+    return '<div class="table-wrap"><table><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+  }
+
+  async function renderTab() {
+    var host = $('tab-body');
+    host.innerHTML = '<div class="empty">Loading…</div>';
+    try {
+      if (currentTab === 'users') renderUsers(await api('/admin/users'));
+      else if (currentTab === 'projects') renderProjects(await api('/admin/projects'));
+      else if (currentTab === 'scans') renderScans(await api('/admin/scans'));
+      else if (currentTab === 'tickets') renderTickets(await api('/admin/tickets'));
+      else renderLogs(await api('/admin/logs'));
+    } catch (e) {
+      if (e.status === 403) { clearTokens(); show('view-denied'); }
+      else if (e.status === 401) { signOut(); }
+      else host.innerHTML = '<div class="empty">Could not load this section: ' + esc(e.message) + '</div>';
+    }
+  }
+
+  function renderUsers(users) {
+    var roles = ['user', 'developer', 'support', 'admin'];
+    var rows = (users || []).map(function (u) {
+      var self = me && u.id === me.id;
+      var opts = roles.map(function (r) {
+        return '<option value="' + r + '"' + (r === u.role ? ' selected' : '') + '>' + r + '</option>';
+      }).join('');
+      var dis = self ? ' disabled title="You cannot change your own account here"' : '';
+      return '<tr>' +
+        '<td>' + esc(u.full_name) + (self ? ' <span class="dim">(you)</span>' : '') + '</td>' +
+        '<td>' + esc(u.email) + '</td>' +
+        '<td><select class="role-select" data-role-for="' + esc(u.id) + '"' + dis + '>' + opts + '</select></td>' +
+        '<td><span class="pill ' + (u.is_active ? 'on' : 'off') + '">' + (u.is_active ? 'Active' : 'Inactive') + '</span></td>' +
+        '<td>' + fmtDate(u.created_at) + '</td>' +
+        '<td><div class="row-actions">' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-toggle-for="' + esc(u.id) + '" data-active="' + String(!!u.is_active) + '"' + dis + '>' + (u.is_active ? 'Deactivate' : 'Activate') + '</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-reset-for="' + esc(u.id) + '">Reset password</button>' +
+        '</div></td></tr>';
+    });
+    $('tab-body').innerHTML = tableHtml(['Name', 'Email', 'Role', 'Status', 'Joined', 'Actions'], rows);
+  }
+
+  $('tab-body').addEventListener('change', async function (ev) {
+    var sel = ev.target.closest ? ev.target.closest('[data-role-for]') : null;
+    if (!sel) return;
+    try {
+      await api('/admin/users/' + encodeURIComponent(sel.dataset.roleFor), {
+        method: 'PATCH', body: JSON.stringify({ role: sel.value })
+      });
+      status('Role updated.');
+      loadStats();
+    } catch (e) { status(e.message, true); renderTab(); }
+  });
+
+  $('tab-body').addEventListener('click', async function (ev) {
+    var toggle = ev.target.closest ? ev.target.closest('[data-toggle-for]') : null;
+    var reset = ev.target.closest ? ev.target.closest('[data-reset-for]') : null;
+    if (toggle) {
+      try {
+        await api('/admin/users/' + encodeURIComponent(toggle.dataset.toggleFor), {
+          method: 'PATCH', body: JSON.stringify({ is_active: toggle.dataset.active !== 'true' })
+        });
+        status('User updated.');
+        renderTab(); loadStats();
+      } catch (e) { status(e.message, true); }
+    } else if (reset) {
+      var pw = window.prompt('New temporary password for this user (at least 8 characters):');
+      if (pw == null) return;
+      if (pw.length < 8) { status('Password must be at least 8 characters.', true); return; }
+      try {
+        await api('/admin/users/' + encodeURIComponent(reset.dataset.resetFor), {
+          method: 'PATCH', body: JSON.stringify({ password: pw })
+        });
+        status('Password reset. Share the new password with the user securely.');
+      } catch (e) { status(e.message, true); }
+    }
+  });
+
+  function renderProjects(projects) {
+    var rows = (projects || []).map(function (p) {
+      return '<tr><td>' + esc(p.name) + '<div class="dim">' + esc(p.slug || '') + '</div></td>' +
+        '<td>' + esc(p.owner_name || '—') + '<div class="dim">' + esc(p.owner_email || '') + '</div></td>' +
+        '<td>' + esc(p.language || '—') + '</td><td>' + fmtNum(p.scan_count) + '</td>' +
+        '<td>' + fmtDate(p.created_at) + '</td></tr>';
+    });
+    $('tab-body').innerHTML = tableHtml(['Project', 'Owner', 'Language', 'Scans', 'Created'], rows);
+  }
+
+  function renderScans(scans) {
+    var rows = (scans || []).map(function (s) {
+      return '<tr><td>' + esc(s.target || '—') + '<div class="dim">' + esc(s.source_kind || '') + '</div></td>' +
+        '<td>' + esc(s.owner_email || '—') + '</td><td>' + fmtNum(s.score) + '</td>' +
+        '<td>' + esc(s.grade || '—') + '</td><td>' + esc(s.status || '—') + '</td>' +
+        '<td>' + fmtNum(s.n_critical) + ' / ' + fmtNum(s.n_high) + '</td>' +
+        '<td>' + fmtNum(s.files_scanned) + '</td><td>' + fmtDate(s.created_at) + '</td></tr>';
+    });
+    $('tab-body').innerHTML = tableHtml(['Target', 'Owner', 'Score', 'Grade', 'Status', 'Critical / High', 'Files', 'Created'], rows);
+  }
+
+  function renderTickets(tickets) {
+    var rows = (tickets || []).map(function (t) {
+      return '<tr><td>' + esc(t.subject || '—') + '</td>' +
+        '<td><span class="pill">' + esc(t.status || '—') + '</span></td>' +
+        '<td>' + esc(t.creator_email || t.creator_name || '—') + '</td>' +
+        '<td>' + fmtDate(t.created_at) + '</td><td>' + fmtDate(t.updated_at) + '</td></tr>';
+    });
+    $('tab-body').innerHTML = tableHtml(['Subject', 'Status', 'Creator', 'Created', 'Updated'], rows);
+  }
+
+  function renderLogs(logs) {
+    var rows = (logs || []).map(function (l) {
+      var details = String(l.details || '');
+      return '<tr><td>' + esc(l.action || '—') + (l.role ? '<div class="dim">' + esc(l.role) + '</div>' : '') + '</td>' +
+        '<td>' + esc(l.actor_email || '—') + '</td>' +
+        '<td title="' + esc(details) + '">' + esc(details.length > 90 ? details.slice(0, 90) + '…' : details) + '</td>' +
+        '<td>' + esc(l.ip_address || '—') + '</td><td>' + fmtDate(l.created_at) + '</td></tr>';
+    });
+    $('tab-body').innerHTML = tableHtml(['Action', 'Actor', 'Details', 'IP', 'Created'], rows);
+  }
+
+  /* ---------------- boot: restore an admin session if one exists ---------------- */
+  (async function boot() {
+    if (!tokens || !tokens.access) { show('view-login'); return; }
+    try {
+      var user = await api('/auth/me');
+      if (user.role !== 'admin') { clearTokens(); show('view-denied'); return; }
+      tokens.user = user;
+      enterPanel(user);
+    } catch (e) {
+      clearTokens();
+      show('view-login');
+    }
+  })();
+})();
+</script>
+</body>
+</html>

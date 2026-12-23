@@ -1,14 +1,17 @@
-"""The /admin entry URL: serves the SPA shell, stays noindex, and the
-admin-only rule is enforced server-side (non-admin API access → 403)."""
+"""The standalone Admin Panel at /admin: serves admin.html (not the /app
+SPA), stays noindex, and admin-only access is enforced server-side
+(non-admin API access → 403). Also covers the env-bootstrapped admin."""
 
 from __future__ import annotations
 
 
-def test_admin_url_serves_app_shell(client):
+def test_admin_url_serves_standalone_admin_panel(client):
     for path in ("/admin", "/admin/", "/admin/overview"):
         r = client.get(path)
         assert r.status_code == 200, path
-        assert "boot-splash" in r.text  # same SPA shell as /app
+        assert 'id="admin-root"' in r.text, path
+        assert "Admin sign in" in r.text, path
+        assert "boot-splash" not in r.text, path  # standalone page, not the SPA
         assert r.headers.get("X-Robots-Tag") == "noindex, nofollow", path
 
 
@@ -33,3 +36,51 @@ def test_only_admin_can_call_admin_api(client, auth):
     assert r.status_code == 403, r.text
     r = client.get("/api/admin/users", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 403, r.text
+
+
+def test_ensure_admin_from_env_creates_and_promotes(client, monkeypatch):
+    """ADMIN_EMAIL/ADMIN_PASSWORD (server env only) guarantee an admin:
+    created when missing, promoted when present, password never reset."""
+    from aegis.api.app import ensure_admin_from_env
+    from aegis.config import settings
+
+    def login(email, password):
+        return client.post("/api/auth/login", json={"email": email, "password": password})
+
+    # 1) missing account → created as admin with the env password
+    monkeypatch.setattr(settings, "ADMIN_EMAIL", "root-admin@example.com")
+    monkeypatch.setattr(settings, "ADMIN_NAME", "Root Admin")
+    monkeypatch.setattr(settings, "ADMIN_PASSWORD", "correct-horse-9")
+    ensure_admin_from_env()
+    r = login("root-admin@example.com", "correct-horse-9")
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["role"] == "admin"
+    assert r.json()["user"]["full_name"] == "Root Admin"
+
+    # 2) idempotent: a second boot must not reset the existing password
+    ensure_admin_from_env()
+    assert login("root-admin@example.com", "correct-horse-9").status_code == 200
+
+    # 3) existing non-admin account → promoted, original password kept
+    r = client.post(
+        "/api/auth/register",
+        json={
+            "email": "promote-me@example.com",
+            "full_name": "Promote Me",
+            "password": "correct-horse-9",
+            "role": "user",
+        },
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["user"]["role"] == "user"
+    monkeypatch.setattr(settings, "ADMIN_EMAIL", "promote-me@example.com")
+    monkeypatch.setattr(settings, "ADMIN_PASSWORD", "a-different-password-9")
+    ensure_admin_from_env()
+    r = login("promote-me@example.com", "correct-horse-9")  # unchanged password
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["role"] == "admin"
+    token = r.json()["access_token"]
+    r = client.get(
+        "/api/admin/overview", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert r.status_code == 200, r.text
