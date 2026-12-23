@@ -172,6 +172,10 @@
     <form id="login-form" novalidate>
       <p id="login-error" class="form-error" role="alert" hidden></p>
       <div class="field">
+        <label for="name">Name</label>
+        <input id="name" type="text" autocomplete="name" required placeholder="Admin">
+      </div>
+      <div class="field">
         <label for="email">Email address</label>
         <input id="email" type="email" autocomplete="username" required placeholder="you@example.com">
       </div>
@@ -339,12 +343,19 @@
     ev.preventDefault();
     loginError('');
     var btn = $('login-btn');
+    var typedName = $('name').value.trim();
+    var typedEmail = $('email').value.trim();
+    var typedPassword = $('password').value;
+    if (!typedName || !typedEmail || !typedPassword) {
+      loginError('Please enter your name, email, and password.');
+      return;
+    }
     btn.disabled = true;
     try {
       var res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value })
+        body: JSON.stringify({ email: typedEmail, password: typedPassword })
       });
       var body = await res.json().catch(function () { return null; });
       if (!res.ok) {
@@ -359,7 +370,7 @@
         return;
       }
       saveTokens(body);
-      enterPanel(body.user);
+      enterPanel(body.user, typedName);
     } catch (e) {
       loginError('Cannot reach the server. Please try again.');
     } finally {
@@ -374,9 +385,10 @@
   var currentTab = 'users';
   var allUsers = [], userProjects = [], userScans = [], allScans = [], openUserId = null;
 
-  function enterPanel(user) {
+  function enterPanel(user, typedName) {
     me = user;
-    $('panel-who').textContent = user.full_name + ' · ' + user.email + ' · Administrator';
+    var displayName = user.full_name || typedName || 'Admin';
+    $('panel-who').textContent = displayName + ' · ' + user.email + ' · Administrator';
     $('password').value = '';
     show('view-panel');
     status('');
