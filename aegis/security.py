@@ -11,7 +11,7 @@ from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .db import SessionLocal, User, UserRole
+from .db import SessionLocal, User, UserRole, permissions_for_role
 
 ALGORITHM = "HS256"
 
@@ -101,23 +101,98 @@ def optional_user(authorization: str | None = Header(default=None), db: Session 
 
 
 def admin_user(user: User = Depends(current_user)) -> User:
-    if user.role != UserRole.ADMIN:
+    # ADMIN and SUPER_ADMIN may reach admin surfaces; SUPER_ADMIN additionally
+    # passes the stricter SuperAdminUser gate below. The role is always read
+    # from the database (current_user -> db.get), never trusted from the client.
+    if user.role not in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return user
 
 
+def super_admin_user(user: User = Depends(current_user)) -> User:
+    """Strict gate: only the platform Super Admin passes."""
+    if user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="Super admin privileges required")
+    return user
+
+
+def has_permission(user: User, permission: str) -> bool:
+    """True when ``user`` holds ``permission``.
+
+    The Super Admin holds every platform permission. Any other account holds
+    exactly what ``db.ROLE_PERMISSIONS`` maps to its *stored database role* —
+    never a role, claim or flag supplied by the browser.
+    """
+    if user.role == UserRole.SUPER_ADMIN:
+        return True
+    return permission in permissions_for_role(user.role.value)
+
+
+def require_permission(permission: str):
+    """Dependency factory: caller must hold ``permission`` (Super Admin always does).
+
+    The permission set is resolved server-side from the authenticated user's row
+    in the database (``current_user`` -> ``db.get(User, sub)``), so a tampered
+    JWT role claim or a browser-supplied role cannot widen access.
+
+    NOTE: a bare permission check is only appropriate where the permission itself
+    implies platform-wide authority. Lower roles legitimately hold permissions
+    such as ``scans.read`` or ``projects.manage`` for their *own* records, so any
+    endpoint that exposes other tenants' data MUST additionally require the admin
+    tier — use :func:`admin_permission` for every ``/api/admin/*`` route.
+
+    Usage::
+
+        def endpoint(_: User = require_permission("users.delete")): ...
+    """
+
+    def dep(user: User = Depends(current_user)) -> User:
+        if has_permission(user, permission):
+            return user
+        raise HTTPException(
+            status_code=403, detail=f"Missing permission: {permission}"
+        )
+
+    return Depends(dep)
+
+
+def admin_permission(permission: str):
+    """Admin-tier gate **and** permission check, for platform-wide admin routes.
+
+    Both conditions are enforced server-side from the caller's database role:
+
+    1. the account must be an ADMIN or SUPER_ADMIN, and
+    2. its role must hold ``permission`` (the Super Admin holds all of them).
+
+    This is the gate every ``/api/admin/*`` endpoint uses, so a developer or
+    support account that holds a similarly-named permission for its own records
+    can never reach another tenant's data.
+    """
+
+    def dep(user: User = Depends(current_user)) -> User:
+        if user.role not in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+            raise HTTPException(status_code=403, detail="Admin privileges required")
+        if has_permission(user, permission):
+            return user
+        raise HTTPException(
+            status_code=403, detail=f"Missing permission: {permission}"
+        )
+
+    return Depends(dep)
+
+
 def support_user(user: User = Depends(current_user)) -> User:
-    """Support staff (or admin) — ticket handling per PDF DFD Level 1 Support."""
-    if user.role not in (UserRole.SUPPORT, UserRole.ADMIN):
+    """Support staff (or any admin tier) — ticket handling per PDF DFD Level 1 Support."""
+    if user.role not in (UserRole.SUPPORT, UserRole.ADMIN, UserRole.SUPER_ADMIN):
         raise HTTPException(status_code=403, detail="Support privileges required")
     return user
 
 
 def any_role(*roles: UserRole):
-    """Dependency factory: current user must hold one of ``roles`` (admin always allowed)."""
+    """Dependency factory: current user must hold one of ``roles`` (admin tiers always allowed)."""
 
     def dep(user: User = Depends(current_user)) -> User:
-        if user.role == UserRole.ADMIN or user.role in roles:
+        if user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN) or user.role in roles:
             return user
         raise HTTPException(status_code=403, detail="Insufficient role for this action")
 
@@ -127,4 +202,5 @@ def any_role(*roles: UserRole):
 CurrentUser = Annotated[User, Depends(current_user)]
 OptionalUser = Annotated[User | None, Depends(optional_user)]
 AdminUser = Annotated[User, Depends(admin_user)]
+SuperAdminUser = Annotated[User, Depends(super_admin_user)]
 SupportUser = Annotated[User, Depends(support_user)]

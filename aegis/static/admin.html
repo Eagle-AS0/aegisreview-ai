@@ -363,7 +363,8 @@
         loginError(res.status === 401 ? 'Invalid email or password.' : errMessage(body, res.status));
         return;
       }
-      if (!body.user || body.user.role !== 'admin') {
+      var isAdminTier = body.user && (body.user.role === 'admin' || body.user.role === 'super_admin');
+      if (!isAdminTier) {
         clearTokens();
         $('password').value = '';
         show('view-denied');
@@ -487,6 +488,8 @@
   }
 
   function renderUsers() {
+    /* Only the Super Admin console may grant admin-tier roles; the plain
+       panel offers the lower roles and leaves admin-tier rows read-only. */
     var roles = ['user', 'developer', 'support', 'admin'];
     var searchEl = document.getElementById('user-search');
     var roleEl = document.getElementById('user-role-filter');
@@ -502,7 +505,10 @@
       var opts = roles.map(function (r) {
         return '<option value="' + r + '"' + (r === u.role ? ' selected' : '') + '>' + r + '</option>';
       }).join('');
-      var dis = self ? ' disabled title="You cannot change your own account here"' : '';
+      var adminTier = (u.role === 'admin' || u.role === 'super_admin');
+      var notSuper = !(me && me.role === 'super_admin');
+      var dis = self ? ' disabled title="You cannot change your own account here"'
+        : (adminTier && notSuper) ? ' disabled title="Only a Super Admin can change this account"' : '';
       return '<tr>' +
         '<td>' + esc(u.full_name) + (self ? ' <span class="dim">(you)</span>' : '') + '</td>' +
         '<td>' + esc(u.email) + '</td>' +
@@ -751,7 +757,7 @@
     if (!tokens || !tokens.access) { show('view-login'); return; }
     try {
       var user = await api('/auth/me');
-      if (user.role !== 'admin') { clearTokens(); show('view-denied'); return; }
+      if (user.role !== 'admin' && user.role !== 'super_admin') { clearTokens(); show('view-denied'); return; }
       tokens.user = user;
       enterPanel(user);
     } catch (e) {

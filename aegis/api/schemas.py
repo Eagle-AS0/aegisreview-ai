@@ -50,12 +50,29 @@ class ProfileIn(BaseModel):
 class AdminUserUpdate(BaseModel):
     """Admin user management: role, activation, name, password reset."""
 
-    role: Literal["user", "admin", "developer", "support"] | None = None
+    role: Literal["user", "admin", "developer", "support", "super_admin"] | None = None
     is_active: bool | None = None
     full_name: str | None = Field(default=None, min_length=1, max_length=120)
     # Admin-initiated password reset (no email infrastructure in this stack,
     # so the admin sets a new temporary password directly). Never echoed back.
     password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+class AdminCreateIn(BaseModel):
+    """Super-Admin created account (email + temporary password + role)."""
+
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=8, max_length=128)
+    role: Literal["user", "developer", "support", "admin", "super_admin"] = "user"
+
+
+class PlatformSettingsIn(BaseModel):
+    """Super-Admin platform toggles (persisted to platform_settings)."""
+
+    registration_allowed: bool | None = None
+    ai_enabled: bool | None = None
+    maintenance_mode: bool | None = None
 
 
 class TokenOut(BaseModel):

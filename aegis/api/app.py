@@ -29,7 +29,9 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import (
     AIRecommendation,
+    ALL_PERMISSIONS,
     Finding,
+    PlatformSetting,
     Project,
     ProjectFile,
     ProjectHealthScore,
@@ -37,6 +39,8 @@ from ..db import (
     ApiKey,
     ApiRequestLog,
     Report,
+    RolePermission,
+    ROLE_PERMISSIONS,
     Scan,
     ScanStatus,
     SessionLocal,
@@ -47,7 +51,11 @@ from ..db import (
     TicketStatus,
     User,
     UserRole,
+    DEFAULT_PLATFORM_SETTINGS,
+    get_setting,
     init_db,
+    permissions_for_role,
+    set_setting,
     utcnow,
 )
 from .. import ai as ai_module
@@ -60,20 +68,24 @@ from ..engine.policy import Policy
 from ..engine.rules import RULES
 from .. import repofetch
 from ..security import (
-    AdminUser,
     CurrentUser,
     Db,
     OptionalUser,
+    SuperAdminUser,
     SupportUser,
     access_token,
     decode,
     hash_password,
+    has_permission,
     refresh_token,
+    admin_permission,
     verify_password,
 )
 from .schemas import (
+    AdminCreateIn,
     AdminUserUpdate,
     AIRecommendationOut,
+    PlatformSettingsIn,
     AIReviewIn,
     HealthScoreOut,
     LanguageIn,
@@ -171,7 +183,8 @@ async def private_pages_noindex(request: Request, call_next):
     because on Vercel it is served statically without this header."""
     response = await call_next(request)
     path = request.url.path
-    if path == "/app" or path.startswith("/app/") or path == "/admin" or path.startswith("/admin/") or path in (
+    if path == "/app" or path.startswith("/app/") or path == "/admin" or path.startswith("/admin/") \
+            or path == "/superadmin" or path.startswith("/superadmin/") or path in (
         "/docs", "/redoc", "/openapi.json"
     ):
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -1434,7 +1447,8 @@ def list_languages(db: Db, user: CurrentUser, enabled_only: bool = True):
 
 
 @app.post("/api/admin/languages", response_model=LanguageOut, status_code=201, tags=["admin"])
-def create_language(payload: LanguageIn, db: Db, _: AdminUser, request: Request):
+def create_language(payload: LanguageIn, db: Db, request: Request,
+                      _: User = admin_permission("platform.settings.manage")):
     name = payload.name.strip()
     engine = {l.lower() for l in ENGINE_LANGUAGES}
     if name.lower() not in engine:
@@ -1457,8 +1471,8 @@ def create_language(payload: LanguageIn, db: Db, _: AdminUser, request: Request)
 
 
 @app.patch("/api/admin/languages/{language_id}", response_model=LanguageOut, tags=["admin"])
-def update_language(language_id: str, payload: LanguageUpdate, db: Db,
-                    _: AdminUser, request: Request):
+def update_language(language_id: str, payload: LanguageUpdate, db: Db, request: Request,
+                    _: User = admin_permission("platform.settings.manage")):
     row = db.get(SupportedLanguage, language_id)
     if not row:
         raise HTTPException(404, "Language not found")
@@ -1475,7 +1489,8 @@ def update_language(language_id: str, payload: LanguageUpdate, db: Db,
 
 
 @app.delete("/api/admin/languages/{language_id}", status_code=204, tags=["admin"])
-def delete_language(language_id: str, db: Db, _: AdminUser, request: Request):
+def delete_language(language_id: str, db: Db, request: Request,
+                    _: User = admin_permission("platform.settings.manage")):
     row = db.get(SupportedLanguage, language_id)
     if not row:
         raise HTTPException(404, "Language not found")
@@ -1622,7 +1637,7 @@ def list_rules():
 
 
 @app.get("/api/admin/settings", tags=["admin"])
-def admin_settings(db: Db, _: AdminUser):
+def admin_settings(db: Db, _: User = admin_permission("platform.settings.manage")):
     """Platform service status for the Admin Panel. Booleans/names only —
     API keys, SMTP password and the database URL are never exposed."""
     return {
@@ -1640,7 +1655,7 @@ def admin_settings(db: Db, _: AdminUser):
 
 
 @app.get("/api/admin/api-keys", tags=["admin"])
-def admin_api_keys(db: Db, user: AdminUser):
+def admin_api_keys(db: Db, _: User = admin_permission("api.keys.manage")):
     """Platform-wide API customer view: every key with its owning account."""
     rows = (
         db.query(ApiKey, User)
@@ -1665,7 +1680,8 @@ def admin_api_keys(db: Db, user: AdminUser):
 
 
 @app.delete("/api/admin/api-keys/{key_id}", status_code=204, tags=["admin"])
-def admin_revoke_api_key(key_id: str, db: Db, user: AdminUser, request: Request):
+def admin_revoke_api_key(key_id: str, db: Db, request: Request,
+                          user: User = admin_permission("api.keys.manage")):
     key = db.get(ApiKey, key_id)
     if key is None:
         raise HTTPException(404, "API key not found")
@@ -1676,7 +1692,7 @@ def admin_revoke_api_key(key_id: str, db: Db, user: AdminUser, request: Request)
 
 
 @app.get("/api/admin/api-usage", tags=["admin"])
-def admin_api_usage(db: Db, user: AdminUser):
+def admin_api_usage(db: Db, user: User = admin_permission("api.usage.read")):
     """Aggregate API usage analytics for the Admin Panel."""
     keys = db.query(ApiKey).all()
     owners = {u.id: u.email for u in db.query(User).all()}
@@ -1700,8 +1716,49 @@ def admin_api_usage(db: Db, user: AdminUser):
     }
 
 
+@app.get("/api/admin/api-customers", tags=["admin"])
+def admin_api_customers(db: Db, _: User = admin_permission("api.customers.manage")):
+    """Every API customer with their keys and consumption.
+
+    Gated on ``api.customers.manage`` — a Super-Admin-exclusive permission in
+    ROLE_PERMISSIONS — so customer administration is distinct from the
+    day-to-day key view.
+    """
+    users = {u.id: u for u in db.query(User).all()}
+    by_owner: dict[str, list[ApiKey]] = {}
+    for key in db.query(ApiKey).all():
+        by_owner.setdefault(key.user_id, []).append(key)
+    requests_by_user: dict[str, int] = {}
+    for uid, count in db.query(ApiRequestLog.user_id, func.count(ApiRequestLog.id)).group_by(
+        ApiRequestLog.user_id
+    ).all():
+        if uid:
+            requests_by_user[uid] = int(count)
+
+    customers = []
+    for uid, keys in by_owner.items():
+        owner = users.get(uid)
+        customers.append({
+            "user_id": uid,
+            "email": owner.email if owner else "—",
+            "full_name": owner.full_name if owner else "—",
+            "is_active": bool(owner.is_active) if owner else False,
+            "role": owner.role.value if owner else "—",
+            "keys": len(keys),
+            "active_keys": sum(1 for k in keys if not k.revoked),
+            "total_requests": sum(k.usage_count or 0 for k in keys),
+            "logged_requests": requests_by_user.get(uid, 0),
+            "last_used_at": max(
+                (k.last_used_at for k in keys if k.last_used_at), default=None
+            ),
+            "created_at": owner.created_at if owner else None,
+        })
+    customers.sort(key=lambda c: -c["total_requests"])
+    return {"total_customers": len(customers), "customers": customers}
+
+
 @app.get("/api/admin/health", tags=["admin"])
-def admin_health(db: Db, user: AdminUser):
+def admin_health(db: Db, user: User = admin_permission("audit_logs.read")):
     """Richer admin-only platform health (counts; no sensitive values)."""
     return {
         "status": "ok",
@@ -1722,7 +1779,7 @@ def admin_health(db: Db, user: AdminUser):
 
 
 @app.get("/api/admin/overview", tags=["admin"])
-def admin_overview(db: Db, _: AdminUser):
+def admin_overview(db: Db, _: User = admin_permission("reports.read")):
     severity_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
     for sev, n in db.query(Finding.severity, func.count(Finding.id)).group_by(Finding.severity).all():
         key = str(sev.value if hasattr(sev, "value") else sev).lower()
@@ -1756,8 +1813,8 @@ def admin_overview(db: Db, _: AdminUser):
 
 
 @app.patch("/api/projects/{project_id}", response_model=ProjectOut, tags=["projects"])
-def assign_project(project_id: str, payload: ProjectAssignIn, db: Db,
-                   admin: AdminUser, request: Request):
+def assign_project(project_id: str, payload: ProjectAssignIn, db: Db, request: Request,
+                   admin: User = admin_permission("projects.manage")):
     """Admin: assign a developer to a project — drives the Developer dashboard."""
     p = db.get(Project, project_id)
     if not p:
@@ -1778,7 +1835,7 @@ def assign_project(project_id: str, payload: ProjectAssignIn, db: Db,
 
 
 @app.get("/api/admin/reports", tags=["admin"])
-def admin_reports(db: Db, _: AdminUser):
+def admin_reports(db: Db, _: User = admin_permission("reports.read")):
     """All generated reports across users — Admin dashboard report history."""
     rows = db.query(Report).order_by(Report.created_at.desc()).limit(200).all()
     emails: dict[str, str] = {}
@@ -1796,7 +1853,7 @@ def admin_reports(db: Db, _: AdminUser):
         for r in rows
     ]
 @app.get("/api/admin/users", response_model=list[UserOut], tags=["admin"])
-def admin_list_users(db: Db, _: AdminUser, limit: int = 500):
+def admin_list_users(db: Db, _: User = admin_permission("users.read"), limit: int = 500):
     rows = (
         db.query(User)
         .order_by(User.created_at.desc())
@@ -1807,8 +1864,8 @@ def admin_list_users(db: Db, _: AdminUser, limit: int = 500):
 
 
 @app.patch("/api/admin/users/{user_id}", response_model=UserOut, tags=["admin"])
-def admin_update_user(user_id: str, payload: AdminUserUpdate, db: Db,
-                      admin: AdminUser, request: Request):
+def admin_update_user(user_id: str, payload: AdminUserUpdate, db: Db, request: Request,
+                      admin: User = admin_permission("users.update")):
     target = db.get(User, user_id)
     if not target:
         raise HTTPException(404, "User not found")
@@ -1817,17 +1874,37 @@ def admin_update_user(user_id: str, payload: AdminUserUpdate, db: Db,
         # never let an admin lock themselves out or silently lose admin
         if target.id == admin.id:
             raise HTTPException(400, "You cannot change your own role")
-        target.role = UserRole(payload.role)
+        new_role = UserRole(payload.role)
+        # Granting, revoking or otherwise changing an admin-tier role (ADMIN or
+        # SUPER_ADMIN) — or editing an account that already holds one — is a
+        # Super-Admin-only operation, enforced server-side on every call. An
+        # ADMIN may still assign the lower roles (user/developer/support) it has
+        # always been able to, via its users.update permission.
+        if (new_role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)
+                or target.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)):
+            if admin.role != UserRole.SUPER_ADMIN:
+                raise HTTPException(403, "Only a Super Admin may change admin-tier roles")
+        target.role = new_role
         changes["role"] = payload.role
     if payload.is_active is not None and payload.is_active != target.is_active:
+        # suspend / restore is its own permission, distinct from users.update
+        if not has_permission(admin, "users.suspend"):
+            raise HTTPException(403, "Missing permission: users.suspend")
         if target.id == admin.id and payload.is_active is False:
             raise HTTPException(400, "You cannot deactivate your own account")
+        # an ADMIN may not suspend or restore an admin-tier account
+        if target.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN) and admin.role != UserRole.SUPER_ADMIN:
+            raise HTTPException(403, "Only a Super Admin may suspend an admin account")
         target.is_active = payload.is_active
         changes["is_active"] = str(payload.is_active)
     if payload.full_name is not None:
+        if target.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN) and admin.role != UserRole.SUPER_ADMIN:
+            raise HTTPException(403, "Only a Super Admin may modify an admin account")
         target.full_name = payload.full_name.strip()
         changes["full_name"] = target.full_name
     if payload.password is not None:
+        if target.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN) and admin.role != UserRole.SUPER_ADMIN:
+            raise HTTPException(403, "Only a Super Admin may reset an admin password")
         target.hashed_password = hash_password(payload.password)
         changes["password"] = "reset"   # never record the value itself
     if not changes:
@@ -1843,16 +1920,23 @@ def admin_update_user(user_id: str, payload: AdminUserUpdate, db: Db,
 
 
 @app.delete("/api/admin/users/{user_id}", status_code=204, tags=["admin"])
-def admin_delete_user(user_id: str, db: Db, admin: AdminUser, request: Request):
+def admin_delete_user(user_id: str, db: Db, request: Request,
+                      admin: User = admin_permission("users.delete")):
     """Delete a user account and its owned data. Safeguards: never the
-    caller's own account, never the last admin. Audit-logged. Irreversible."""
+    caller's own account, never an admin-tier account unless the caller is the
+    Super Admin, and never the last admin. Audit-logged. Irreversible."""
     target = db.get(User, user_id)
     if not target:
         raise HTTPException(404, "User not found")
     if target.id == admin.id:
         raise HTTPException(400, "You cannot delete your own account")
-    if target.role == UserRole.ADMIN and db.query(func.count(User.id)).filter(
-        User.role == UserRole.ADMIN
+    # A plain ADMIN may never delete an admin-tier account — above all not the
+    # Super Admin. Enforced server-side from the caller's database role.
+    if target.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN) and admin.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(403, "Only a Super Admin may delete an admin account")
+    # Never remove the last account that can still administer the platform.
+    if target.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN) and db.query(func.count(User.id)).filter(
+        User.role.in_((UserRole.ADMIN, UserRole.SUPER_ADMIN))
     ).scalar() <= 1:
         raise HTTPException(400, "Cannot delete the last admin account")
     email = target.email
@@ -1886,7 +1970,7 @@ def admin_delete_user(user_id: str, db: Db, admin: AdminUser, request: Request):
 
 
 @app.get("/api/admin/projects", tags=["admin"])
-def admin_list_projects(db: Db, _: AdminUser):
+def admin_list_projects(db: Db, _: User = admin_permission("projects.read")):
     rows = (
         db.query(Project, User.email, User.full_name)
         .join(User, Project.owner_id == User.id)
@@ -1905,7 +1989,8 @@ def admin_list_projects(db: Db, _: AdminUser):
 
 
 @app.delete("/api/admin/projects/{project_id}", status_code=204, tags=["admin"])
-def admin_delete_project(project_id: str, db: Db, admin: AdminUser, request: Request):
+def admin_delete_project(project_id: str, db: Db, request: Request,
+                         admin: User = admin_permission("projects.delete")):
     """Delete a project with its scans, findings and reports. Audit-logged."""
     project = db.get(Project, project_id)
     if not project:
@@ -1926,7 +2011,7 @@ def admin_delete_project(project_id: str, db: Db, admin: AdminUser, request: Req
 
 
 @app.get("/api/admin/scans", tags=["admin"])
-def admin_list_scans(db: Db, _: AdminUser, limit: int = 100):
+def admin_list_scans(db: Db, _: User = admin_permission("scans.read"), limit: int = 100):
     """PDF §2.1.1: administrators review stored analysis results."""
     rows = (
         db.query(Scan, User.email)
@@ -1948,8 +2033,30 @@ def admin_list_scans(db: Db, _: AdminUser, limit: int = 100):
     ]
 
 
+@app.delete("/api/admin/scans/{scan_id}", status_code=204, tags=["admin"])
+def admin_delete_scan(scan_id: str, db: Db, request: Request,
+                      admin: User = admin_permission("scans.manage")):
+    """Delete any security review platform-wide — ``scans.manage``. Audit-logged."""
+    scan = db.get(Scan, scan_id)
+    if not scan:
+        raise HTTPException(404, "Scan not found")
+    target = scan.target
+    owner = db.get(User, scan.owner_id)
+    db.query(Finding).filter(Finding.scan_id == scan_id).delete(synchronize_session=False)
+    db.query(ProjectFile).filter(ProjectFile.scan_id == scan_id).delete(synchronize_session=False)
+    db.query(AIRecommendation).filter(AIRecommendation.scan_id == scan_id).delete(synchronize_session=False)
+    db.query(ProjectHealthScore).filter(ProjectHealthScore.scan_id == scan_id).delete(synchronize_session=False)
+    db.query(Report).filter(Report.scan_id == scan_id).delete(synchronize_session=False)
+    db.delete(scan)
+    log_action(
+        db, admin, "admin.scan_deleted",
+        f"Deleted review of {target} owned by {owner.email if owner else '—'}", request,
+    )
+    db.commit()
+
+
 @app.get("/api/admin/logs", tags=["admin"])
-def admin_list_logs(db: Db, _: AdminUser, limit: int = 100):
+def admin_list_logs(db: Db, _: User = admin_permission("audit_logs.read"), limit: int = 100):
     """PDF §4.1.7 system_logs — monitor system activity."""
     rows = (
         db.query(SystemLog)
@@ -1972,18 +2079,125 @@ def admin_list_logs(db: Db, _: AdminUser, limit: int = 100):
 
 
 @app.get("/api/admin/tickets", response_model=list[TicketOut], tags=["admin"])
-def admin_list_tickets(db: Db, _: AdminUser):
+def admin_list_tickets(db: Db, _: User = admin_permission("tickets.manage")):
     rows = db.query(SupportTicket).order_by(SupportTicket.created_at.desc()).limit(200).all()
     return [ticket_out(t) for t in rows]
+
+
+# --------------------------------------------------------------------------- #
+# super-admin RBAC surface (server-side enforced; the browser never asserts role)
+# --------------------------------------------------------------------------- #
+
+@app.get("/api/admin/roles", tags=["admin"])
+def admin_role_matrix(db: Db, _: SuperAdminUser):
+    """Permission matrix for every role — Super Admin only."""
+    return {
+        "roles": {role: sorted(permissions_for_role(role)) for role in ROLE_PERMISSIONS},
+        "all_permissions": sorted(ALL_PERMISSIONS),
+    }
+
+
+@app.get("/api/admin/platform", tags=["admin"])
+def admin_platform_settings(db: Db, _: SuperAdminUser):
+    """Current persisted platform toggles — Super Admin only."""
+    keys = list(DEFAULT_PLATFORM_SETTINGS.keys())
+    with SessionLocal() as sdb:
+        rows = {r.key: r.value for r in sdb.query(PlatformSetting).all()}
+    return {
+        "settings": {k: rows.get(k, DEFAULT_PLATFORM_SETTINGS[k]) for k in keys},
+        "editable": keys,
+    }
+
+
+@app.patch("/api/admin/platform", tags=["admin"])
+def admin_update_platform(
+    payload: PlatformSettingsIn, db: Db, admin: SuperAdminUser, request: Request
+):
+    """Update platform toggles — Super Admin only, audit-logged."""
+    changes: list[str] = []
+    for key in DEFAULT_PLATFORM_SETTINGS:
+        val = getattr(payload, key, None)
+        if val is None:
+            continue
+        set_setting(key, "true" if val else "false")
+        changes.append(f"{key}={val}")
+    if changes:
+        log_action(
+            db, admin, "admin.platform_updated",
+            "Updated: " + ", ".join(changes), request,
+        )
+        db.commit()
+    return admin_platform_settings(db, admin)
+
+
+@app.post("/api/admin/users", response_model=UserOut, status_code=201, tags=["admin"])
+def admin_create_user(
+    payload: AdminCreateIn, db: Db, request: Request,
+    admin: User = admin_permission("users.create"),
+):
+    """Create a user/developer/support/admin/super_admin — Super Admin only.
+
+    ``users.create`` is Super-Admin-exclusive in ROLE_PERMISSIONS, so this
+    single permission check already restricts the route to the Super Admin.
+    """
+    if db.query(User).filter(func.lower(User.email) == payload.email.lower()).first():
+        raise HTTPException(409, "Email already registered")
+    role = UserRole(payload.role)
+    user = User(
+        email=payload.email,
+        full_name=payload.full_name,
+        hashed_password=hash_password(payload.password),
+        role=role,
+        is_active=True,
+        email_verified=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    log_action(
+        db, admin, "admin.user_created",
+        f"Created {user.email} as {role.value}", request,
+    )
+    # log_action only stages the row — commit it so the audit entry survives.
+    db.commit()
+    return UserOut.model_validate(user)
+
+
+@app.get("/api/admin/findings", tags=["admin"])
+def admin_list_findings(
+    db: Db, _: User = admin_permission("audit_logs.read"), limit: int = 100
+):
+    """Platform-wide recent findings across all scans (Admin + Super Admin)."""
+    rows = (
+        db.query(Finding, Scan.target, User.email)
+        .join(Scan, Finding.scan_id == Scan.id)
+        .join(User, Scan.owner_id == User.id)
+        .order_by(Finding.id.desc())
+        .limit(min(limit, 500))
+        .all()
+    )
+    return [
+        {
+            "id": f.id, "rule_id": f.rule_id, "title": f.title,
+            "severity": f.severity, "confidence": f.confidence,
+            "file": f.file, "line": f.line, "status": f.status,
+            "scan_target": target, "owner_email": email,
+        }
+        for f, target, email in rows
+    ]
 
 
 @app.get("/api/health", tags=["meta"])
 def health(db: Db):
     database_engine = "unknown"
     admin_exists = False
+    super_admin_exists = False
     try:
         admin_exists = (
             db.query(User).filter(User.role == UserRole.ADMIN).first() is not None
+        )
+        super_admin_exists = (
+            db.query(User).filter(User.role == UserRole.SUPER_ADMIN).first() is not None
         )
         if db.bind is not None:
             database_engine = db.bind.dialect.name
@@ -1996,6 +2210,7 @@ def health(db: Db):
         "rules": len(RULES),
         "database_engine": database_engine,
         "admin_exists": admin_exists,
+        "super_admin_exists": super_admin_exists,
         "bootstrap_configured": bool((settings.ADMIN_PASSWORD or "").strip()),
         "bootstrap_email_configured": bool((settings.ADMIN_EMAIL or "").strip()),
         "time": datetime.now(timezone.utc).isoformat(),
@@ -2009,30 +2224,18 @@ DEMO_EMAIL = "demo@aegis.dev"
 DEMO_PASSWORD = "aegis-demo-2024"
 
 
-def ensure_admin_from_env() -> None:
-    """Guarantee the configured bootstrap admin exists (production).
+def _ensure_env_account(email: str, password: str, name: str, role: UserRole) -> None:
+    """Idempotently create/promote a bootstrap account with ``role``.
 
-    ADMIN_EMAIL / ADMIN_PASSWORD come from the server environment only
-    (e.g. Vercel → Settings → Environment Variables); they are never
-    committed to the repo. ADMIN_PASSWORD alone is sufficient (the
-    email defaults to admin@aegis.dev). A missing account is created
-    with role=ADMIN; an existing one is promoted/activated and its
-    password hash is repaired to match ADMIN_PASSWORD when it differs
-    — the env var is the recovery source of truth, so remove it after
-    recovering if panel password changes should persist. No-op without
-    a password.
+    The env vars are the recovery source of truth: a missing account is
+    created; an existing one is activated and its password hash is repaired
+    when it differs. We never *downgrade* an account that already holds a
+    higher role — e.g. a SUPER_ADMIN is left as SUPER_ADMIN when only the
+    ADMIN bootstrap runs.
     """
-    # ADMIN_PASSWORD alone is enough (the common case): the account then
-    # defaults to admin@aegis.dev / "Admin". Values pasted into a hosting
-    # dashboard often carry surrounding quotes or whitespace — strip them.
-    password = (settings.ADMIN_PASSWORD or "").strip().strip('"').strip("'").strip()
-    if not password:
-        return
-    email = (
-        (settings.ADMIN_EMAIL or "").strip().strip('"').strip("'").strip().lower()
-        or "admin@aegis.dev"
-    )
-    if "@" not in email:
+    email = email.strip().strip('"').strip("'").strip().lower()
+    password = password.strip().strip('"').strip("'").strip()
+    if not email or "@" not in email or not password:
         return
     db = SessionLocal()
     try:
@@ -2040,14 +2243,17 @@ def ensure_admin_from_env() -> None:
         if user is None:
             db.add(User(
                 email=email,
-                full_name=(settings.ADMIN_NAME or "Admin").strip() or "Admin",
+                full_name=(name or "Admin").strip() or "Admin",
                 hashed_password=hash_password(password),
-                role=UserRole.ADMIN,
+                role=role,
                 is_active=True,
                 email_verified=True,
             ))
         else:
-            user.role = UserRole.ADMIN
+            # never downgrade a higher-tier role
+            if role == UserRole.SUPER_ADMIN or user.role != UserRole.SUPER_ADMIN:
+                if user.role != role:
+                    user.role = role
             user.is_active = True
             user.email_verified = True
             if not verify_password(password, user.hashed_password):
@@ -2057,6 +2263,34 @@ def ensure_admin_from_env() -> None:
         db.rollback()  # concurrent cold start already created the account
     finally:
         db.close()
+
+
+def ensure_admin_from_env() -> None:
+    """Guarantee the configured bootstrap accounts exist (production).
+
+    ADMIN_EMAIL / ADMIN_PASSWORD create or promote an ADMIN (the common case).
+    SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD create or promote the platform
+    SUPER_ADMIN — set these to make ``amansaiyed.dev@gmail.com`` the owner.
+    All values come from the server environment only (Vercel → Settings →
+    Environment Variables); they are never committed to the repo. Remove them
+    after recovering if panel password changes should persist. No-op without a
+    password.
+    """
+    # ADMIN_PASSWORD alone is enough (the common case): the account then
+    # defaults to admin@aegis.dev. Values pasted into a hosting dashboard
+    # often carry surrounding quotes or whitespace — strip them. The Super
+    # Admin email is never defaulted; it must be set explicitly.
+    admin_email = (
+        (settings.ADMIN_EMAIL or "").strip().strip('"').strip("'").strip().lower()
+        or "admin@aegis.dev"
+    )
+    _ensure_env_account(
+        admin_email, settings.ADMIN_PASSWORD, settings.ADMIN_NAME, UserRole.ADMIN
+    )
+    _ensure_env_account(
+        settings.SUPER_ADMIN_EMAIL, settings.SUPER_ADMIN_PASSWORD,
+        settings.SUPER_ADMIN_NAME, UserRole.SUPER_ADMIN,
+    )
 
 
 def seed_demo() -> None:
@@ -2133,6 +2367,12 @@ if STATIC_DIR.exists():
     def app_shell_page(page: str):
         """Deep links for the role dashboards (/app/admin, /app/developer, …)."""
         return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+    @app.get("/superadmin", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/superadmin/{page:path}", response_class=HTMLResponse, include_in_schema=False)
+    def superadmin_shell(page: str = ""):
+        """Super Admin console — only accounts with role=super_admin can use it."""
+        return (STATIC_DIR / "superadmin.html").read_text(encoding="utf-8")
 
     @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/admin/{page:path}", response_class=HTMLResponse, include_in_schema=False)
