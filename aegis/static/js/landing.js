@@ -1,8 +1,8 @@
 /* ============================================================
    AegisReview AI — landing page interactions
    Intro panel, shader-ribbon hero (WebGL with canvas-2D
-   fallback), four independent track animations, spectrum
-   field, scroll reveals and nav. Every canvas animation is
+   fallback), parallax stars, four independent track
+   animations, spectrum field, scroll reveals and nav. Every canvas animation is
    registered with one rAF loop, paused off-screen via
    IntersectionObserver, cleaned up on resize, and rendered
    as a single static frame under prefers-reduced-motion.
@@ -350,6 +350,145 @@
       ctx.fill();
     }
   };
+
+  /* ================================================================
+     Parallax stars: three depth layers that drift, twinkle and
+     shift with pointer + scroll at different rates; an occasional
+     shooting star. Layered above the ribbons, below the veil.
+     Static single frame under prefers-reduced-motion (registry).
+     ================================================================ */
+  var starsCanvas = document.getElementById("stars-canvas");
+  if (starsCanvas) {
+    var starCtx = starsCanvas.getContext("2d");
+    if (starCtx) {
+      var STAR_LAYERS = [
+        { depth: 0.22, count: 110, rMin: 0.5, rMax: 1.0, alpha: 0.55 },
+        { depth: 0.55, count: 64, rMin: 0.9, rMax: 1.6, alpha: 0.75 },
+        { depth: 1.0, count: 26, rMin: 1.4, rMax: 2.3, alpha: 0.95 }
+      ];
+      var STAR_COLORS = ["226,232,255", "226,232,255", "165,180,252", "103,232,249"];
+      var starField = [];
+      var starW = 0, starH = 0;
+      var starSeed = 1234567;
+      function srand() {
+        starSeed = (starSeed * 1664525 + 1013904223) % 4294967296;
+        return starSeed / 4294967296;
+      }
+      function buildStars(w, h) {
+        starField = [];
+        starSeed = 987654321;
+        var scale = Math.min(1.6, Math.max(0.45, (w * h) / (1600 * 900)));
+        STAR_LAYERS.forEach(function (layer) {
+          var n = Math.round(layer.count * scale);
+          for (var i = 0; i < n; i++) {
+            starField.push({
+              x: srand() * w,
+              y: srand() * h,
+              r: layer.rMin + srand() * (layer.rMax - layer.rMin),
+              depth: layer.depth,
+              base: layer.alpha * (0.55 + srand() * 0.45),
+              tw: 0.5 + srand() * 1.8,
+              ph: srand() * 6.2832,
+              vx: (srand() - 0.5) * 6 * (0.3 + layer.depth),
+              vy: (srand() - 0.5) * 3 * (0.3 + layer.depth),
+              col: STAR_COLORS[Math.floor(srand() * STAR_COLORS.length)]
+            });
+          }
+        });
+        starW = w;
+        starH = h;
+      }
+      var parTX = 0, parTY = 0, parX = 0, parY = 0, starLastT = 0;
+      if (!reduce && heroSection) {
+        heroSection.addEventListener("pointermove", function (e) {
+          parTX = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
+          parTY = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
+        }, { passive: true });
+      }
+      var shooter = null, nextShoot = 3.5;
+      register(starsCanvas, function (t) {
+        var s = fit(starsCanvas);
+        var w = s.w, h = s.h;
+        if (w !== starW || h !== starH) buildStars(w, h);
+        var dt = (starLastT && t > starLastT) ? Math.min(0.05, t - starLastT) : 0.016;
+        starLastT = t;
+        if (!reduce) {
+          var k = Math.min(1, dt * 3.5);
+          parX += (parTX - parX) * k;
+          parY += (parTY - parY) * k;
+        }
+        var scrollOff = reduce ? 0 : Math.min(window.scrollY || 0, h) * 0.14;
+        starCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        starCtx.clearRect(0, 0, w, h);
+        for (var i = 0; i < starField.length; i++) {
+          var st = starField[i];
+          if (!reduce) {
+            st.x += st.vx * dt;
+            st.y += st.vy * dt;
+            if (st.x < -24) st.x = w + 24; else if (st.x > w + 24) st.x = -24;
+            if (st.y < -24) st.y = h + 24; else if (st.y > h + 24) st.y = -24;
+          }
+          var ox = parX * 16 * st.depth;
+          var oy = parY * 10 * st.depth - scrollOff * st.depth;
+          var a = st.base * (0.72 + 0.28 * Math.sin(t * st.tw + st.ph));
+          starCtx.fillStyle = "rgba(" + st.col + "," + a.toFixed(3) + ")";
+          starCtx.beginPath();
+          starCtx.arc(st.x + ox, st.y + oy, st.r, 0, 6.2832);
+          starCtx.fill();
+          if (st.r > 1.9) {
+            /* soft halo on the brightest near stars */
+            starCtx.fillStyle = "rgba(" + st.col + "," + (a * 0.16).toFixed(3) + ")";
+            starCtx.beginPath();
+            starCtx.arc(st.x + ox, st.y + oy, st.r * 3.1, 0, 6.2832);
+            starCtx.fill();
+          }
+        }
+        /* shooting star: occasional diagonal streak with a fading trail */
+        if (!reduce) {
+          if (!shooter && t > nextShoot) {
+            var ang = 0.62 + Math.random() * 0.18;
+            var spd = 380 + Math.random() * 160;
+            shooter = {
+              x: w * (0.45 + Math.random() * 0.5),
+              y: h * (0.06 + Math.random() * 0.26),
+              vx: -Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              t0: t
+            };
+          }
+          if (shooter) {
+            var age = t - shooter.t0;
+            var life = 0.85;
+            if (age < 0 || age >= life) {
+              shooter = null;
+              nextShoot = t + 4 + Math.random() * 6;
+            } else {
+              var hx = shooter.x + shooter.vx * age;
+              var hy = shooter.y + shooter.vy * age;
+              var tx2 = hx - shooter.vx * 0.16;
+              var ty2 = hy - shooter.vy * 0.16;
+              var fade = Math.sin((age / life) * Math.PI);
+              var grad = starCtx.createLinearGradient(tx2, ty2, hx, hy);
+              grad.addColorStop(0, "rgba(165,180,252,0)");
+              grad.addColorStop(0.75, "rgba(199,210,254," + (0.55 * fade).toFixed(3) + ")");
+              grad.addColorStop(1, "rgba(255,255,255," + (0.95 * fade).toFixed(3) + ")");
+              starCtx.strokeStyle = grad;
+              starCtx.lineWidth = 1.7;
+              starCtx.lineCap = "round";
+              starCtx.beginPath();
+              starCtx.moveTo(tx2, ty2);
+              starCtx.lineTo(hx, hy);
+              starCtx.stroke();
+              starCtx.fillStyle = "rgba(255,255,255," + (0.9 * fade).toFixed(3) + ")";
+              starCtx.beginPath();
+              starCtx.arc(hx, hy, 1.8, 0, 6.2832);
+              starCtx.fill();
+            }
+          }
+        }
+      }, heroSection);
+    }
+  }
 
   document.querySelectorAll(".track-canvas").forEach(function (canvas) {
     var kind = canvas.getAttribute("data-track");

@@ -185,6 +185,14 @@ body.landing a { color: inherit; }
   height: 100%;
   display: block;
 }
+.l-stars-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
 .l-hero-veil {
   position: absolute;
   inset: 0;
