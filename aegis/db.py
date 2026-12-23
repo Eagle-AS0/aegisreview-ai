@@ -399,6 +399,34 @@ class SupportedLanguage(Base):
     )
 
 
+class ApiKey(Base):
+    """Customer API keys for the versioned /api/v1 product surface.
+
+    Only a SHA-256 hash of the secret is stored; the plaintext key is
+    shown once at creation time and is never retrievable afterwards.
+    """
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), default="API key")
+    key_prefix: Mapped[str] = mapped_column(String(16), index=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    usage_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+    user = relationship("User", foreign_keys=[user_id])
+
+
 class ProjectHealthScore(Base):
     """PDF TOC/ER entity `project_health_scores`: score history per project."""
 

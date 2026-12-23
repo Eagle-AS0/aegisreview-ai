@@ -57,7 +57,7 @@ def test_ensure_admin_from_env_creates_and_promotes(client, monkeypatch):
     assert r.json()["user"]["role"] == "admin"
     assert r.json()["user"]["full_name"] == "Root Admin"
 
-    # 2) idempotent: a second boot must not reset the existing password
+    # 2) idempotent: a second boot leaves a matching password untouched
     ensure_admin_from_env()
     assert login("root-admin@example.com", "correct-horse-9").status_code == 200
 
@@ -76,7 +76,12 @@ def test_ensure_admin_from_env_creates_and_promotes(client, monkeypatch):
     monkeypatch.setattr(settings, "ADMIN_EMAIL", "promote-me@example.com")
     monkeypatch.setattr(settings, "ADMIN_PASSWORD", "a-different-password-9")
     ensure_admin_from_env()
-    r = login("promote-me@example.com", "correct-horse-9")  # unchanged password
+    # the env password is the recovery source of truth: a mismatched
+    # hash is repaired on boot, so the OLD password must now fail…
+    r = login("promote-me@example.com", "correct-horse-9")
+    assert r.status_code == 401, r.text
+    # …and the env password signs in as admin
+    r = login("promote-me@example.com", "a-different-password-9")
     assert r.status_code == 200, r.text
     assert r.json()["user"]["role"] == "admin"
     token = r.json()["access_token"]

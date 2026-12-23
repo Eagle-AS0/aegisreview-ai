@@ -180,6 +180,11 @@ const AegisAPI = (() => {
 
     /* admin console (PDF M2) */
     adminOverview: () => raw('/admin/overview'),
+    // --- API keys (customer v1 API; JWT session required) ---
+    apiKeys: () => raw('/v1/keys'),
+    createApiKey: (name) => raw('/v1/keys', { method: 'POST', body: JSON.stringify({ name }) }),
+    revokeApiKey: (id) => raw(`/v1/keys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    apiUsage: () => raw('/v1/usage'),
     adminUsers: () => raw('/admin/users'),
     adminUpdateUser: (id, data) => raw(`/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     adminProjects: () => raw('/admin/projects'),

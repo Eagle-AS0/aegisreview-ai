@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Page Not Found — AegisReview AI</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/static/img/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100svh;
+    display: flex; flex-direction: column;
+    color: var(--text);
+    font-family: var(--sans);
+    background:
+      radial-gradient(55% 45% at 18% 10%, rgba(99, 102, 241, .20), transparent 62%),
+      radial-gradient(48% 40% at 85% 82%, rgba(167, 139, 250, .15), transparent 62%),
+      radial-gradient(36% 28% at 70% 16%, rgba(34, 211, 238, .10), transparent 60%),
+      #04050b;
+    overflow-x: hidden;
+    position: relative;
+  }
+  /* CSS starfield: three dot grids drifting slowly */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: -6%;
+    background-image:
+      radial-gradient(rgba(255, 255, 255, .9) 1px, transparent 1.7px),
+      radial-gradient(rgba(165, 180, 252, .8) 1px, transparent 1.6px),
+      radial-gradient(rgba(103, 232, 249, .65) 1.2px, transparent 2px);
+    background-size: 130px 130px, 210px 210px, 84px 84px;
+    background-position: 0 0, 44px 62px, 90px 30px;
+    opacity: .65;
+    animation: stars-drift 26s ease-in-out infinite alternate;
+    pointer-events: none;
+  }
+  @keyframes stars-drift {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(-22px, 12px, 0); }
+  }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 3px; }
+
+  .top {
+    position: relative; z-index: 2;
+    display: flex; align-items: center; gap: 12px;
+    padding: 20px var(--pad);
+  }
+  .top img { width: 32px; height: 32px; object-fit: contain; }
+  .top .brand { font-weight: 650; text-decoration: none; }
+  .top .brand em { font-style: normal; color: var(--accent-2); }
+
+  main {
+    position: relative; z-index: 1;
+    flex: 1;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center;
+    padding: 24px var(--pad) 72px;
+  }
+
+  /* planet + orbital rings */
+  .orbit-stage {
+    position: relative;
+    width: min(340px, 82vw);
+    height: min(240px, 58vw);
+    display: grid; place-items: center;
+    margin-bottom: 8px;
+  }
+  .planet {
+    width: min(132px, 34vw);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 28%, #7dd3fc 0%, #6366f1 38%, #232055 68%, #0b0c1a 100%);
+    box-shadow:
+      inset -16px -12px 34px rgba(0, 0, 0, .55),
+      inset 6px 8px 18px rgba(255, 255, 255, .18),
+      0 0 64px rgba(99, 102, 241, .38);
+    animation: floaty 7s ease-in-out infinite alternate;
+  }
+  .ring {
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 100%; height: 34%;
+    border: 1.5px solid rgba(129, 140, 248, .55);
+    border-radius: 50%;
+    transform: translate(-50%, -50%) rotate(-16deg);
+    animation: ring-precess 16s linear infinite;
+    pointer-events: none;
+  }
+  .ring.r2 {
+    width: 76%; height: 26%;
+    border-color: rgba(103, 232, 249, .35);
+    animation-duration: 24s;
+    animation-direction: reverse;
+  }
+  @keyframes ring-precess {
+    from { transform: translate(-50%, -50%) rotate(-16deg); }
+    to { transform: translate(-50%, -50%) rotate(344deg); }
+  }
+  @keyframes floaty {
+    from { transform: translateY(-7px); }
+    to { transform: translateY(9px); }
+  }
+  .satellite {
+    position: absolute;
+    left: 12%; top: 18%;
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #a5b4fc;
+    box-shadow: 0 0 12px rgba(129, 140, 248, .9);
+    animation: floaty 5s ease-in-out infinite alternate-reverse;
+  }
+
+  .code404 {
+    margin: 6px 0 0;
+    font-family: var(--mono);
+    font-size: clamp(84px, 16vw, 168px);
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: .02em;
+    background: linear-gradient(120deg, #e0e7ff 0%, #818cf8 38%, #a78bfa 62%, #22d3ee 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 26px rgba(99, 102, 241, .45));
+    animation: floaty 8s ease-in-out infinite alternate;
+  }
+  h1 {
+    margin: 18px 0 10px;
+    font-size: clamp(24px, 4vw, 36px);
+    letter-spacing: -.02em;
+  }
+  .sub {
+    margin: 0 auto 30px;
+    max-width: 46ch;
+    color: var(--text-dim);
+    font-size: 16px;
+  }
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .btn {
+    display: inline-block;
+    padding: 12px 22px;
+    border-radius: var(--radius);
+    border: 1px solid transparent;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .btn.solid { background: var(--accent); color: #fff; }
+  .btn.solid:hover { background: var(--accent-bright); color: #0b0c14; }
+  .btn.ghost { background: transparent; color: var(--text); border-color: var(--border); }
+  .btn.ghost:hover { border-color: var(--accent); color: var(--accent-bright); }
+  .foot {
+    position: relative; z-index: 2;
+    text-align: center;
+    padding: 18px var(--pad) 26px;
+    color: var(--text-mute);
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: .06em;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    body::before, .planet, .ring, .satellite, .code404 { animation: none; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">
+    <img src="/static/img/logo-mark.png" alt="" width="32" height="32">
+    AegisReview<em>AI</em>
+  </a>
+</header>
+
+<main>
+  <div class="orbit-stage" aria-hidden="true">
+    <div class="ring"></div>
+    <div class="ring r2"></div>
+    <div class="planet"></div>
+    <div class="satellite"></div>
+  </div>
+
+  <p class="code404" aria-hidden="true">404</p>
+  <h1>Lost in the digital universe?</h1>
+  <p class="sub">The page you're looking for may have moved, disappeared, or never existed.</p>
+
+  <div class="actions">
+    <a class="btn solid" href="/">Return Home</a>
+    <a class="btn ghost" href="/app">Open Dashboard</a>
+  </div>
+</main>
+
+<footer class="foot">AEGISREVIEW AI — STATIC SECURITY ANALYSIS</footer>
+</body>
+</html>

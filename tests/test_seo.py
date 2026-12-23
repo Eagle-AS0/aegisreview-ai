@@ -129,6 +129,7 @@ def test_robots_txt():
     assert "User-agent: *" in body
     assert "Disallow: /app" in body
     assert "Disallow: /api/" in body
+    assert "Allow: /api" in body
     assert f"Sitemap: {ORIGIN}/sitemap.xml" in body
     # essential public resources must NOT be blocked
     assert "Disallow: /static" not in body
@@ -141,11 +142,12 @@ def test_sitemap_xml_valid_and_public_only():
     root = ET.fromstring(r.text)  # raises if malformed
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [el.text for el in root.findall("s:url/s:loc", ns)]
-    assert len(locs) == len(set(locs)) == 6, locs
+    assert len(locs) == len(set(locs)) == 7, locs
     for loc in locs:
         assert loc.startswith(ORIGIN + "/") or loc == ORIGIN, loc
-        assert "/app" not in loc and "/api" not in loc and "/docs" not in loc
+        assert "/app" not in loc and "/docs" not in loc and "/api/" not in loc, loc
     assert ORIGIN + "/" in locs
+    assert ORIGIN + "/api" in locs
 
 
 def test_unknown_paths_404():
@@ -178,7 +180,7 @@ def test_no_private_urls_in_sitemap_or_robots_links():
         assert secret not in robots
     # sitemap must not list private routes (robots.txt may *mention* them
     # as Disallow rules — that is its job)
-    for private in ("/app", "/api", "/docs", "reset=", "otc="):
+    for private in ("/app", "/api/", "/docs", "reset=", "otc="):  # "/api/" = endpoints; the /api product page is public
         assert private not in sitemap, private
 
 

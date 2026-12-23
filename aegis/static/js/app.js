@@ -30,6 +30,7 @@
     profile: ['My profile', 'Update your name, phone and bio'],
     rules: ['Rule catalog', 'What the engine detects and why'],
     api: ['API & CI', 'Automate Aegis in your pipeline'],
+    apikeys: ['API Keys', 'Keys and usage for the v1 API'],
     help: ['Help & guide', 'Getting started, severity levels, reports and support'],
   };
 
@@ -51,6 +52,7 @@
     bell: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
     desk: '<path d="M4 5h16v10H4z"/><path d="M8 19h8M12 15v4"/>',
     book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 1 2-2h13"/>',
+    key: '<path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
   };
   const navSvg = (name) =>
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
@@ -71,6 +73,7 @@
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
+        item('apikeys', 'API Keys', 'key'),
         item('help', 'Help & guide', 'book'),
       ] },
     ],
@@ -86,6 +89,7 @@
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
+        item('apikeys', 'API Keys', 'key'),
         item('help', 'Help & guide', 'book'),
       ] },
     ],
@@ -99,6 +103,7 @@
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
+        item('apikeys', 'API Keys', 'key'),
         item('help', 'Help & guide', 'book'),
       ] },
     ],
@@ -111,6 +116,7 @@
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
+        item('apikeys', 'API Keys', 'key'),
         item('help', 'Help & guide', 'book'),
       ] },
     ],
@@ -118,7 +124,7 @@
 
   /* Utility views every role may open (profile button, bell, quick scan) —
      everything else must appear in that role's own sidebar. */
-  const UTILITY_VIEWS = ['profile', 'notifications', 'scan'];
+  const UTILITY_VIEWS = ['profile', 'notifications', 'scan', 'apikeys'];
   const ROLE_HOME = { admin: 'admin', developer: 'developer', support: 'support', user: 'dashboard' };
   const SLUG = Object.fromEntries(Object.keys(PAGES).map(k => [k, k]));
   SLUG.dashboard = 'overview';
@@ -230,6 +236,7 @@ def restore():
       else if (state.view === 'profile') await renderProfile(host);
       else if (state.view === 'rules') await renderRules(host);
       else if (state.view === 'api') renderApi(host);
+      else if (state.view === 'apikeys') renderApiKeys(host);
       else if (state.view === 'help') renderHelp(host);
     } catch (err) {
       host.innerHTML = `<div class="view">${UI.empty('Could not load this view', err.message)}</div>`;
@@ -1872,6 +1879,95 @@ def restore():
   /* ------------------------------------------------------------------ *
    * API docs
    * ------------------------------------------------------------------ */
+  async function renderApiKeys(host) {
+    host.innerHTML = `<div class="view">${UI.skeletonRows(4)}</div>`;
+    let keys = null, usage = null;
+    try { keys = await AegisAPI.apiKeys(); } catch (e) { /* error state below */ }
+    try { usage = await AegisAPI.apiUsage(); } catch (e) { /* usage is optional */ }
+    const active = keys ? keys.filter(k => !k.revoked).length : 0;
+    const totalReq = usage ? usage.total_requests : (keys || []).reduce((a, k) => a + (k.usage_count || 0), 0);
+    const hourly = usage ? usage.hourly_limit_per_key : 100;
+    const fmtDate = (d) => d ? new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+    const rows = keys === null
+      ? `<div class="empty">Could not load your API keys. Check your connection and try again.</div>`
+      : keys.length === 0
+        ? `<div class="empty">No API keys yet — generate one to start calling the v1 API.</div>`
+        : keys.map(k => `
+          <div class="list-row">
+            <div class="lr-main">
+              <div class="lr-title">${UI.esc(k.name)} <span class="mono dim">${UI.esc(k.key_prefix)}…</span></div>
+              <div class="lr-meta">Created ${fmtDate(k.created_at)} · ${k.usage_count || 0} requests · Last used ${k.last_used_at ? UI.timeAgo(k.last_used_at) : 'never'}</div>
+            </div>
+            ${k.revoked
+              ? '<span class="badge">Revoked</span>'
+              : `<button class="btn btn-danger btn-sm" data-revoke="${k.id}">Revoke</button>`}
+          </div>`).join('');
+    host.innerHTML = `<div class="view">
+      <div class="panel">
+        <div class="panel-head"><h3>${icon('key', 15)} API keys</h3>
+          <span class="badge">${active} active</span></div>
+        <div class="panel-body">
+          <p class="muted">Keys authenticate the versioned REST API (<span class="mono">${UI.esc(location.origin)}/api/v1</span>). The secret is shown once when created — only its hash is stored. Revoke any key instantly.</p>
+          <div class="field mt-8"><label for="new-key-name">Key name</label>
+            <input id="new-key-name" class="input-mono" type="text" maxlength="120" placeholder="e.g. CI pipeline">
+          </div>
+          <div class="row mt-8">
+            <button class="btn btn-primary btn-sm" id="create-key-btn">${icon('key', 13)} Generate key</button>
+            <a class="btn btn-ghost btn-sm" href="/api" target="_blank" rel="noopener">API overview</a>
+            <a class="btn btn-ghost btn-sm" href="/docs" target="_blank" rel="noopener">API reference</a>
+          </div>
+          <div id="key-secret-slot"></div>
+        </div>
+      </div>
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>${icon('grid', 15)} Usage</h3>
+          <span class="badge">${totalReq} total requests</span></div>
+        <div class="panel-body">
+          <p class="muted">Scan creation is limited to ${hourly} requests/hour per credential. Status, findings, and report reads are not counted.</p>
+          ${rows}
+        </div>
+      </div>
+    </div>`;
+    host.querySelectorAll('[data-revoke]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Revoke this API key? Applications using it will be rejected immediately.')) return;
+        try {
+          await AegisAPI.revokeApiKey(btn.dataset.revoke);
+          UI.toast('API key revoked', 'ok');
+          renderApiKeys(host);
+        } catch (e) { UI.toast('Could not revoke key', 'err'); }
+      });
+    });
+    const createBtn = host.querySelector('#create-key-btn');
+    createBtn.addEventListener('click', async () => {
+      const name = host.querySelector('#new-key-name').value.trim() || 'API key';
+      createBtn.disabled = true;
+      try {
+        const created = await AegisAPI.createApiKey(name);
+        const secret = created.api_key;
+        UI.toast('API key created — copy it now, it will not be shown again', 'ok');
+        await renderApiKeys(host);
+        const slot = host.querySelector('#key-secret-slot');
+        if (slot) {
+          slot.innerHTML = `<div class="panel mt-16">
+            <div class="panel-head"><h3>${icon('key', 15)} New API key — copy it now</h3></div>
+            <div class="panel-body">
+              <p class="muted">This secret is shown only once. Store it in your server-side secret storage.</p>
+              <div class="code-block" style="max-height:none;padding:12px"><pre style="margin:0;white-space:pre-wrap;word-break:break-all;font-family:var(--mono);font-size:13px">${UI.esc(secret)}</pre></div>
+              <div class="row mt-8"><button class="btn btn-primary btn-sm" id="copy-fresh-key">${UI.icon('copy', 13)} Copy key</button></div>
+            </div>
+          </div>`;
+          slot.querySelector('#copy-fresh-key').addEventListener('click', () => {
+            navigator.clipboard.writeText(secret).then(() => UI.toast('Copied to clipboard', 'ok'));
+          });
+        }
+      } catch (e) {
+        createBtn.disabled = false;
+        UI.toast('Could not create API key', 'err');
+      }
+    });
+  }
+
   function renderApi(host) {
     const base = location.origin;
     const snippet = `# Scan a directory and fail the build on any critical finding
