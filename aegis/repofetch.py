@@ -13,10 +13,13 @@ one of those is closed here rather than trusted:
   of hanging on a credential prompt.
 * **Symlinks disabled** — ``core.symlinks=false`` writes a symlink as a plain
   file containing its target path, so ``link -> /etc/passwd`` cannot be followed
-  by the scanner.
+  by the scanner. The dulwich fallback flattens symlinks after checkout.
 * **Hard limits** — shallow clone, wall-clock timeout, and a post-clone size and
   file-count cap.
 * **No shell** — argv list only, never ``shell=True``.
+
+Serverless runtimes (Vercel) ship no ``git`` binary; there the pure-Python
+**dulwich** client clones instead, behind the same URL validation and limits.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -118,6 +122,61 @@ def _count_files(path: Path) -> int:
     return n
 
 
+def _sanitize(reason: str) -> str:
+    """Strip embedded credentials from remote error text."""
+    return re.sub(r"https://[^@\s]*@", "https://", reason)[:200]
+
+
+def _clone_dulwich(full_url: str, dest: Path) -> None:
+    """Pure-Python clone for runtimes without a ``git`` binary (Vercel).
+
+    ``full_url`` is built by :func:`clone` only after :func:`parse_repo_url`
+    has enforced https + the forge allowlist, so only safe transports are
+    reachable. Wall-clock protection comes from a socket timeout; size and
+    file-count caps are enforced by the caller after checkout.
+    """
+    try:
+        from dulwich import porcelain
+    except ImportError:
+        raise RepoError("git is not installed on this server.") from None
+
+    url = full_url
+    token = os.environ.get("AEGIS_GIT_TOKEN")
+    if token:
+        parsed = urlparse(full_url)
+        url = f"https://x-access-token:{token}@{parsed.netloc}{parsed.path}"
+
+    # Isolate from the host git configuration (same intent as the git
+    # path's HOME=/GIT_CONFIG_NOSYSTEM): an untrusted clone must not read
+    # insteadOf rules or credentials from the server's gitconfig.
+    old_timeout = socket.getdefaulttimeout()
+    old_home = os.environ.get("HOME")
+    old_xdg = os.environ.get("XDG_CONFIG_HOME")
+    socket.setdefaulttimeout(CLONE_TIMEOUT_S)
+    os.environ["HOME"] = str(dest.parent)
+    os.environ.pop("XDG_CONFIG_HOME", None)
+    try:
+        porcelain.clone(url, str(dest))
+    except Exception as exc:  # dulwich raises many exception types
+        raise RepoError(f"Could not clone repository: {_sanitize(str(exc))}") from None
+    finally:
+        socket.setdefaulttimeout(old_timeout)
+        if old_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = old_home
+        if old_xdg is not None:
+            os.environ["XDG_CONFIG_HOME"] = old_xdg
+
+    # Mirror core.symlinks=false: a symlink becomes a plain file holding its
+    # target, so the scanner can never follow it out of the working tree.
+    for p in dest.rglob("*"):
+        if p.is_symlink():
+            target = os.readlink(p)
+            p.unlink()
+            p.write_text(target, encoding="utf-8", errors="replace")
+
+
 def clone(url: str, *, workdir: Path | None = None) -> RepoInfo:
     """Shallow-clone a validated repository into a temporary directory.
 
@@ -160,6 +219,7 @@ def clone(url: str, *, workdir: Path | None = None) -> RepoInfo:
         env["GIT_CONFIG_KEY_0"] = f"url.https://x-access-token:{token}@{host}/.insteadOf"
         env["GIT_CONFIG_VALUE_0"] = f"https://{host}/"
 
+    used_dulwich = False
     try:
         proc = subprocess.run(
             argv,
@@ -175,15 +235,21 @@ def clone(url: str, *, workdir: Path | None = None) -> RepoInfo:
             f"Clone timed out after {CLONE_TIMEOUT_S}s. The repository may be too large."
         ) from None
     except FileNotFoundError:
-        shutil.rmtree(target_parent, ignore_errors=True)
-        raise RepoError("git is not installed on this server.") from None
+        # Serverless runtimes (e.g. Vercel) ship no git binary — fall back
+        # to the pure-Python dulwich client behind the same guards.
+        used_dulwich = True
+        try:
+            _clone_dulwich(f"https://{host}/{owner}/{name}.git", dest)
+        except BaseException:
+            shutil.rmtree(target_parent, ignore_errors=True)
+            raise
 
-    if proc.returncode != 0:
+    if not used_dulwich and proc.returncode != 0:
         shutil.rmtree(target_parent, ignore_errors=True)
         detail = (proc.stderr or proc.stdout or "").strip().splitlines()
         reason = detail[-1] if detail else "unknown error"
         # keep remote errors short and free of URLs with embedded credentials
-        reason = re.sub(r"https://[^@\s]*@", "https://", reason)[:200]
+        reason = _sanitize(reason)
         raise RepoError(f"Could not clone repository: {reason}")
 
     # Drop the git database before scanning: we analyse a snapshot of the working
@@ -200,7 +266,7 @@ def clone(url: str, *, workdir: Path | None = None) -> RepoInfo:
     if files > MAX_FILES:
         shutil.rmtree(target_parent, ignore_errors=True)
         raise RepoError(
-            f"Repository contains more than {MAX_FILES} files; the limit is {MAX_FILES}."
+            f"Repository contains more than {MAX_FILES} files; the limit is {MAX_FILES} files."
         )
 
     return RepoInfo(

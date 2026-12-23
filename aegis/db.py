@@ -84,7 +84,10 @@ class User(Base):
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    projects = relationship("Project", back_populates="owner", cascade="all, delete-orphan")
+    projects = relationship(
+        "Project", back_populates="owner", foreign_keys="Project.owner_id",
+        cascade="all, delete-orphan",
+    )
 
 
 class Project(Base):
@@ -97,9 +100,13 @@ class Project(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     language: Mapped[str | None] = mapped_column(String(50), nullable=True)
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Developer dashboard: an admin assigns a developer to review this project
+    assigned_to_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    owner = relationship("User", back_populates="projects")
+    owner = relationship("User", back_populates="projects", foreign_keys=[owner_id])
     scans = relationship(
         "Scan", back_populates="project", cascade="all, delete-orphan", order_by="Scan.created_at.desc()"
     )
@@ -454,6 +461,14 @@ def _ensure_schema() -> None:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN phone VARCHAR(32)")
         if "bio" not in cols:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN bio TEXT")
+
+        # Developer dashboard: additive migration for the project assignment
+        if "projects" in tables:
+            pcols = {c["name"] for c in insp.get_columns("projects")}
+            if "assigned_to_id" not in pcols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE projects ADD COLUMN assigned_to_id VARCHAR(32)"
+                )
 
         if engine.dialect.name == "postgresql":
             role_col = cols.get("role")

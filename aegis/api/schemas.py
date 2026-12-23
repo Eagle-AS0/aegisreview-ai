@@ -45,11 +45,14 @@ class ProfileIn(BaseModel):
 
 
 class AdminUserUpdate(BaseModel):
-    """Admin user management: role, activation, name."""
+    """Admin user management: role, activation, name, password reset."""
 
     role: Literal["user", "admin", "developer", "support"] | None = None
     is_active: bool | None = None
     full_name: str | None = Field(default=None, min_length=1, max_length=120)
+    # Admin-initiated password reset (no email infrastructure in this stack,
+    # so the admin sets a new temporary password directly). Never echoed back.
+    password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
 class TokenOut(BaseModel):
@@ -161,6 +164,14 @@ class ProjectOut(BaseModel):
     latest_grade: str | None = None
     scan_count: int = 0
     open_findings: int = 0
+    assigned_to_id: str | None = None
+    assigned_to_name: str | None = None
+
+
+class ProjectAssignIn(BaseModel):
+    """Admin action: assign (or unassign with null) a developer to a project."""
+
+    assigned_to_id: str | None = None
 
 
 # ---------------------------------------------------------------- misc
