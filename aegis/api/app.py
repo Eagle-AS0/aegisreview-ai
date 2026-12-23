@@ -1608,6 +1608,13 @@ if STATIC_DIR.exists():
             media_type="application/xml; charset=utf-8",
         )
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon_ico():
+        return Response(
+            (STATIC_DIR / "img" / "favicon.ico").read_bytes(),
+            media_type="image/x-icon",
+        )
+
     for _page in SEO_PAGES:
 
         def _make(name: str):

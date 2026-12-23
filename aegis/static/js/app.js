@@ -1991,11 +1991,7 @@ curl -s ${base}/api/scans/snippet \\
     const el = document.createElement('div');
     el.className = 'welcome-overlay';
     el.innerHTML = `<div class="welcome-card" role="dialog" aria-label="Welcome">
-      <div class="brand-mark">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/>
-        </svg>
-      </div>
+      <img class="welcome-logo" src="/static/img/logo-symbol.png" alt="" width="365" height="365">
       <h3>${copy[0]}</h3>
       <p>${copy[1]}</p>
       <div class="welcome-actions">

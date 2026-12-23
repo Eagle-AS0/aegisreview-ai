@@ -59,14 +59,7 @@ code, pre, kbd { font-family: var(--mono); }
   padding: 4px 8px 18px; margin-bottom: 6px;
   border-bottom: 1px solid var(--border-soft);
 }
-.brand-mark {
-  display: grid; place-items: center; width: 34px; height: 34px; flex: none;
-  border-radius: 10px;
-  background: var(--accent);
-}
-.brand-mark svg { width: 19px; height: 19px; }
-.brand-name { font-family: var(--display); font-weight: 700; font-size: 15.5px; letter-spacing: -.2px; }
-.brand-sub { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-mute); }
+.rail-logo { display: block; height: 34px; width: auto; border-radius: 8px; }
 
 .nav-label {
   font-size: 10px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase;
@@ -616,11 +609,7 @@ code.inline {
   position: fixed; top: 24px; left: clamp(20px, 4vw, 46px); z-index: 2;
   display: flex; align-items: center; gap: 10px;
 }
-.auth-brand .brand-name { font-size: 18px; font-weight: 800; color: #fff; letter-spacing: -.01em; }
-.auth-brand .brand-sub {
-  font-size: 10px; font-weight: 600; letter-spacing: .15em;
-  text-transform: uppercase; color: rgba(255,255,255,.55);
-}
+.auth-logo { display: block; height: clamp(56px, 8vw, 84px); width: auto; border-radius: 12px; }
 .auth-layout {
   position: relative; z-index: 1;
   display: grid; grid-template-columns: minmax(0, 470px) minmax(0, 330px);
@@ -897,7 +886,7 @@ h1.auth {
   padding: 30px 28px; text-align: center; box-shadow: var(--shadow);
   animation: rise .3s var(--ease) both;
 }
-.welcome-card .brand-mark { margin: 0 auto 14px; }
+.welcome-card .welcome-logo { display: block; width: 64px; height: 64px; border-radius: 16px; margin: 0 auto 14px; }
 .welcome-card h3 { margin: 0 0 8px; font-size: 19px; letter-spacing: -.02em; }
 .welcome-card p { margin: 0; font-size: 13.5px; color: var(--text-dim); line-height: 1.6; }
 .welcome-actions { display: flex; gap: 10px; justify-content: center; margin-top: 20px; }

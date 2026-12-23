@@ -1,7 +1,7 @@
 /* ============================================================
    AegisReview AI — design tokens
    Quiet operations-console system: neutral graphite surfaces,
-   hairline structure, one desaturated teal accent, semantic
+   hairline structure, one Aegis azure-blue accent, semantic
    severity colours only. Shared by landing + dashboard.
    ============================================================ */
 
@@ -20,11 +20,11 @@
   --text: #e9ebee;
   --text-dim: #a0a6b0;
   --text-mute: #6e7480;
-  --accent: #2fbfae;          /* desaturated teal — Aegis signature */
+  --accent: #0089fa;          /* Aegis azure — from the logo mark */
   --accent-2: #4e5d75;        /* steel secondary */
   --accent-3: #6e82a0;
-  --accent-soft: rgba(47, 191, 174, .12);
-  --accent-glow: rgba(47, 191, 174, .28);
+  --accent-soft: rgba(0, 137, 250, .12);
+  --accent-glow: rgba(0, 137, 250, .30);
   --violet-soft: rgba(78, 93, 117, .14);
   --critical: #fb4d6d;
   --high: #fb923c;
@@ -70,11 +70,11 @@
   --text: #12151a;
   --text-dim: #4c525c;
   --text-mute: #7d848f;
-  --accent: #0d9488;
+  --accent: #0062cc;
   --accent-2: #4e5d75;
   --accent-3: #5e7191;
-  --accent-soft: rgba(13, 148, 136, .10);
-  --accent-glow: rgba(13, 148, 136, .30);
+  --accent-soft: rgba(0, 98, 204, .10);
+  --accent-glow: rgba(0, 98, 204, .28);
   --violet-soft: rgba(78, 93, 117, .10);
   --critical: #dc2626;
   --high: #ea580c;

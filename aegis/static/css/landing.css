@@ -52,14 +52,9 @@ body.landing {
   .l-nav { top: 10px; padding: 8px 8px 8px 14px; }
 }
 
-.l-logo { display: inline-flex; align-items: center; gap: 9px; font-family: var(--display); font-weight: 600; }
-.l-logo-mark {
-  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px;
-  background: var(--accent);
-}
-.l-logo-mark svg { width: 17px; height: 17px; }
-.l-logo-text { font-size: 16px; letter-spacing: -.2px; }
-.l-logo-text em { font-style: normal; color: var(--accent); margin-left: 3px; }
+.l-logo { display: inline-flex; align-items: center; }
+.l-logo-img { display: block; height: 36px; width: auto; border-radius: 8px; }
+@media (max-width: 640px) { .l-logo-img { height: 30px; } }
 
 .l-links {
   position: relative; display: flex; gap: 2px;

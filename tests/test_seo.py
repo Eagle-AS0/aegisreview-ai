@@ -198,3 +198,37 @@ def test_internal_links_resolve():
     # the crawler must have covered the new pages at minimum
     assert {"/features", "/how-it-works", "/security-guide", "/about",
             "/contact", "/app", "/docs"} <= set(checked)
+
+
+# --------------------------------------------------------------------------- #
+# branding: new logo assets everywhere, legacy marks fully removed
+# --------------------------------------------------------------------------- #
+def test_new_logo_and_favicon_public_pages():
+    for p in PUBLIC_PAGES:
+        head = _head(p)
+        assert '/static/img/logo-symbol.png' in head, f"{p}: new favicon link missing"
+        assert 'data:image/svg' not in head, f"{p}: legacy data-URI icon remains"
+        assert (f'property="og:image" content="{ORIGIN}/static/img/og-image.png"'
+                in head), f"{p}: og:image not updated to new brand image"
+        body = client.get(p).text
+        assert 'l-logo-mark' not in body, f"{p}: legacy logo mark remains"
+        assert 'l-logo-text' not in body, f"{p}: legacy logo text remains"
+        assert 'logo-lockup.png' in body, f"{p}: new logo missing in header/footer"
+
+
+def test_favicon_route_serves_icon():
+    r = client.get("/favicon.ico")
+    assert r.status_code == 200, r.status_code
+    assert r.headers["content-type"].startswith("image/"), r.headers["content-type"]
+    assert len(r.content) > 1000, "favicon too small"
+
+
+def test_app_shell_branding():
+    head = _head("/app")
+    assert '<title>AegisReview AI \u2014 Static Security Analysis</title>' in head
+    assert '/static/img/logo-symbol.png' in head
+    assert 'data:image/svg' not in head
+    body = client.get("/app").text
+    assert 'logo-full.png' in body, "login/register logo missing"
+    assert 'logo-lockup.png' in body, "navbar logo missing"
+    assert 'brand-mark' not in body and 'brand-name' not in body, "legacy brand markup remains"
