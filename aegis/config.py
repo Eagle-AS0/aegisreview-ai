@@ -36,6 +36,47 @@ class Settings(BaseSettings):
     SEED_DEMO: bool = True
 
     # ------------------------------------------------------------------ #
+    # OAuth providers (authorization-code flow, server-side only).
+    # Secrets live here — never in frontend code. Empty = provider is
+    # reported as "not configured" and its button is honestly disabled.
+    # Redirect URI for every provider:
+    #   {origin}/api/auth/oauth/{google|github|microsoft|apple}/callback
+    # ------------------------------------------------------------------ #
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GITHUB_CLIENT_ID: str = ""
+    GITHUB_CLIENT_SECRET: str = ""
+    MICROSOFT_CLIENT_ID: str = ""
+    MICROSOFT_CLIENT_SECRET: str = ""
+    APPLE_CLIENT_ID: str = ""          # Services ID or App ID (bundle id)
+    APPLE_CLIENT_SECRET: str = ""      # pre-generated client_secret, OR…
+    APPLE_TEAM_ID: str = ""            # …generate it from a .p8 key:
+    APPLE_KEY_ID: str = ""             #   team_id + key_id + private key
+    APPLE_PRIVATE_KEY: str = ""        #   (PEM content, \n-escaped)
+
+    # ------------------------------------------------------------------ #
+    # Email (SMTP) — optional. When unconfigured the API answers honestly
+    # ("email service not configured") instead of pretending mail was sent.
+    # ------------------------------------------------------------------ #
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    # Absolute origin used only when building links inside emails
+    # (reset / verify): https://aegisreview-ai.vercel.app or
+    # http://127.0.0.1:8124 for local development.
+    PUBLIC_ORIGIN: str = ""
+    # When true (and SMTP is configured) new e-mail registrations must
+    # verify their address before sign-in. Default off so existing flows
+    # are unchanged.
+    REQUIRE_EMAIL_VERIFICATION: bool = False
+
+    @property
+    def smtp_configured(self) -> bool:
+        return bool(self.SMTP_HOST and self.SMTP_FROM)
+
+    # ------------------------------------------------------------------ #
     # AI recommendations (PDF module M10). Disabled by default: without an
     # API key the deterministic engine is the only analysis path, and the
     # /api/scans/{id}/ai-review endpoint answers 503 with a clear message.

@@ -341,6 +341,23 @@ body.landing {
 
 /* ============================ SECTIONS ============================ */
 .l-section { position: relative; padding: clamp(80px, 12vh, 140px) var(--pad); max-width: 1240px; margin: 0 auto; }
+
+/* clip decorative overshoot (reveal="right" entrance transforms, glows)
+   at the viewport edge — stops horizontal scroll on mobile without
+   changing anything visibly; overflow-x: clip does not create a scroll
+   container, so position:sticky/fixed keep working. */
+.landing main { overflow-x: clip; }
+
+/* prose blocks on SEO pages and the landing explainer */
+.l-prose { max-width: 780px; }
+.l-prose p { color: var(--text-dim); font-size: clamp(15.5px, 1.6vw, 17px); line-height: 1.8; margin: 0 0 18px; }
+.l-prose a { color: var(--accent); font-weight: 600; text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.l-prose a:hover { border-bottom-color: var(--accent); }
+.l-prose h3 { margin: 30px 0 8px; font-size: 19px; color: var(--text); }
+.l-prose ul { margin: 0 0 18px; padding-left: 20px; color: var(--text-dim); line-height: 1.8; }
+.l-prose li { margin: 6px 0; }
+.l-prose code { font-family: var(--mono, monospace); font-size: .92em; background: color-mix(in srgb, var(--panel) 80%, transparent); border: 1px solid var(--border-soft); border-radius: 6px; padding: 1px 6px; }
+.l-page-head { padding-top: clamp(120px, 16vh, 190px) !important; }
 .l-head { max-width: 780px; margin: 0 auto clamp(40px, 6vh, 64px); text-align: center; }
 .l-kicker {
   font-size: 12.5px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase;

@@ -1,0 +1,143 @@
+"""E-mail based auth flows: forgot/reset password, verification, resend.
+
+All three share one rule: when SMTP is not configured the API says so
+plainly instead of pretending a mail was sent (no fake success).
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from fastapi import APIRouter, HTTPException
+from sqlalchemy import select
+from pydantic import BaseModel, EmailStr, Field
+
+from ..config import settings
+from ..db import SessionLocal, User, func
+from ..security import create_token, decode, hash_password
+from .mail import mail_configured, send_mail
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+NOT_CONFIGURED = (
+    "Self-service email reset is not configured. Ask your workspace admin "
+    "to reset it from Admin console → Users & roles, or use a demo account below."
+)
+
+
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+
+class ResetIn(BaseModel):
+    token: str = Field(min_length=20, max_length=4096)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class EmailIn(BaseModel):
+    email: EmailStr
+
+
+class VerifyIn(BaseModel):
+    token: str = Field(min_length=20, max_length=4096)
+
+
+def email_ready() -> bool:
+    """Mail can actually be sent AND absolute links can be built."""
+    return mail_configured() and bool(settings.PUBLIC_ORIGIN)
+
+
+def _find_user(email: str) -> User | None:
+    db = SessionLocal()
+    try:
+        return db.execute(
+            select(User).where(func.lower(User.email) == email.lower())
+        ).scalar_one_or_none()
+    finally:
+        db.close()
+
+
+@router.post("/forgot")
+def forgot(payload: ForgotIn):
+    """Request a reset link. The response is deliberately uniform so the
+    endpoint cannot be used to probe which addresses exist."""
+    if not email_ready():
+        return {"ok": False, "detail": NOT_CONFIGURED}
+    user = _find_user(payload.email)
+    if user is not None and user.is_active:
+        token = create_token(user.id, "reset", timedelta(minutes=30))
+        origin = settings.PUBLIC_ORIGIN.rstrip("/")
+        link = f"{origin}/app?reset={token}"
+        try:
+            send_mail(
+                user.email,
+                "Reset your AegisReview password",
+                f"Hello {user.full_name},\n\n"
+                "Use the link below to choose a new password. It expires in 30 minutes:\n\n"
+                f"{link}\n\n"
+                "If you did not request this, you can ignore this email — your "
+                "password stays unchanged.\n\n— AegisReview",
+            )
+        except Exception as exc:  # noqa: BLE001 — surface the truth, not a fake ok
+            raise HTTPException(502, "The reset email could not be sent. Try again later.") from exc
+    return {"ok": True,
+            "detail": "If an account exists for that email, a reset link is on its way."}
+
+
+@router.post("/reset")
+def reset(payload: ResetIn):
+    claims = decode(payload.token, expect="reset")
+    if claims is None:
+        raise HTTPException(400, "This reset link is invalid or has expired.")
+    db = SessionLocal()
+    try:
+        user = db.get(User, claims.get("sub", ""))
+        if user is None or not user.is_active:
+            raise HTTPException(400, "This reset link is invalid or has expired.")
+        user.hashed_password = hash_password(payload.password)
+        user.email_verified = True     # proving control of the mailbox
+        db.commit()
+    finally:
+        db.close()
+    return {"ok": True, "detail": "Password updated — sign in with your new password."}
+
+
+@router.post("/verify/resend")
+def verify_resend(payload: EmailIn):
+    """Uniform response — never reveals whether the address exists."""
+    if not email_ready() or not settings.REQUIRE_EMAIL_VERIFICATION:
+        return {"ok": False,
+                "detail": "Email verification is not configured in this deployment."}
+    user = _find_user(payload.email)
+    if user is not None and user.is_active and not user.email_verified:
+        token = create_token(user.id, "verify", timedelta(hours=24))
+        origin = settings.PUBLIC_ORIGIN.rstrip("/")
+        link = f"{origin}/app?verify={token}"
+        try:
+            send_mail(
+                user.email,
+                "Verify your AegisReview email",
+                f"Hello {user.full_name},\n\nConfirm your email address to activate "
+                f"your account:\n\n{link}\n\nThe link expires in 24 hours.\n\n— AegisReview",
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, "The verification email could not be sent.") from exc
+    return {"ok": True,
+            "detail": "If that address needs verification, a new email is on its way."}
+
+
+@router.post("/verify")
+def verify(payload: VerifyIn):
+    claims = decode(payload.token, expect="verify")
+    if claims is None:
+        raise HTTPException(400, "This verification link is invalid or has expired.")
+    db = SessionLocal()
+    try:
+        user = db.get(User, claims.get("sub", ""))
+        if user is None:
+            raise HTTPException(400, "This verification link is invalid or has expired.")
+        user.email_verified = True
+        db.commit()
+    finally:
+        db.close()
+    return {"ok": True, "detail": "Email verified — you can sign in now."}

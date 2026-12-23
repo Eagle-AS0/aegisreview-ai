@@ -3,12 +3,54 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AegisReview AI — Automated Code Review & Security Analysis</title>
-<meta name="description" content="AegisReview AI analyses your source code and projects for security vulnerabilities: 53 deterministic rules, 22 languages, taint tracing, 0–100 risk scoring, SARIF export and a CI gate that can block a merge.">
+<title>AegisReview AI — Source Code Security Analysis & SAST Scanner</title>
+<meta name="description" content="AI code security scanner with static application security testing: 53 rules, 22 languages, taint tracing, OWASP Top 10, risk scoring and a CI gate.">
+<meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#05070d">
-<meta property="og:title" content="AegisReview AI — Ship secure code, faster">
-<meta property="og:description" content="Upload a project or paste code. Get vulnerabilities, severity, fixes and a release verdict in seconds.">
+<link rel="canonical" href="https://aegisreview-ai.vercel.app/">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="AegisReview AI">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://aegisreview-ai.vercel.app/">
+<meta property="og:title" content="AegisReview AI — Source Code Security Analysis & SAST Scanner">
+<meta property="og:description" content="Static application security testing for development teams: 53 rules, 22 languages, taint tracing, OWASP Top 10, risk scoring and a CI gate that can block a merge.">
+<meta property="og:image" content="https://aegisreview-ai.vercel.app/static/img/login-bg.png">
+<meta property="og:image:alt" content="AegisReview AI — security analysis workspace">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="AegisReview AI — Source Code Security Analysis & SAST Scanner">
+<meta name="twitter:description" content="AI code security scanner & SAST: 53 rules, 22 languages, taint tracing, OWASP Top 10, risk scoring and a CI gate.">
+<meta name="twitter:image" content="https://aegisreview-ai.vercel.app/static/img/login-bg.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://aegisreview-ai.vercel.app/#organization",
+      "name": "AegisReview AI",
+      "url": "https://aegisreview-ai.vercel.app/",
+      "description": "Deterministic static security analysis platform for source code."
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://aegisreview-ai.vercel.app/#website",
+      "name": "AegisReview AI",
+      "url": "https://aegisreview-ai.vercel.app/",
+      "inLanguage": "en",
+      "publisher": { "@id": "https://aegisreview-ai.vercel.app/#organization" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "AegisReview AI",
+      "url": "https://aegisreview-ai.vercel.app/",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Web",
+      "description": "Static application security testing (SAST) platform: 53 deterministic rules across 22 languages, taint tracing, 0–100 risk scoring, SARIF export and a CI policy gate.",
+      "publisher": { "@id": "https://aegisreview-ai.vercel.app/#organization" }
+    }
+  ]
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%232ee6d6' d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -485,6 +527,34 @@
   </ol>
 </section>
 
+<!-- ==================== WHAT IS SAST ==================== -->
+<section class="l-section" id="sast">
+  <div class="l-head">
+    <div class="l-kicker" data-reveal>Static application security testing</div>
+    <h2 data-reveal>What is source code<br><span class="grad">security analysis?</span></h2>
+  </div>
+  <div class="l-prose" data-reveal>
+    <p>Static application security testing — SAST — reads your source code
+      without running it and flags the patterns that turn into vulnerabilities:
+      SQL injection, cross-site scripting, hardcoded secrets, command injection
+      and the rest of the OWASP Top 10. Because the analysis happens before the
+      code ever executes, it slots into code review and CI, where a fix costs
+      minutes instead of a post-release incident.</p>
+    <p>AegisReview AI is a deterministic code security scanner built for
+      development teams. Its engine evaluates 53 security rules across 22
+      languages, maps every finding to 43 CWE classes, traces untrusted data
+      from source to sink with real line numbers, and turns the result into a
+      0–100 risk score, a plain-English fix and a release verdict your CI gate
+      can enforce. Same input, same report — the verdict is auditable, not a
+      language-model guess.</p>
+    <p>New to source code security? Start with
+      <a href="/how-it-works">how static security analysis works</a>, use the
+      <a href="/security-guide">source code security guide</a> to recognise
+      common vulnerability classes, or <a href="/features">explore every
+      feature</a> — then <a href="/app">run your first scan</a>.</p>
+  </div>
+</section>
+
 <!-- ==================== FAQ ==================== -->
 <section class="l-section l-faq-sec" id="faq">
   <div class="l-head">
@@ -561,10 +631,13 @@
     </a>
     <nav aria-label="Footer">
       <a href="/app">Open app</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/security-guide">Security guide</a>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
       <a href="/docs">API docs</a>
       <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
-      <a href="#features">Features</a>
-      <a href="#faq">FAQ</a>
     </nav>
   </div>
   <div class="l-foot-bot">

@@ -5,7 +5,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 300,
-      "includeFiles": "{aegis/static/**,samples/**}"
+      "includeFiles": "{aegis/static/**,aegis/pages/**,samples/**}"
     }
   }
 }

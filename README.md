@@ -34,10 +34,29 @@ this repository:
 | [08 — Development guide](docs/08-development-guide.md) | Install, run, test, migrate |
 | [09 — Troubleshooting](docs/09-troubleshooting.md) | Login, scan, report, database and deployment problems — with real fixes |
 | [10 — Dashboards guide](docs/10-dashboards-guide.md) | How to use each of the four role workspaces |
+| [11 — Authentication setup](docs/11-auth-setup.md) | Password, Google/GitHub/Microsoft/Apple sign-in, e-mail reset & verification, env vars, redirect URIs, test results |
 
 Project reports from earlier phases:
 [FINAL_REPORT.md](docs/FINAL_REPORT.md) ·
 [REQUIREMENTS_AUDIT.md](docs/REQUIREMENTS_AUDIT.md)
+
+---
+
+## Sign-in options
+
+* **Email + password** for all four roles (registration offers User,
+  Developer, Support — Admin is granted only by an existing admin).
+* **Social login:** Google, GitHub, Microsoft, Apple — real OAuth
+  authorization-code flow, secrets server-side only. Buttons appear honestly
+  disabled until the provider credentials are configured
+  (see [docs/11 — Authentication setup](docs/11-auth-setup.md) for env vars
+  and redirect URIs).
+* **E-mail flows:** forgot/reset password and e-mail verification activate
+  when SMTP is configured; otherwise the UI says so plainly instead of
+  pretending an email was sent.
+
+New social accounts always start with the **user** role; sessions, RBAC, and
+the dashboards behave exactly as before.
 
 ---
 

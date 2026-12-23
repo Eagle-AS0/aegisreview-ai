@@ -82,12 +82,50 @@ class User(Base):
     # password reset needs an email service; admin password reset provided instead)
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # e-mail verification (opt-in via REQUIRE_EMAIL_VERIFICATION; existing
+    # accounts default to verified). OAuth sign-ins are provider-verified.
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     projects = relationship(
         "Project", back_populates="owner", foreign_keys="Project.owner_id",
         cascade="all, delete-orphan",
     )
+    identities = relationship(
+        "UserIdentity", back_populates="user", cascade="all, delete-orphan",
+    )
+
+
+class UserIdentity(Base):
+    """Link between a local user and an OAuth provider account.
+
+    (provider, provider_sub) is unique — one social account maps to exactly
+    one local user, which prevents duplicate account creation.
+    """
+
+    __tablename__ = "user_identities"
+    __table_args__ = (UniqueConstraint("provider", "provider_sub", name="uq_provider_sub"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    provider_sub: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User", back_populates="identities")
+
+
+class OAuthCode(Base):
+    """Single-use short-lived exchange code handed to the browser after a
+    successful OAuth callback (keeps tokens out of URL fragments)."""
+
+    __tablename__ = "oauth_codes"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Project(Base):
@@ -461,6 +499,10 @@ def _ensure_schema() -> None:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN phone VARCHAR(32)")
         if "bio" not in cols:
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN bio TEXT")
+        if "email_verified" not in cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT TRUE"
+            )
 
         # Developer dashboard: additive migration for the project assignment
         if "projects" in tables:

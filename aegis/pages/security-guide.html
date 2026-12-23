@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Source Code Security Guide &amp; OWASP Top 10 | AegisReview AI</title>
+<meta name="description" content="Practical source code security guide: OWASP Top 10 classes, how static analysis finds them, and a secure-code checklist for developers.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#05070d">
+<link rel="canonical" href="https://aegisreview-ai.vercel.app/security-guide">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="AegisReview AI">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://aegisreview-ai.vercel.app/security-guide">
+<meta property="og:title" content="Source Code Security Guide: OWASP Top 10 &amp; Vulnerabilities | AegisReview AI">
+<meta property="og:description" content="How to find vulnerabilities in source code: the OWASP Top 10 explained, what static analysis catches, and a checklist developers can actually use.">
+<meta property="og:image" content="https://aegisreview-ai.vercel.app/static/img/login-bg.png">
+<meta property="og:image:alt" content="AegisReview AI — security analysis workspace">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Source Code Security Guide: OWASP Top 10 &amp; Vulnerabilities | AegisReview AI">
+<meta name="twitter:description" content="OWASP Top 10 classes explained and how static analysis catches them in source code.">
+<meta name="twitter:image" content="https://aegisreview-ai.vercel.app/static/img/login-bg.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[
+ {"@type":"ListItem","position":1,"name":"Home","item":"https://aegisreview-ai.vercel.app/"},
+ {"@type":"ListItem","position":2,"name":"Security guide","item":"https://aegisreview-ai.vercel.app/security-guide"}]}
+</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%232ee6d6' d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3z'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/landing.css">
+</head>
+<body class="landing">
+
+<header class="l-nav" id="l-nav">
+  <a class="l-logo" href="/" aria-label="AegisReview home">
+    <span class="l-logo-mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
+    </span>
+    <span class="l-logo-text">AegisReview<em>AI</em></span>
+  </a>
+  <nav class="l-links" id="l-links" aria-label="Primary">
+    <span class="l-bead" id="l-bead" aria-hidden="true"></span>
+    <a href="/#vulnerabilities">Vulnerabilities</a>
+    <a href="/#workflow">How it scans</a>
+    <a href="/features">Features</a>
+    <a href="/#languages">Languages</a>
+    <a href="/#faq">FAQ</a>
+  </nav>
+  <div class="l-nav-cta">
+    <a class="l-btn ghost" href="/app">Sign in</a>
+    <a class="l-btn solid" href="/app">Get started</a>
+    <button class="l-burger" id="l-burger" aria-label="Menu" aria-expanded="false">
+      <span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+
+<section class="l-section l-page-head">
+  <div class="l-kicker">Source code security</div>
+  <h1 class="l-h1">Find the flaw in the code,<br><span class="grad">not in production.</span></h1>
+  <p class="l-sub">A working guide for developers: which vulnerability classes
+    actually matter, how static analysis finds them in source code, and what a
+    secure-code review should ask before every merge.</p>
+</section>
+
+<section class="l-section">
+  <div class="l-head">
+    <div class="l-kicker">Why source code security</div>
+    <h2>Most breaches start<br><span class="grad">as a line of code.</span></h2>
+  </div>
+  <div class="l-prose">
+    <p>Application-layer flaws — injection, broken access control, insecure
+      design — dominate incident reports year after year, and almost all of
+      them are visible in the source if someone or something looks at the right
+      place at the right time. Source code security analysis is the practice of
+      reviewing and mechanically scanning code for those flaws before it ships:
+      humans bring context, static analysis brings consistency, and CI brings
+      the enforcement.</p>
+    <p>The guide below maps the classes we see most often to how a SAST tool
+      like AegisReview AI detects them. For the pipeline itself, read
+      <a href="/how-it-works">how static security analysis works</a>.</p>
+  </div>
+</section>
+
+<section class="l-section" id="classes">
+  <div class="l-head">
+    <div class="l-kicker">Vulnerability classes</div>
+    <h2>What secure code<br><span class="grad">review keeps catching.</span></h2>
+  </div>
+  <div class="l-feat-grid">
+    <article class="l-feat">
+      <h3>SQL injection</h3>
+      <p>Untrusted input concatenated into a query string. Detected by tracing
+        request data to SQL sinks; the fix is parameterised queries. CWE-89,
+        OWASP A03.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Cross-site scripting (XSS)</h3>
+      <p>User-controlled data rendered into HTML without encoding. Taint paths
+        reach template sinks; fix with contextual output encoding. CWE-79.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Hardcoded secrets</h3>
+      <p>API keys, passwords and tokens committed to the repository. Pattern
+        and entropy checks flag them; rotate the credential, then move it to
+        environment configuration. CWE-798.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Command injection</h3>
+      <p>Input reaching <code>shell</code>-style execution sinks. Avoid shell
+        interpolation entirely; pass argument arrays. CWE-78, OWASP A03.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Server-side request forgery</h3>
+      <p>Application fetches a URL supplied by the user, exposing internal
+        services. Validate against an allowlist; never trust the client.
+        CWE-918, OWASP A10.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Path traversal</h3>
+      <p><code>../</code> sequences in file paths escaping the intended
+        directory. Canonicalise and constrain paths to a root. CWE-22.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Insecure deserialisation</h3>
+      <p>Untrusted data deserialised into executable object graphs. Avoid
+        deserialising attacker-controlled payloads; use data-only formats.
+        CWE-502, OWASP A08.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Weak cryptography</h3>
+      <p>Broken ciphers, static IVs, MD5/SHA1 for passwords, predictable
+        randomness. Use vetted libraries and modern password hashing.
+        CWE-327 / CWE-330.</p>
+    </article>
+    <article class="l-feat">
+      <h3>Broken access control</h3>
+      <p>Endpoints trusting the client for identity or role. Enforce
+        permissions server-side on every request — the pattern AegisReview's
+        own four-role RBAC follows. CWE-639, OWASP A01.</p>
+    </article>
+  </div>
+</section>
+
+<section class="l-section">
+  <div class="l-head">
+    <div class="l-kicker">Practical checklist</div>
+    <h2>Before every merge.</h2>
+  </div>
+  <div class="l-prose">
+    <ul>
+      <li>Run static analysis in CI and treat a new critical finding as a
+        failed build — <code>--max-critical 0</code> is a one-line policy.</li>
+      <li>Never commit credentials. If a key appears in a diff, rotate it
+        first and clean history second.</li>
+      <li>Parameterise every query; encode every output; validate every
+        path and URL against an allowlist.</li>
+      <li>Keep secrets in environment configuration, never in source — the
+        deterministic engine flags them for a reason.</li>
+      <li>Read the evidence, not just the severity: a finding with a real
+        source → sink trace is a defect you can verify in seconds.</li>
+      <li>Export SARIF and wire GitHub code scanning so findings live where
+        the review happens.</li>
+    </ul>
+    <p>Standards this guide aligns with: the
+      <a href="https://owasp.org/www-project-top-ten/" target="_blank" rel="noopener">OWASP Top 10</a>
+      and the CWE classification maintained by
+      <a href="https://cwe.mitre.org/" target="_blank" rel="noopener">MITRE</a>.
+      AegisReview AI maps findings to 43 CWE classes across its 53 rules.</p>
+  </div>
+</section>
+
+<section class="l-section l-cta-band" style="max-width:1240px;">
+  <h2>Turn the checklist<br><span class="grad">into a pipeline.</span></h2>
+  <p>Upload a project and see which of these classes already exist in your
+    codebase — with evidence, score and fixes.</p>
+  <div class="l-cta">
+    <a class="l-btn solid xl" href="/app">Open AegisReview
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </a>
+    <a class="l-btn ghost xl" href="/how-it-works">How it works</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="l-footer">
+  <div class="l-foot-top">
+    <a class="l-logo" href="/">
+      <span class="l-logo-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+      <span class="l-logo-text">AegisReview<em>AI</em></span>
+    </a>
+    <nav aria-label="Footer">
+      <a href="/app">Open app</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/security-guide">Security guide</a>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
+      <a href="/docs">API docs</a>
+      <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+  <div class="l-foot-bot">
+    <span>© 2026 AegisReview AI — deterministic static security analysis.</span>
+    <span class="mono">53 rules · 22 languages · SARIF 2.1.0</span>
+  </div>
+</footer>
+
+<script src="/static/js/landing.js"></script>
+</body>
+</html>
