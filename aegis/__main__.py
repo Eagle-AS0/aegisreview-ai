@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("path", nargs="?", help="file or directory to scan")
     ap.add_argument("-f", "--format", default="text",
-                    choices=["text", "json", "sarif", "markdown", "md", "html"],
+                    choices=["text", "json", "sarif", "markdown", "md", "html", "pdf"],
                     help="output format (default: text)")
     ap.add_argument("-o", "--output", help="write report to this file instead of stdout")
     ap.add_argument("--max-critical", type=int, default=None, help="exit 1 if exceeded")

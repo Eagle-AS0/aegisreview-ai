@@ -1,8 +1,8 @@
 # AegisReview AI
 
 **Deterministic static security analysis for source code** — 53 rules across 22
-languages, real data-flow traces, a 0–100 risk score, SARIF export and a CI
-gate that can block a merge. Four role-based dashboards (Admin, User,
+languages, real data-flow traces, a 0–100 risk score, HTML/Markdown/JSON/
+SARIF/PDF export and a CI gate that can block a merge. Four role-based dashboards (Admin, User,
 Developer, Support) wrap the engine in a production-style security operations
 console.
 
@@ -35,6 +35,7 @@ this repository:
 | [09 — Troubleshooting](docs/09-troubleshooting.md) | Login, scan, report, database and deployment problems — with real fixes |
 | [10 — Dashboards guide](docs/10-dashboards-guide.md) | How to use each of the four role workspaces |
 | [11 — Authentication setup](docs/11-auth-setup.md) | Password, Google/GitHub/Microsoft/Apple sign-in, e-mail reset & verification, env vars, redirect URIs, test results |
+| [12 — Redesign, auth flow & operations](docs/12-redesign-auth-and-operations.md) | Audit findings, clean login/signup design, remember-me storage, PDF reports, deployment & remaining configuration |
 
 Project reports from earlier phases:
 [FINAL_REPORT.md](docs/FINAL_REPORT.md) ·
@@ -85,28 +86,25 @@ pip install -r requirements.txt
 python run.py            # landing page at http://localhost:8000/ · app at /app
 ```
 
-Sign in with a seeded demo account — the login screen lists all four with
-one-click **Use** buttons (password `aegis-demo-2024`):
+Create the first account at `/app` (**Create one**, or `/app?mode=register`):
+on an empty database the first registered user automatically becomes the
+**administrator**. There are no demo accounts or shared passwords in the
+product — for local evaluation only you may set `SEED_DEMO=true`, which
+seeds demo users on first boot (never enable it in production).
 
-| Role | Email |
-|---|---|
-| Admin | `demo@aegis.dev` |
-| User | `user@aegis.dev` |
-| Developer | `developer@aegis.dev` |
-| Support | `support@aegis.dev` |
-
-The login screen explains what each role does; first sign-in shows a short
-welcome, and **Help & guide** in the sidebar documents scans, severity
-levels, reports and support. Local development uses a zero-config SQLite file (`aegis.db`); set
+The sign-in screen is deliberately minimal — logo, email, password,
+remember-me and forgot-password — and first sign-in shows a short welcome;
+**Help & guide** in the sidebar documents scans, severity levels, reports
+and support. Local development uses a zero-config SQLite file (`aegis.db`); set
 `DATABASE_URL` to a PostgreSQL URL to use Postgres instead.
 
 ## Testing
 
 ```bash
-python -m pytest            # 188 backend/API tests
-BASE_URL=http://127.0.0.1:8000 python deploy/e2e.py   # 72 end-to-end checks (uploads, ZIP scan,
-                                                       # reports, tickets, RBAC, assignment,
-                                                       # demo accounts, password reset)
+python -m pytest            # 226 backend/API tests (engine, auth, RBAC, reports incl. PDF, SEO)
+SEED_DEMO=true BASE_URL=http://127.0.0.1:8000 python deploy/e2e.py   # end-to-end checks against a
+                                                       # seeded local instance (uploads, ZIP scan,
+                                                       # reports, tickets, RBAC, password reset)
 ```
 
 Browser-level role tests (Playwright) verify each dashboard, the sidebar per

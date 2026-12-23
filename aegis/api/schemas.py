@@ -266,7 +266,7 @@ class LanguageOut(BaseModel):
 
 # ---------------------------------------------------------------- reports (PDF M13)
 class ReportIn(BaseModel):
-    format: Literal["html", "markdown", "json", "sarif"] = "html"
+    format: Literal["html", "markdown", "json", "sarif", "pdf"] = "html"
 
 
 class ReportOut(BaseModel):

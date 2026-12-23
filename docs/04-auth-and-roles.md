@@ -83,15 +83,17 @@ Stored in `users.role` (enum `UserRole`):
 
 ## Login experience
 
-The sign-in screen is two-column: the left side explains the product and
-**which account belongs to which role** (Admin / User / Developer / Support
-with one-line duties); the right side holds the form.
+The sign-in screen is a single minimal card: logo, email, password with a
+visibility toggle, remember-me, forgot-password link, and a switch to the
+registration form. There are deliberately **no demo accounts, shared
+passwords or technical security readouts** on it.
 
 - **Password visibility toggle** on the password field.
-- **Demo accounts panel** — one seeded account per role with one-click
-  *Use* (password `aegis-demo-2024`, documented in the README):
-  `demo@aegis.dev`, `user@aegis.dev`, `developer@aegis.dev`,
-  `support@aegis.dev`. Created idempotently by `seed_demo()` on boot.
+- **Remember me** — ticked sessions persist in `localStorage`; unticked
+  sessions live only in `sessionStorage` and end with the tab.
+- **Registration** (`Create one` / `/app?mode=register`) collects full name,
+  email, password (+ confirmation), an optional workspace role
+  (User / Developer / Support — never Admin) and a terms acceptance.
 - **Clear validation** — specific messages for invalid email, short
   password, missing name; server errors (e.g. "Incorrect email or
   password") are shown verbatim, never masked.
@@ -128,10 +130,11 @@ Two supported paths, neither exposing credentials in code or docs:
 1. **Fresh install with `ALLOW_REGISTRATION=true` and an empty user
    table** — the very first registered account automatically becomes
    `admin` (`register()` in `aegis/api/app.py`).
-2. **`SEED_DEMO=true`** (default in this deployment) — seeds the demo
-   admin plus the three demo role accounts on first boot.
+2. **`SEED_DEMO=true`** (local evaluation only, **off by default**) — seeds
+   demo accounts on first boot. Never enable it in production: it creates
+   accounts with a published password.
 
 After that, admins promote other accounts from **Users & roles**. Self-
-registration can only ever create `user` accounts: the register endpoint
-accepts no role field, and roles are re-checked from the database on every
-request — changing a role through a frontend request is impossible.
+registration accepts only `user`, `developer` or `support` (the schema
+rejects `admin` with 422), and roles are re-checked from the database on
+every request — changing a role through a frontend request is impossible.

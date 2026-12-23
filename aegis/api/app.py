@@ -790,8 +790,8 @@ def triage_finding(finding_id: str, payload: TriageIn, db: Db, user: CurrentUser
 @app.get("/api/scans/{scan_id}/export", tags=["scans"])
 def export_scan(scan_id: str, db: Db, user: CurrentUser, fmt: str = Query("html")):
     scan = accessible_scan(db, scan_id, user)
-    if fmt not in ("html", "json", "markdown", "md", "sarif"):
-        raise HTTPException(400, "Unsupported format — use html, json, markdown or sarif")
+    if fmt not in ("html", "json", "markdown", "md", "sarif", "pdf"):
+        raise HTTPException(400, "Unsupported format — use html, json, markdown, sarif or pdf")
     return _report_response(db, scan, user, fmt)
 
 
@@ -926,7 +926,7 @@ def project_health(project_id: str, db: Db, user: CurrentUser):
 # --------------------------------------------------------------------------- #
 def _report_response(db: Session, scan: Scan, user: User, fmt: str) -> Response:
     content, media = export_report(rebuild_result(scan), fmt, title=f"AegisReview — {scan.target}")
-    ext = {"sarif": "sarif", "json": "json", "markdown": "md", "md": "md"}.get(fmt, "html")
+    ext = {"sarif": "sarif", "json": "json", "markdown": "md", "md": "md", "pdf": "pdf"}.get(fmt, "html")
     db.add(
         Report(
             scan_id=scan.id, user_id=user.id,
@@ -1283,7 +1283,7 @@ def list_ai_recommendations(scan_id: str, db: Db, user: CurrentUser):
     return [AIRecommendationOut.model_validate(r) for r in rows]
 
 
-# --------------------------------------------------------------------------- #
+# ----------------------------------------------------------------------------- #
 # stats, rules, admin
 # --------------------------------------------------------------------------- #
 @app.get("/api/stats", response_model=StatsOut, tags=["insights"])

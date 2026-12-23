@@ -32,8 +32,10 @@ class Settings(BaseSettings):
     MAX_REPO_MB: int = 25
     ALLOW_REGISTRATION: bool = True
 
-    # demo data on first boot
-    SEED_DEMO: bool = True
+    # demo data on first boot. OFF by default: seeding accounts with a
+    # published password into production would hand anyone an admin login.
+    # Opt in explicitly (SEED_DEMO=true) for local evaluation only.
+    SEED_DEMO: bool = False
 
     # ------------------------------------------------------------------ #
     # OAuth providers (authorization-code flow, server-side only).

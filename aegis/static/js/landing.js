@@ -1,7 +1,11 @@
 /* ============================================================
    AegisReview AI — landing page interactions
-   Scroll reveals, sliding nav bead, FAQ accordion, count-ups,
-   sticky workflow step sync, hero preview parallax.
+   Intro panel, shader-ribbon hero (WebGL with canvas-2D
+   fallback), four independent track animations, spectrum
+   field, scroll reveals and nav. Every canvas animation is
+   registered with one rAF loop, paused off-screen via
+   IntersectionObserver, cleaned up on resize, and rendered
+   as a single static frame under prefers-reduced-motion.
    ============================================================ */
 (function () {
   "use strict";
@@ -13,73 +17,64 @@
     if (stored) document.documentElement.setAttribute("data-theme", stored);
   } catch (e) { /* storage unavailable — dark default */ }
 
-  /* ---------- scroll reveals ---------- */
+  /* ---------- intro panel ---------- */
+  var intro = document.getElementById("intro");
+  function dismissIntro() {
+    if (!intro || intro.dataset.done) return;
+    intro.dataset.done = "1";
+    intro.classList.add("done");
+    document.body.classList.remove("intro-active");
+    document.body.classList.add("ready");
+    var el = intro;
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 750);
+  }
+  if (intro && !reduce) {
+    document.body.classList.add("intro-active");
+    setTimeout(dismissIntro, 1550);
+    intro.addEventListener("pointerdown", dismissIntro, { once: true });
+    window.addEventListener("keydown", dismissIntro, { once: true });
+  } else {
+    if (intro && intro.parentNode) intro.parentNode.removeChild(intro);
+    document.body.classList.add("ready");
+  }
+
+  /* ---------- headline: character-by-character entrance (42ms steps) ---------- */
+  var headline = document.getElementById("hero-headline");
+  if (headline && !reduce) {
+    var text = headline.textContent.trim();
+    headline.textContent = "";
+    var wrap = document.createElement("span");
+    wrap.setAttribute("aria-hidden", "true");
+    text.split("").forEach(function (ch, i) {
+      var s = document.createElement("span");
+      s.className = "char";
+      s.textContent = ch === " " ? "\u00A0" : ch;
+      s.style.setProperty("--cd", (i * 42) + "ms");
+      wrap.appendChild(s);
+    });
+    headline.appendChild(wrap);
+  }
+
+  /* ---------- scroll reveals (once, threshold 0.16) ---------- */
   var revealEls = document.querySelectorAll("[data-reveal]");
-  if (reduce) {
+  if (reduce || !("IntersectionObserver" in window)) {
     revealEls.forEach(function (el) { el.classList.add("in"); });
-  } else if ("IntersectionObserver" in window) {
-    var io = new IntersectionObserver(function (entries) {
+  } else {
+    var rio = new IntersectionObserver(function (entries) {
       entries.forEach(function (en) {
-        if (en.isIntersecting) {
-          en.target.classList.add("in");
-          io.unobserve(en.target);
-        }
+        if (en.isIntersecting) { en.target.classList.add("in"); rio.unobserve(en.target); }
       });
     }, { threshold: 0.16, rootMargin: "0px 0px -8% 0px" });
-    revealEls.forEach(function (el) { io.observe(el); });
-  } else {
-    revealEls.forEach(function (el) { el.classList.add("in"); });
+    revealEls.forEach(function (el) { rio.observe(el); });
   }
 
-  /* ---------- animated count-ups ---------- */
-  function countUp(el) {
-    var target = parseInt(el.getAttribute("data-count"), 10) || 0;
-    if (reduce || target === 0) { el.textContent = String(target); return; }
-    var dur = 1400, t0 = null;
-    function step(t) {
-      if (!t0) t0 = t;
-      var p = Math.min((t - t0) / dur, 1);
-      var eased = 1 - Math.pow(1 - p, 3);
-      el.textContent = String(Math.round(target * eased));
-      if (p < 1) requestAnimationFrame(step);
-    }
-    requestAnimationFrame(step);
-  }
-  var counters = document.querySelectorAll("[data-count]");
-  if ("IntersectionObserver" in window) {
-    var cio = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) {
-        if (en.isIntersecting) { countUp(en.target); cio.unobserve(en.target); }
-      });
-    }, { threshold: 0.5 });
-    counters.forEach(function (el) { cio.observe(el); });
-  } else {
-    counters.forEach(countUp);
-  }
-
-  /* ---------- nav: scrolled state + sliding bead ---------- */
+  /* ---------- nav: scrolled state + mobile menu ---------- */
   var nav = document.getElementById("l-nav");
-  function onScroll() {
-    if (nav) nav.classList.toggle("scrolled", window.scrollY > 24);
-  }
-  onScroll();
-  window.addEventListener("scroll", onScroll, { passive: true });
+  function onScrollNav() { if (nav) nav.classList.toggle("scrolled", window.scrollY > 24); }
+  onScrollNav();
+  window.addEventListener("scroll", onScrollNav, { passive: true });
 
   var links = document.getElementById("l-links");
-  var bead = document.getElementById("l-bead");
-  if (links && bead && !reduce) {
-    links.addEventListener("pointermove", function (ev) {
-      var a = ev.target.closest("a");
-      if (!a) return;
-      var lr = links.getBoundingClientRect(), ar = a.getBoundingClientRect();
-      bead.style.width = ar.width + "px";
-      bead.style.transform = "translateX(" + (ar.left - lr.left - 4) + "px)";
-      bead.classList.add("on");
-    });
-    links.addEventListener("pointerleave", function () { bead.classList.remove("on"); });
-  }
-
-  /* ---------- mobile menu ---------- */
   var burger = document.getElementById("l-burger");
   if (burger && links) {
     burger.addEventListener("click", function () {
@@ -94,108 +89,338 @@
     });
   }
 
-  /* ---------- FAQ accordion ---------- */
-  document.querySelectorAll(".l-faq-item").forEach(function (item) {
-    var btn = item.querySelector("button");
-    if (!btn) return;
-    btn.addEventListener("click", function () {
-      var open = item.classList.toggle("open");
-      btn.setAttribute("aria-expanded", String(open));
+  /* ================================================================
+     Canvas animation registry
+     ================================================================ */
+  var DPR = Math.min(window.devicePixelRatio || 1, 1.75);
+  var anims = [];   // { el, draw(t, w, h), visible }
+  var rafId = null;
+
+  function fit(canvas) {
+    var w = canvas.clientWidth || canvas.parentElement.clientWidth || 300;
+    var h = canvas.clientHeight || canvas.parentElement.clientHeight || 150;
+    var cw = Math.round(w * DPR), ch = Math.round(h * DPR);
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    return { w: w, h: h };
+  }
+
+  function loop(ts) {
+    var t = ts / 1000;
+    var anyVisible = false;
+    anims.forEach(function (a) {
+      if (a.visible) { anyVisible = true; a.draw(t); }
+    });
+    rafId = anyVisible ? requestAnimationFrame(loop) : null;
+  }
+  function kick() { if (!rafId && !reduce) rafId = requestAnimationFrame(loop); }
+
+  function register(canvas, draw, rootEl) {
+    if (!canvas) return;
+    var entry = { el: canvas, draw: draw, visible: false };
+    anims.push(entry);
+    function renderStatic() {
+      var s = fit(canvas);
+      draw(0.0001, s);
+    }
+    entry.renderStatic = renderStatic;
+    if (reduce) { renderStatic(); return; }
+    if ("IntersectionObserver" in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          entry.visible = en.isIntersecting;
+          if (entry.visible) kick();
+        });
+      }, { threshold: 0.08 });
+      io.observe(rootEl || canvas);
+    } else {
+      entry.visible = true; kick();
+    }
+  }
+
+  /* ================================================================
+     Hero: WebGL sine ribbons (additive) with 2-D fallback
+     ================================================================ */
+  var heroCanvas = document.getElementById("hero-canvas");
+  var heroSection = document.querySelector(".l-hero");
+  var gl = null, glProg = null, glLoc = null;
+  if (heroCanvas && !reduce) {
+    try { gl = heroCanvas.getContext("webgl", { antialias: true, alpha: false }) || heroCanvas.getContext("experimental-webgl"); } catch (e) { gl = null; }
+  }
+  if (gl) {
+    var VERT = "attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }";
+    var FRAG = [
+      "precision highp float;",
+      "uniform vec2 u_res; uniform float u_t;",
+      "float ribbon(vec2 uv, float center, float amp, float freq, float speed, float phase, float width){",
+      "  float env = 0.62 + 0.38 * sin(uv.x * 2.4 - u_t * 0.32 + phase);",
+      "  float y = center + amp * sin(uv.x * freq + u_t * speed + phase) * env;",
+      "  float d = (uv.y - y) / width;",
+      "  return exp(-d * d);",
+      "}",
+      "void main(){",
+      "  vec2 uv = gl_FragCoord.xy / u_res;",
+      "  vec2 v = vec2(uv.x, 1.0 - uv.y);",
+      "  vec3 col = vec3(0.020, 0.024, 0.051);",
+      "  vec2 c = (v - vec2(0.5, 0.46)) * vec2(1.25, 1.9);",
+      "  col += vec3(0.10, 0.11, 0.26) * exp(-dot(c, c) * 2.1);",
+      "  float ends = smoothstep(0.0, 0.16, v.x) * smoothstep(1.0, 0.84, v.x);",
+      "  col += vec3(0.36, 0.36, 0.95) * ribbon(v, 0.60, 0.075, 6.3, 0.55, 0.0, 0.050) * 0.85 * ends;",
+      "  col += vec3(0.63, 0.40, 0.95) * ribbon(v, 0.475, 0.105, 4.4, 0.38, 2.1, 0.068) * 0.70 * ends;",
+      "  col += vec3(0.24, 0.79, 0.90) * ribbon(v, 0.355, 0.060, 8.2, 0.68, 4.0, 0.040) * 0.75 * ends;",
+      "  float vig = 1.0 - 0.55 * smoothstep(0.45, 1.05, length((v - vec2(0.5, 0.48)) * vec2(1.15, 1.45)));",
+      "  col *= vig;",
+      "  gl_FragColor = vec4(col, 1.0);",
+      "}"
+    ].join("\n");
+    function shader(type, src) {
+      var s = gl.createShader(type);
+      gl.shaderSource(s, src); gl.compileShader(s);
+      return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+    }
+    try {
+      var vs = shader(gl.VERTEX_SHADER, VERT), fs = shader(gl.FRAGMENT_SHADER, FRAG);
+      if (vs && fs) {
+        glProg = gl.createProgram();
+        gl.attachShader(glProg, vs); gl.attachShader(glProg, fs);
+        gl.linkProgram(glProg);
+        if (gl.getProgramParameter(glProg, gl.LINK_STATUS)) {
+          gl.useProgram(glProg);
+          var buf = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+          var loc = gl.getAttribLocation(glProg, "p");
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+          glLoc = { res: gl.getUniformLocation(glProg, "u_res"), t: gl.getUniformLocation(glProg, "u_t") };
+        } else { gl = null; }
+      } else { gl = null; }
+    } catch (e) { gl = null; }
+    if (!gl && heroCanvas) { /* fall through to the 2-D path below */ }
+  }
+
+  function drawHero2D(ctx, w, h, t) {
+    ctx.fillStyle = "#05060c";
+    ctx.fillRect(0, 0, w, h);
+    var glow = ctx.createRadialGradient(w * 0.5, h * 0.46, 0, w * 0.5, h * 0.46, Math.max(w, h) * 0.55);
+    glow.addColorStop(0, "rgba(88,92,200,0.20)");
+    glow.addColorStop(1, "rgba(88,92,200,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+    var ribbons = [
+      { c: 0.60, amp: 0.075, f: 6.3, s: 0.55, ph: 0.0, col: "99,102,241", lw: 26, a: 0.16 },
+      { c: 0.475, amp: 0.105, f: 4.4, s: 0.38, ph: 2.1, col: "167,139,250", lw: 34, a: 0.13 },
+      { c: 0.355, amp: 0.060, f: 8.2, s: 0.68, ph: 4.0, col: "34,211,238", lw: 18, a: 0.18 }
+    ];
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ribbons.forEach(function (r) {
+      [r.lw, 2.5].forEach(function (lw, pass) {
+        ctx.beginPath();
+        for (var x = -10; x <= w + 10; x += 6) {
+          var u = x / w;
+          var env = 0.62 + 0.38 * Math.sin(u * 2.4 - t * 0.32 + r.ph);
+          var y = h * r.c + Math.sin(u * r.f + t * r.s + r.ph) * env * h * r.amp;
+          if (x === -10) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.lineWidth = lw;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "rgba(" + r.col + "," + (pass === 0 ? r.a : Math.min(1, r.a + 0.55)) + ")";
+        ctx.stroke();
+      });
+    });
+    ctx.restore();
+    var vig = ctx.createRadialGradient(w * 0.5, h * 0.48, Math.min(w, h) * 0.42, w * 0.5, h * 0.48, Math.max(w, h) * 0.78);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(3,4,8,0.55)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  if (heroCanvas) {
+    if (gl && glProg) {
+      register(heroCanvas, function (t) {
+        var s = fit(heroCanvas);
+        gl.viewport(0, 0, heroCanvas.width, heroCanvas.height);
+        gl.uniform2f(glLoc.res, heroCanvas.width, heroCanvas.height);
+        gl.uniform1f(glLoc.t, t);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        void s;
+      }, heroSection);
+    } else {
+      var heroCtx = heroCanvas.getContext("2d");
+      if (heroCtx) {
+        register(heroCanvas, function (t) {
+          var s = fit(heroCanvas);
+          heroCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+          drawHero2D(heroCtx, s.w, s.h, reduce ? 1.4 : t);
+        }, heroSection);
+      }
+    }
+  }
+
+  /* ================================================================
+     Four-track engine tiles — one animation per tile
+     ================================================================ */
+  function trackBase(ctx, w, h) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#080a12";
+    ctx.fillRect(0, 0, w, h);
+  }
+  var trackDraws = {
+    /* 1 — travelling waveform */
+    wave: function (ctx, w, h, t) {
+      trackBase(ctx, w, h);
+      var mid = h / 2;
+      [[0, "rgba(99,102,241,0.92)", 1.8, 26], [2.2, "rgba(34,211,238,0.55)", 1.3, 18]].forEach(function (cfg) {
+        ctx.beginPath();
+        for (var x = 0; x <= w; x += 3) {
+          var u = x / w;
+          var y = mid + Math.sin(u * 9 - t * 2.1 + cfg[0]) * cfg[3] * (0.55 + 0.45 * Math.sin(u * 3.2 - t * 0.7 + cfg[0]))
+                  + Math.sin(u * 23 - t * 3.4 + cfg[0]) * 4;
+          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = cfg[1]; ctx.lineWidth = cfg[2]; ctx.stroke();
+      });
+      ctx.fillStyle = "rgba(226,231,245,0.5)";
+      for (var gx = 0; gx <= w; gx += w / 8) ctx.fillRect(gx, h - 12, 1, 5);
+    },
+    /* 2 — oscillating two-row block grid (taint propagation) */
+    blocks: function (ctx, w, h, t) {
+      trackBase(ctx, w, h);
+      var cols = 14, rows = 2, gap = 5;
+      var bw = (w - gap * (cols + 1)) / cols;
+      var base1 = h * 0.52, base2 = h * 0.86, maxH = h * 0.30;
+      for (var r = 0; r < rows; r++) {
+        for (var c = 0; c < cols; c++) {
+          var ph = c * 0.55 + r * 1.9;
+          var v = 0.5 + 0.5 * Math.sin(t * 1.9 + ph + Math.sin(t * 0.6 + c * 0.3) * 1.4);
+          var bh = 4 + v * maxH * (r === 0 ? 1 : 0.72);
+          var x = gap + c * (bw + gap);
+          var yBase = r === 0 ? base1 : base2;
+          var hot = v > 0.78;
+          ctx.fillStyle = r === 0
+            ? (hot ? "rgba(99,102,241,0.95)" : "rgba(99,102,241," + (0.25 + v * 0.5) + ")")
+            : (hot ? "rgba(34,211,238,0.85)" : "rgba(34,211,238," + (0.16 + v * 0.38) + ")");
+          ctx.beginPath();
+          ctx.rect(x, yBase - bh, bw, bh);
+          ctx.fill();
+        }
+      }
+    },
+    /* 3 — four horizontal lines, different frequencies (risk scoring) */
+    lines: function (ctx, w, h, t) {
+      trackBase(ctx, w, h);
+      var cfgs = [
+        { y: 0.24, f: 3.2, s: 1.1, a: 7, col: "99,102,241" },
+        { y: 0.42, f: 5.8, s: 1.7, a: 9, col: "167,139,250" },
+        { y: 0.60, f: 8.6, s: 2.4, a: 6, col: "34,211,238" },
+        { y: 0.78, f: 13.0, s: 3.1, a: 4, col: "148,163,184" }
+      ];
+      cfgs.forEach(function (cfg) {
+        ctx.beginPath();
+        for (var x = 0; x <= w; x += 3) {
+          var u = x / w;
+          var y = h * cfg.y + Math.sin(u * cfg.f * 2.2 + t * cfg.s) * cfg.a + Math.sin(u * cfg.f * 5.1 - t * cfg.s * 1.6) * cfg.a * 0.35;
+          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = "rgba(" + cfg.col + ",0.9)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      });
+    },
+    /* 4 — circular ring with sweeping arc and centre dot (verification loop) */
+    ring: function (ctx, w, h, t) {
+      trackBase(ctx, w, h);
+      var cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.34;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(148,163,184,0.22)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      var start = t * 0.9 - Math.PI / 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, start, start + 1.9);
+      ctx.strokeStyle = "#6366f1";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3 + Math.sin(t * 2.4) * 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = "#22d3ee";
+      ctx.fill();
+    }
+  };
+
+  document.querySelectorAll(".track-canvas").forEach(function (canvas) {
+    var kind = canvas.getAttribute("data-track");
+    var draw = trackDraws[kind];
+    if (!draw) return;
+    var ctx2d = canvas.getContext("2d");
+    if (!ctx2d) return;
+    register(canvas, function (t) {
+      var s = fit(canvas);
+      ctx2d.setTransform(DPR, 0, 0, DPR, 0, 0);
+      draw(ctx2d, s.w, s.h, reduce ? 1.2 : t);
     });
   });
 
-  /* ---------- sticky workflow: sync visual to step in view ---------- */
-  var wfSteps = document.querySelectorAll(".wf-step");
-  var wfScreens = document.querySelectorAll(".wf-screen");
-  if (wfSteps.length && wfScreens.length && "IntersectionObserver" in window) {
-    function setStep(n) {
-      wfScreens.forEach(function (s) {
-        s.classList.toggle("on", s.getAttribute("data-step") === String(n));
-      });
-      wfSteps.forEach(function (s) {
-        s.classList.toggle("active", s.getAttribute("data-step") === String(n));
-      });
-    }
-    setStep(0);
-    var wio = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) {
-        if (en.isIntersecting) setStep(en.target.getAttribute("data-step"));
-      });
-    }, { threshold: 0.55, rootMargin: "-18% 0px -32% 0px" });
-    wfSteps.forEach(function (s) { wio.observe(s); });
-  } else if (wfScreens.length) {
-    wfScreens[0].classList.add("on");
-  }
-
-  /* ---------- 2.5D motion: hero depth parallax + preview tilt ----------
-     Three depth planes follow the pointer (far grid → mid orbs → near
-     text) while the product window tilts in3D and settles from a deeper
-     angle as it scrolls into view. Transform/opacity only, rAF-lerped,
-     desktop pointers only, fully disabled under prefers-reduced-motion. */
-  var hero = document.querySelector(".l-hero");
-  var preview = document.getElementById("l-preview");
-  var fine = window.matchMedia("(pointer: fine)").matches;
-
-  if (!reduce && (hero || preview)) {
-    var mx = 0, my = 0, tmx = 0, tmy = 0;          // hero pointer (−0.5…0.5)
-    var trx = 0, tryY = 0, ttrx = 0, ttry = 0;      // preview tilt (deg)
-    var srx = 9;                                    // scroll settle (deg)
-    var raf = null;
-
-    function frame() {
-      mx += (tmx - mx) * 0.055;
-      my += (tmy - my) * 0.055;
-      trx += (ttrx - trx) * 0.085;
-      tryY += (ttry - tryY) * 0.085;
-      if (hero) {
-        hero.style.setProperty("--mx", mx.toFixed(4));
-        hero.style.setProperty("--my", my.toFixed(4));
-      }
-      if (preview) {
-        var win = preview.querySelector(".lp-window");
-        if (win) {
-          win.style.setProperty("--trx", trx.toFixed(3));
-          win.style.setProperty("--try", tryY.toFixed(3));
-          win.style.setProperty("--srx", srx.toFixed(3));
+  /* ================================================================
+     Spectrum field — 72 bars, one selected band, live Hz readout
+     ================================================================ */
+  var specCanvas = document.getElementById("spectrum-canvas");
+  var hzEl = document.getElementById("spectrum-hz");
+  if (specCanvas) {
+    var sctx = specCanvas.getContext("2d");
+    if (sctx) {
+      var lastHz = "";
+      register(specCanvas, function (t) {
+        var s = fit(specCanvas);
+        var w = s.w, h = s.h;
+        sctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        sctx.clearRect(0, 0, w, h);
+        sctx.fillStyle = "#080a12";
+        sctx.fillRect(0, 0, w, h);
+        var N = 72;
+        var scanT = reduce ? 0.8 : t;
+        var centre = 34 + Math.sin(scanT * 0.16) * 15;      // selected-band centre sweeps slowly
+        var half = 4.5;                                      // 9-bar selected band
+        var baseY = h - 34, topY = 18;
+        var slot = w / N;
+        var barW = Math.max(2, slot - 2.5);
+        for (var i = 0; i < N; i++) {
+          var env = Math.exp(-Math.pow((i - 30) / 15, 2)) * 0.78
+                  + Math.exp(-Math.pow((i - 53) / 9, 2)) * 0.42 + 0.07;
+          var lvl = env * (0.72 + 0.22 * Math.sin(scanT * 1.3 + i * 0.55) + 0.11 * Math.sin(scanT * 3.1 + i * 1.7));
+          lvl = Math.max(0.04, Math.min(1, lvl));
+          var bh = lvl * (baseY - topY);
+          var x = i * slot + (slot - barW) / 2;
+          var selected = Math.abs(i - centre) <= half;
+          sctx.fillStyle = selected ? "#6366f1" : "rgba(148,163,255,0.20)";
+          sctx.fillRect(x, baseY - bh, barW, bh);
         }
-      }
-      var settled = Math.abs(tmx - mx) < 0.001 && Math.abs(tmy - my) < 0.001 &&
-                    Math.abs(ttrx - trx) < 0.03 && Math.abs(ttry - tryY) < 0.03;
-      raf = settled ? null : requestAnimationFrame(frame);
-    }
-    function kick() { if (!raf) raf = requestAnimationFrame(frame); }
-
-    if (hero && fine) {
-      hero.addEventListener("pointermove", function (ev) {
-        var r = hero.getBoundingClientRect();
-        tmx = (ev.clientX - r.left) / r.width - 0.5;
-        tmy = (ev.clientY - r.top) / r.height - 0.5;
-        kick();
-      });
-      hero.addEventListener("pointerleave", function () { tmx = 0; tmy = 0; kick(); });
-    }
-
-    if (preview && fine) {
-      preview.addEventListener("pointermove", function (ev) {
-        var r = preview.getBoundingClientRect();
-        var x = (ev.clientX - r.left) / r.width - 0.5;
-        var y = (ev.clientY - r.top) / r.height - 0.5;
-        ttrx = -y * 5;    // ±2.5° pitch
-        ttry = x * 8;     // ±4° yaw
-        kick();
-      });
-      preview.addEventListener("pointerleave", function () { ttrx = 0; ttry = 0; kick(); });
-    }
-
-    if (preview) {
-      var settle = function () {
-        var r = preview.getBoundingClientRect();
-        var p = Math.min(Math.max(1 - r.top / (window.innerHeight * 0.95), 0), 1);
-        srx = 9 - p * 5;   // enters at 9°, settles to 4°
-        kick();
-      };
-      settle();
-      window.addEventListener("scroll", settle, { passive: true });
+        /* stroked marker around the selected band */
+        var mx = (centre - half - 0.5) * slot + 1;
+        var mw = (half * 2 + 1) * slot - 2;
+        sctx.strokeStyle = "rgba(129,140,248,0.95)";
+        sctx.lineWidth = 1.5;
+        sctx.strokeRect(mx, 10, mw, baseY - 10 + 12);
+        /* log-scale frequency of the band centre: 20 Hz – 20 kHz */
+        var freq = 20 * Math.pow(1000, centre / (N - 1));
+        var label = freq >= 1000 ? (freq / 1000).toFixed(2) + " kHz" : Math.round(freq) + " Hz";
+        if (hzEl && label !== lastHz) { lastHz = label; hzEl.textContent = label; }
+      }, specCanvas.parentElement);
     }
   }
+
+  /* ---------- resize: refit every canvas; static redraw if reduced ---------- */
+  var resizeTimer = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      anims.forEach(function (a) { if (a.renderStatic) a.renderStatic(); });
+      kick();
+    }, 120);
+  }, { passive: true });
+
+  kick();
 })();
