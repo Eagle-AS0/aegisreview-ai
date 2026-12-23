@@ -459,6 +459,31 @@ if settings.DATABASE_URL.startswith("sqlite"):
         cursor.close()
 
 
+def _ensure_indexes() -> None:
+    """Performance indexes for the admin/overview query paths.
+
+    ``create_all`` adds indexes only when a table is first created, so
+    databases from earlier versions never gained these. IF NOT EXISTS is
+    supported by both PostgreSQL and SQLite and is a no-op when present.
+    """
+    wanted = (
+        ("users", "role", "ix_users_role"),
+        ("scans", "status", "ix_scans_status"),
+        ("support_tickets", "status", "ix_support_tickets_status"),
+    )
+    tables = set(inspect(engine).get_table_names())
+    with engine.begin() as conn:
+        for table, column, name in wanted:
+            if table not in tables:
+                continue
+            try:
+                conn.exec_driver_sql(
+                    f'CREATE INDEX IF NOT EXISTS "{name}" ON "{table}" ("{column}")'
+                )
+            except ProgrammingError:
+                pass  # concurrent cold start created it first
+
+
 def init_db() -> None:
     """Create tables and apply additive migrations.
 
@@ -471,6 +496,7 @@ def init_db() -> None:
         try:
             Base.metadata.create_all(bind=engine)
             _ensure_schema()
+            _ensure_indexes()
             return
         except ProgrammingError as exc:  # duplicate DDL from a racing instance
             last = exc
