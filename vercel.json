@@ -9,5 +9,16 @@
       "maxDuration": 300,
       "includeFiles": "{aegis/static/**,aegis/pages/**,samples/**}"
     }
-  }
+  },
+  "headers": [
+    {
+      "source": "/static/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=86400"
+        }
+      ]
+    }
+  ]
 }

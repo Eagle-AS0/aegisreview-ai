@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, or_
@@ -29,6 +30,7 @@ from ..db import (
     Project,
     ProjectFile,
     ProjectHealthScore,
+    OAuthCode,
     Report,
     Scan,
     ScanStatus,
@@ -140,9 +142,10 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=200)
 
 # multi-factor sign-in: OAuth providers + e-mail flows (docs/11-auth-setup.md)
 from .auth_email import email_ready, router as auth_email_router  # noqa: E402
@@ -515,10 +518,37 @@ def register(payload: RegisterIn, db: Db, request: Request):
     )
 
 
+# --- login failure rate limiting (per process; cleared on success) ---
+_login_failures: dict[tuple[str, str], list[float]] = {}
+_LOGIN_WINDOW = 60.0
+_LOGIN_MAX_FAILURES = 10
+
+
+def _login_blocked(key: tuple[str, str]) -> bool:
+    now = time.time()
+    stamps = [t for t in _login_failures.get(key, []) if now - t < _LOGIN_WINDOW]
+    _login_failures[key] = stamps
+    return len(stamps) >= _LOGIN_MAX_FAILURES
+
+
+def _record_login_failure(key: tuple[str, str]) -> None:
+    if len(_login_failures) > 5000:  # bound memory under credential-stuffing spray
+        _login_failures.clear()
+    _login_failures.setdefault(key, []).append(time.time())
+
+
+def _clear_login_failures(key: tuple[str, str]) -> None:
+    _login_failures.pop(key, None)
+
+
 @app.post("/api/auth/login", response_model=TokenOut, tags=["auth"])
 def login(payload: LoginIn, db: Db, request: Request):
+    _rl_key = (request.client.host if request.client else "unknown", payload.email.lower())
+    if _login_blocked(_rl_key):
+        raise HTTPException(429, "Too many failed sign-in attempts. Please wait a minute and try again.")
     user = db.query(User).filter(func.lower(User.email) == payload.email.lower()).first()
     if not user or not verify_password(payload.password, user.hashed_password):
+        _record_login_failure(_rl_key)
         log_action(db, None, "auth.login_failed",
                    f"Failed login for {payload.email.lower()}", request)
         db.commit()
@@ -531,6 +561,7 @@ def login(payload: LoginIn, db: Db, request: Request):
     if settings.REQUIRE_EMAIL_VERIFICATION and email_ready() and not user.email_verified:
         raise HTTPException(403, "Email not verified. Check your inbox for the "
                                  "verification link, or resend it from the sign-in page.")
+    _clear_login_failures(_rl_key)
     log_action(db, user, "auth.login", f"Signed in as {user.email}", request)
     db.commit()
     return TokenOut(
@@ -1328,9 +1359,36 @@ def list_rules():
     ]
 
 
+@app.get("/api/admin/settings", tags=["admin"])
+def admin_settings(db: Db, _: AdminUser):
+    """Platform service status for the Admin Panel. Booleans/names only —
+    API keys, SMTP password and the database URL are never exposed."""
+    return {
+        "engine_version": ENGINE_VERSION,
+        "rules": len(RULES),
+        "languages_enabled": db.query(func.count(SupportedLanguage.id))
+        .filter(SupportedLanguage.enabled.is_(True)).scalar(),
+        "ai_configured": settings.ai_configured,
+        "ai_model": settings.AI_MODEL if settings.ai_configured else None,
+        "smtp_configured": settings.smtp_configured,
+        "registration_allowed": settings.ALLOW_REGISTRATION,
+        "database_engine": db.bind.dialect.name if db.bind is not None else "unknown",
+        "admin_exists": db.query(User).filter(User.role == UserRole.ADMIN).first() is not None,
+    }
+
+
 @app.get("/api/admin/overview", tags=["admin"])
 def admin_overview(db: Db, _: AdminUser):
+    severity_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+    for sev, n in db.query(Finding.severity, func.count(Finding.id)).group_by(Finding.severity).all():
+        key = str(sev.value if hasattr(sev, "value") else sev).lower()
+        if key in severity_counts:
+            severity_counts[key] = int(n)
     return {
+        "findings_critical": severity_counts["critical"],
+        "findings_high": severity_counts["high"],
+        "findings_medium": severity_counts["medium"],
+        "findings_low": severity_counts["low"],
         "users": db.query(func.count(User.id)).scalar(),
         "scans": db.query(func.count(Scan.id)).scalar(),
         "findings": db.query(func.count(Finding.id)).scalar(),
@@ -1394,8 +1452,13 @@ def admin_reports(db: Db, _: AdminUser):
         for r in rows
     ]
 @app.get("/api/admin/users", response_model=list[UserOut], tags=["admin"])
-def admin_list_users(db: Db, _: AdminUser):
-    rows = db.query(User).order_by(User.created_at.desc()).all()
+def admin_list_users(db: Db, _: AdminUser, limit: int = 500):
+    rows = (
+        db.query(User)
+        .order_by(User.created_at.desc())
+        .limit(max(1, min(limit, 2000)))
+        .all()
+    )
     return [UserOut.model_validate(u) for u in rows]
 
 
@@ -1435,6 +1498,49 @@ def admin_update_user(user_id: str, payload: AdminUserUpdate, db: Db,
     return UserOut.model_validate(target)
 
 
+@app.delete("/api/admin/users/{user_id}", status_code=204, tags=["admin"])
+def admin_delete_user(user_id: str, db: Db, admin: AdminUser, request: Request):
+    """Delete a user account and its owned data. Safeguards: never the
+    caller's own account, never the last admin. Audit-logged. Irreversible."""
+    target = db.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    if target.id == admin.id:
+        raise HTTPException(400, "You cannot delete your own account")
+    if target.role == UserRole.ADMIN and db.query(func.count(User.id)).filter(
+        User.role == UserRole.ADMIN
+    ).scalar() <= 1:
+        raise HTTPException(400, "Cannot delete the last admin account")
+    email = target.email
+    project_ids = [row[0] for row in db.query(Project.id).filter(Project.owner_id == target.id).all()]
+    scan_q = db.query(Scan.id).filter(Scan.owner_id == target.id)
+    if project_ids:
+        scan_q = scan_q.union(db.query(Scan.id).filter(Scan.project_id.in_(project_ids)))
+    scan_ids = [row[0] for row in scan_q.all()]
+    if scan_ids:
+        db.query(Finding).filter(Finding.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+        db.query(ProjectFile).filter(ProjectFile.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+        db.query(AIRecommendation).filter(AIRecommendation.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+        db.query(ProjectHealthScore).filter(ProjectHealthScore.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+        db.query(Report).filter(Report.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+        db.query(Scan).filter(Scan.id.in_(scan_ids)).delete(synchronize_session=False)
+    if project_ids:
+        db.query(ProjectFile).filter(ProjectFile.project_id.in_(project_ids)).delete(synchronize_session=False)
+        db.query(ProjectHealthScore).filter(ProjectHealthScore.project_id.in_(project_ids)).delete(synchronize_session=False)
+        db.query(Project).filter(Project.id.in_(project_ids)).delete(synchronize_session=False)
+    db.query(Report).filter(Report.user_id == target.id).delete(synchronize_session=False)
+    db.query(AIRecommendation).filter(AIRecommendation.user_id == target.id).delete(synchronize_session=False)
+    db.query(SupportTicket).filter(SupportTicket.creator_id == target.id).delete(synchronize_session=False)
+    db.query(SupportTicket).filter(SupportTicket.assigned_to_id == target.id).update(
+        {"assigned_to_id": None}, synchronize_session=False
+    )
+    db.query(SystemNotification).filter(SystemNotification.user_id == target.id).delete(synchronize_session=False)
+    db.query(OAuthCode).filter(OAuthCode.user_id == target.id).delete(synchronize_session=False)
+    db.delete(target)
+    log_action(db, admin, "admin.user_deleted", f"Deleted user {email}", request)
+    db.commit()
+
+
 @app.get("/api/admin/projects", tags=["admin"])
 def admin_list_projects(db: Db, _: AdminUser):
     rows = (
@@ -1452,6 +1558,27 @@ def admin_list_projects(db: Db, _: AdminUser):
         }
         for p, email, name in rows
     ]
+
+
+@app.delete("/api/admin/projects/{project_id}", status_code=204, tags=["admin"])
+def admin_delete_project(project_id: str, db: Db, admin: AdminUser, request: Request):
+    """Delete a project with its scans, findings and reports. Audit-logged."""
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    name = project.name
+    scan_ids = [row[0] for row in db.query(Scan.id).filter(Scan.project_id == project_id).all()]
+    if scan_ids:
+        db.query(Finding).filter(Finding.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+        db.query(ProjectFile).filter(ProjectFile.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+        db.query(AIRecommendation).filter(AIRecommendation.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+        db.query(ProjectHealthScore).filter(ProjectHealthScore.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+        db.query(Report).filter(Report.scan_id.in_(scan_ids)).delete(synchronize_session=False)
+        db.query(Scan).filter(Scan.id.in_(scan_ids)).delete(synchronize_session=False)
+    db.query(ProjectHealthScore).filter(ProjectHealthScore.project_id == project_id).delete(synchronize_session=False)
+    db.delete(project)
+    log_action(db, admin, "admin.project_deleted", f"Deleted project {name}", request)
+    db.commit()
 
 
 @app.get("/api/admin/scans", tags=["admin"])
@@ -1507,12 +1634,24 @@ def admin_list_tickets(db: Db, _: AdminUser):
 
 
 @app.get("/api/health", tags=["meta"])
-def health():
+def health(db: Db):
+    database_engine = "unknown"
+    admin_exists = False
+    try:
+        admin_exists = (
+            db.query(User).filter(User.role == UserRole.ADMIN).first() is not None
+        )
+        if db.bind is not None:
+            database_engine = db.bind.dialect.name
+    except Exception:
+        pass  # health stays up even if the DB is briefly unreachable
     return {
         "status": "ok",
         "version": settings.VERSION,
         "engine": ENGINE_VERSION,
         "rules": len(RULES),
+        "database_engine": database_engine,
+        "admin_exists": admin_exists,
         "time": datetime.now(timezone.utc).isoformat(),
     }
 
