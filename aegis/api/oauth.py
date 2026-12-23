@@ -28,7 +28,14 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-import httpx
+try:
+    import httpx
+    _HTTPX_MISSING = False
+except ImportError:  # pragma: no cover — app must boot even if the package
+    # install lagged; social sign-in answers an honest error instead of
+    # taking the whole site down (see token_exchange/fetch_identity guards)
+    httpx = None
+    _HTTPX_MISSING = True
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from jose import jwk as jose_jwk
@@ -162,6 +169,9 @@ def _pkce_challenge(verifier: str) -> str:
 # --------------------------------------------------------------------------- #
 def token_exchange(provider: str, code: str, verifier: str, redirect_uri: str) -> dict[str, Any]:
     """Authorization-code → tokens, directly with the provider over TLS."""
+    if _HTTPX_MISSING:
+        raise OAuthError("Social sign-in is unavailable on this deployment "
+                         "(server dependency missing: httpx).")
     meta = PROVIDERS[provider]
     client_id, client_secret = credentials(provider) or ("", "")
     data: dict[str, str] = {
@@ -188,6 +198,9 @@ def token_exchange(provider: str, code: str, verifier: str, redirect_uri: str) -
 
 def fetch_identity(provider: str, tokens: dict[str, Any]) -> dict[str, Any]:
     """Resolve {sub, email, email_verified, name} from the provider itself."""
+    if _HTTPX_MISSING:
+        raise OAuthError("Social sign-in is unavailable on this deployment "
+                         "(server dependency missing: httpx).")
     meta = PROVIDERS[provider]
     client_id, _ = credentials(provider) or ("", "")
     headers = {
@@ -274,6 +287,9 @@ def fetch_identity(provider: str, tokens: dict[str, Any]) -> dict[str, Any]:
 
 def _validate_apple_id_token(id_token: str, audience: str) -> dict[str, Any]:
     """Full JWKS signature validation for Apple identity tokens."""
+    if _HTTPX_MISSING:
+        raise OAuthError("Social sign-in is unavailable on this deployment "
+                         "(server dependency missing: httpx).")
     try:
         header = jose_jwt.get_unverified_header(id_token)
         jwks = httpx.get(PROVIDERS["apple"]["jwks"], timeout=20).json()
