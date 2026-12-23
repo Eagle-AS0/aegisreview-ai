@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str = "AegisReview"
     API_PREFIX: str = "/api"
-    VERSION: str = "2.0.0"
+    VERSION: str = "2.1.0"
 
     # Resolved after instantiation: explicit DATABASE_URL env → POSTGRES_URL
     # (Vercel Supabase integration) → absolute-path sqlite fallback. The
@@ -47,6 +47,17 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = ""
     ADMIN_NAME: str = "Admin"
     ADMIN_PASSWORD: str = ""
+
+    # Platform Super Admin (the owner). Set SUPER_ADMIN_EMAIL +
+    # SUPER_ADMIN_PASSWORD in the server environment (Vercel → Settings →
+    # Environment Variables → Production) and redeploy to promote/repair the
+    # owner account to role=super_admin. Never commit these values. No-op
+    # without a password. The Super Admin holds every platform permission and
+    # is the recovery account — keep it secure and consider removing the env
+    # vars after the password is set so panel changes persist.
+    SUPER_ADMIN_EMAIL: str = ""
+    SUPER_ADMIN_NAME: str = "Super Admin"
+    SUPER_ADMIN_PASSWORD: str = ""
 
     # ------------------------------------------------------------------ #
     # OAuth providers (authorization-code flow, server-side only).

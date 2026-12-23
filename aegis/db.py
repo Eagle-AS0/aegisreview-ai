@@ -41,16 +41,77 @@ class Base(DeclarativeBase):
 
 
 class UserRole(str, enum.Enum):
-    """Four roles per the PDF data-flow diagrams (Admin, User, Developer, Support).
+    """Platform roles. Stored in the DB as member *names*.
 
-    Stored in the DB as member *names* (USER/ADMIN/DEVELOPER/SUPPORT) — the
-    default SQLAlchemy Enum behaviour, matching rows written by earlier versions.
+    SUPER_ADMIN is the platform owner with every permission (see
+    ROLE_PERMISSIONS). ADMIN is a day-to-day operator holding a strict subset.
+    DEVELOPER / SUPPORT / USER are the lower tiers. Authorization is always
+    enforced server-side from this column in ``security.py`` — the browser
+    never asserts role or permissions.
     """
 
-    USER = "user"
+    SUPER_ADMIN = "super_admin"
     ADMIN = "admin"
     DEVELOPER = "developer"
     SUPPORT = "support"
+    USER = "user"
+
+
+# --------------------------------------------------------------------------- #
+# Role-based access control (RBAC)
+# --------------------------------------------------------------------------- #
+# Canonical platform permission set. Every Admin-only API in aegis/api/app.py
+# verifies the caller's role + permissions against this list via
+# security.require_permission — never trusting anything sent by the browser.
+ALL_PERMISSIONS: list[str] = [
+    "users.read", "users.create", "users.update", "users.delete", "users.suspend",
+    "projects.read", "projects.manage", "projects.delete",
+    "scans.read", "scans.manage",
+    "reports.read",
+    "tickets.manage",
+    "api.customers.manage", "api.keys.manage", "api.usage.read",
+    "platform.settings.manage",
+    "audit_logs.read",
+]
+
+ROLE_PERMISSIONS: dict[str, list[str]] = {
+    UserRole.SUPER_ADMIN.value: list(ALL_PERMISSIONS),
+    # ADMIN is the day-to-day operator. It holds every permission it needs
+    # to run the platform (this preserves the app's pre-existing admin
+    # behaviour), but three things stay Super-Admin-exclusive: creating new
+    # accounts (users.create), managing API customers (api.customers.manage),
+    # and granting/revoking the ADMIN and SUPER_ADMIN roles themselves.
+    UserRole.ADMIN.value: [
+        "users.read", "users.update", "users.delete", "users.suspend",
+        "projects.read", "projects.manage", "projects.delete",
+        "scans.read", "scans.manage",
+        "reports.read",
+        "tickets.manage",
+        "api.keys.manage", "api.usage.read",
+        "platform.settings.manage",
+        "audit_logs.read",
+    ],
+    UserRole.SUPPORT.value: ["tickets.manage", "users.read", "audit_logs.read"],
+    UserRole.DEVELOPER.value: [
+        "projects.read", "projects.manage", "scans.read", "scans.manage", "reports.read",
+    ],
+    UserRole.USER.value: [],
+}
+
+
+def permissions_for_role(role_value: str) -> set[str]:
+    """Permissions granted to a role (by its stored string value)."""
+    return set(ROLE_PERMISSIONS.get(role_value, []))
+
+
+def user_permissions(user: "User | None") -> set[str]:
+    """Effective permission set for a user (Super Admin always has all)."""
+    if user is None:
+        return set()
+    role_value = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if role_value == UserRole.SUPER_ADMIN.value:
+        return set(ALL_PERMISSIONS)
+    return permissions_for_role(role_value)
 
 
 class ScanStatus(str, enum.Enum):
@@ -258,6 +319,31 @@ class Finding(Base):
             return json.loads(self.evidence_json or "[]")
         except json.JSONDecodeError:
             return []
+
+
+# --------------------------------------------------------------------------- #
+# RBAC + platform configuration
+# --------------------------------------------------------------------------- #
+class RolePermission(Base):
+    """RBAC grant: a role holds a permission. Seeded from ROLE_PERMISSIONS."""
+
+    __tablename__ = "role_permissions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    role: Mapped[str] = mapped_column(String(16), index=True)
+    permission: Mapped[str] = mapped_column(String(64), index=True)
+
+
+class PlatformSetting(Base):
+    """Persisted platform toggles managed by the Super Admin."""
+
+    __tablename__ = "platform_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -535,6 +621,55 @@ def _ensure_indexes() -> None:
                 pass  # concurrent cold start created it first
 
 
+def _seed_role_permissions() -> None:
+    """Idempotently populate role_permissions from ROLE_PERMISSIONS."""
+    db = SessionLocal()
+    try:
+        if db.query(RolePermission).count() > 0:
+            return
+        db.add_all([
+            RolePermission(role=role, permission=perm)
+            for role, perms in ROLE_PERMISSIONS.items()
+            for perm in perms
+        ])
+        db.commit()
+    except ProgrammingError:
+        db.rollback()  # concurrent cold start beat us to it
+    finally:
+        db.close()
+
+
+# --------------------------------------------------------------------------- #
+# platform settings (Super-Admin managed toggles, persisted in Postgres)
+# --------------------------------------------------------------------------- #
+DEFAULT_PLATFORM_SETTINGS: dict[str, str] = {
+    "registration_allowed": "true",
+    "ai_enabled": "false",
+    "maintenance_mode": "false",
+}
+
+
+def get_setting(key: str, default: str | None = None) -> str:
+    try:
+        with SessionLocal() as sdb:
+            row = sdb.get(PlatformSetting, key)
+            if row is not None:
+                return row.value
+    except Exception:
+        pass
+    return DEFAULT_PLATFORM_SETTINGS.get(key, default if default is not None else "")
+
+
+def set_setting(key: str, value: str) -> None:
+    with SessionLocal() as sdb:
+        row = sdb.get(PlatformSetting, key)
+        if row is None:
+            sdb.add(PlatformSetting(key=key, value=value))
+        else:
+            row.value = value
+        sdb.commit()
+
+
 def init_db() -> None:
     """Create tables and apply additive migrations.
 
@@ -548,6 +683,7 @@ def init_db() -> None:
             Base.metadata.create_all(bind=engine)
             _ensure_schema()
             _ensure_indexes()
+            _seed_role_permissions()
             return
         except ProgrammingError as exc:  # duplicate DDL from a racing instance
             last = exc
@@ -603,7 +739,7 @@ def _ensure_schema() -> None:
             if labels:
                 typname = labels[0][0]
                 have = {row[1] for row in labels}
-                for label in ("DEVELOPER", "SUPPORT"):
+                for label in ("DEVELOPER", "SUPPORT", "SUPER_ADMIN"):
                     if label not in have:
                         # PG 12+ allows this in a transaction; the new label
                         # must not be *used* until after commit (it isn't).
