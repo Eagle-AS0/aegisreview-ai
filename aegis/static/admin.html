@@ -218,6 +218,7 @@
       <button type="button" class="tab" data-tab="projects">Projects</button>
       <button type="button" class="tab" data-tab="scans">Scans</button>
       <button type="button" class="tab" data-tab="tickets">Tickets</button>
+      <button type="button" class="tab" data-tab="api">API customers</button>
       <button type="button" class="tab" data-tab="logs">Activity log</button>
       <button type="button" class="tab" data-tab="settings">Settings</button>
     </nav>
@@ -449,6 +450,10 @@
       else if (currentTab === 'projects') renderProjects(await api('/admin/projects'));
       else if (currentTab === 'scans') { allScans = await api('/admin/scans'); renderScans(); }
       else if (currentTab === 'tickets') renderTickets(await api('/admin/tickets'));
+      else if (currentTab === 'api') {
+        var parts = await Promise.all([api('/admin/api-usage'), api('/admin/api-keys'), api('/admin/health')]);
+        renderApi(parts[0], parts[1], parts[2]);
+      }
       else if (currentTab === 'settings') renderSettings(await api('/admin/settings'));
       else renderLogs(await api('/admin/logs'));
     } catch (e) {
@@ -602,6 +607,58 @@
         status('Password reset. Share the new password with the user securely.');
       } catch (e) { status(e.message, true); }
     }
+  });
+
+  function renderApi(usage, keysData, health) {
+    var host = $('tab-body');
+    var cards = [
+      [usage.total_requests, 'API requests (lifetime)'],
+      [usage.requests_today, 'Requests today'],
+      [usage.active_keys, 'Active keys'],
+      [usage.total_keys, 'Total keys'],
+      [usage.customers, 'API customers'],
+      [usage.logged_requests, 'Logged calls']
+    ];
+    var statsHtml = '<div class="stats">' + cards.map(function (c) {
+      return '<div class="stat"><div class="num">' + esc(String(c[0])) + '</div><div class="lbl">' + esc(c[1]) + '</div></div>';
+    }).join('') + '</div>';
+    var topRows = (usage.top_keys || []).map(function (k) {
+      return '<tr><td>' + esc(k.key_prefix) + '… · ' + esc(k.name) + '</td><td>' + esc(k.owner_email) + '</td><td>' + esc(k.usage_count) + '</td></tr>';
+    });
+    var counts = health.counts || {};
+    var healthRows = [
+      ['Status', health.status], ['Engine', health.engine], ['Version', health.version],
+      ['Rules', health.rules], ['Database', health.database_engine],
+      ['Users', counts.users], ['Projects', counts.projects], ['Scans', counts.scans],
+      ['Findings', counts.findings], ['API keys', counts.api_keys],
+      ['Open tickets', counts.open_tickets], ['Audit log entries', counts.audit_log_entries]
+    ].map(function (r) {
+      return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(String(r[1])) + '</td></tr>';
+    });
+    var keyRows = (keysData.keys || []).map(function (k) {
+      var status = k.revoked ? '<span class="badge">Revoked</span>' : '<span class="badge ok">Active</span>';
+      var action = k.revoked ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-revoke-key="' + esc(k.id) + '">Revoke</button>';
+      return '<tr><td>' + esc(k.name) + '<div class="dim">' + esc(k.key_prefix) + '…</div></td>' +
+        '<td>' + esc(k.owner_email) + '</td><td>' + esc(k.usage_count) + '</td>' +
+        '<td>' + esc(k.last_used_at ? fmtDate(k.last_used_at) : 'never') + '</td>' +
+        '<td>' + status + '</td><td>' + action + '</td></tr>';
+    });
+    host.innerHTML = statsHtml +
+      '<h3 style="margin:20px 0 8px">Top API keys by usage</h3>' +
+      tableHtml(['Key', 'Customer', 'Requests'], topRows) +
+      '<h3 style="margin:20px 0 8px">API customers &amp; keys</h3>' +
+      tableHtml(['Key', 'Owner', 'Requests', 'Last used', 'Status', 'Action'], keyRows) +
+      '<h3 style="margin:20px 0 8px">System health</h3>' +
+      tableHtml(['Check', 'Value'], healthRows);
+  }
+
+  $('tab-body').addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('[data-revoke-key]') : null;
+    if (!btn) return;
+    if (!confirm('Revoke this API key? The customer will be rejected immediately.')) return;
+    api('/admin/api-keys/' + encodeURIComponent(btn.dataset.revokeKey), { method: 'DELETE' })
+      .then(function () { status('API key revoked.'); renderTab(); })
+      .catch(function (e) { status('Could not revoke key: ' + e.message, true); });
   });
 
   function renderProjects(projects) {

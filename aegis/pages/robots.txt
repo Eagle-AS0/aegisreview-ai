@@ -5,6 +5,7 @@ Allow: /
 Disallow: /app
 Allow: /api
 Disallow: /api/
+Disallow: /demo
 Disallow: /docs
 Disallow: /redoc
 Disallow: /openapi.json

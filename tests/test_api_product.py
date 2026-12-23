@@ -239,7 +239,7 @@ def test_cosmic_404_page(client):
     r = client.get("/definitely-not-a-page")
     assert r.status_code == 404
     assert "text/html" in r.headers["content-type"]
-    assert "Lost in the digital universe?" in r.text
+    assert "Lost in the Digital Universe?" in r.text
     assert "Return Home" in r.text and 'href="/app"' in r.text
     assert "prefers-reduced-motion" in r.text
 

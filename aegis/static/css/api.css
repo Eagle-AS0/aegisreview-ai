@@ -149,3 +149,16 @@
   .ap-js [data-reveal] { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; }
   .ap-js [data-reveal].in { opacity: 1; transform: none; }
 }
+
+/* documentation: language tabs + examples */
+.ap-tabs { display: flex; gap: 8px; margin: 0 0 18px; flex-wrap: wrap; }
+.ap-tab {
+  font-family: var(--mono); font-size: 12px; letter-spacing: .04em; cursor: pointer;
+  color: var(--text-dim); background: transparent; border: 1px solid var(--border);
+  border-radius: 999px; padding: 7px 16px;
+}
+.ap-tab.on { color: #0b0c14; background: var(--accent-bright); border-color: var(--accent-bright); font-weight: 600; }
+.ap-example { margin-bottom: 26px; }
+.ap-example h4 { margin: 0 0 10px; font-size: 16px; }
+.ap-example-note { color: var(--text-dim); font-size: 14px; line-height: 1.6; margin: 12px 0 0; }
+.ap-example .ap-code[hidden] { display: none; }

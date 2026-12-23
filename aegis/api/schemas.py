@@ -199,6 +199,7 @@ class StatsOut(BaseModel):
     languages: dict[str, int]
     rules_available: int
     files_scanned: int
+    remediation: dict[str, Any] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- support tickets (PDF M4)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import hashlib
+from functools import lru_cache
 import json
 import secrets
 import time
@@ -34,6 +35,7 @@ from ..db import (
     ProjectHealthScore,
     OAuthCode,
     ApiKey,
+    ApiRequestLog,
     Report,
     Scan,
     ScanStatus,
@@ -1173,11 +1175,33 @@ def _throttle_v1(user: User, key: ApiKey | None) -> None:
     calls.append(now)
 
 
+def _log_v1(db, user, key, request, action, scan_id=None, status=200) -> None:
+    """Record one authenticated /api/v1 call for usage history/analytics."""
+    try:
+        db.add(
+            ApiRequestLog(
+                user_id=user.id,
+                api_key_id=key.id if key is not None else None,
+                key_prefix=key.key_prefix if key is not None else None,
+                method=request.method,
+                path=request.url.path,
+                action=action,
+                scan_id=scan_id,
+                status_code=status,
+            )
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 @app.post("/api/v1/scans/snippet", response_model=ScanDetail, tags=["v1"])
 def v1_scan_snippet(payload: SnippetIn, db: Db, request: Request):
     user, key = _authenticate_v1(request, db)
     _throttle_v1(user, key)
-    return scan_snippet(payload, db, user)
+    detail = scan_snippet(payload, db, user)
+    _log_v1(db, user, key, request, "scan.create_snippet", detail.id)
+    return detail
 
 
 @app.post("/api/v1/scans/upload", response_model=ScanDetail, tags=["v1"])
@@ -1187,26 +1211,33 @@ async def v1_scan_upload(db: Db, request: Request,
                          language: str | None = Form(default=None)):
     user, key = _authenticate_v1(request, db)
     _throttle_v1(user, key)
-    return await scan_upload(db, user, request, file, project_id, language)
+    detail = await scan_upload(db, user, request, file, project_id, language)
+    _log_v1(db, user, key, request, "scan.create_upload", detail.id)
+    return detail
 
 
 @app.get("/api/v1/scans/{scan_id}", response_model=ScanDetail, tags=["v1"])
 def v1_get_scan(scan_id: str, db: Db, request: Request):
     user, _key = _authenticate_v1(request, db)
-    return get_scan(scan_id, db, user)
+    detail = get_scan(scan_id, db, user)
+    _log_v1(db, user, _key, request, "scan.read", scan_id)
+    return detail
 
 
 @app.get("/api/v1/scans/{scan_id}/findings", response_model=list[FindingOut], tags=["v1"])
 def v1_scan_findings(scan_id: str, db: Db, request: Request):
     user, _key = _authenticate_v1(request, db)
     scan = accessible_scan(db, scan_id, user)
+    _log_v1(db, user, _key, request, "scan.findings", scan_id)
     return [FindingOut.from_orm_finding(f) for f in scan.findings]
 
 
 @app.get("/api/v1/scans/{scan_id}/report", tags=["v1"])
 def v1_scan_report(scan_id: str, db: Db, request: Request, fmt: str = Query("json")):
     user, _key = _authenticate_v1(request, db)
-    return export_scan(scan_id, db, user, fmt)
+    response = export_scan(scan_id, db, user, fmt)
+    _log_v1(db, user, _key, request, "scan.report", scan_id)
+    return response
 
 
 @app.post("/api/v1/keys", response_model=ApiKeyCreatedOut, status_code=201, tags=["v1"])
@@ -1259,8 +1290,78 @@ def v1_usage(db: Db, request: Request):
     return {
         "total_requests": sum(k.usage_count or 0 for k in keys),
         "hourly_limit_per_key": _API_KEY_HOURLY_LIMIT,
+        "logged_requests": db.query(ApiRequestLog).filter(ApiRequestLog.user_id == user.id).count(),
+        "recent": [
+            {
+                "action": r.action, "method": r.method, "path": r.path,
+                "scan_id": r.scan_id, "key_prefix": r.key_prefix,
+                "status_code": r.status_code,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in db.query(ApiRequestLog)
+            .filter(ApiRequestLog.user_id == user.id)
+            .order_by(ApiRequestLog.created_at.desc())
+            .limit(20)
+            .all()
+        ],
         "keys": [ApiKeyOut.model_validate(k).model_dump(mode="json") for k in keys],
     }
+
+
+# --------------------------------------------------------------------------- #
+# public sample demo — real engine output over bundled samples, clearly
+# labelled as sample data (never presented as a user's own scan)
+# --------------------------------------------------------------------------- #
+_DEMO_SAMPLES = {
+    "web": ("Vulnerable Web App", "vulnerable-app"),
+    "javascript": ("Vulnerable JavaScript App", "demo-javascript"),
+}
+SAMPLES_DIR = BASE_DIR.parent / "samples"
+
+
+def _demo_sample(sample: str) -> tuple[str, Path]:
+    if sample not in _DEMO_SAMPLES:
+        raise HTTPException(
+            400, f"Unknown sample '{sample}'. Available: {', '.join(sorted(_DEMO_SAMPLES))}"
+        )
+    label, dirname = _DEMO_SAMPLES[sample]
+    return label, SAMPLES_DIR / dirname
+
+
+@lru_cache(maxsize=4)
+def _demo_result(sample: str):
+    _label, path = _demo_sample(sample)
+    return scan_path(path)
+
+
+@app.get("/api/demo", include_in_schema=False)
+def demo_scan(sample: str = Query("web")):
+    label, _path = _demo_sample(sample)
+    result = _demo_result(sample)
+    detail = result_to_transient_detail(result, label)
+    detail.id = f"demo-{sample}"
+    payload = detail.model_dump(mode="json")
+    payload["is_sample"] = True
+    payload["sample"] = sample
+    payload["sample_label"] = label
+    return payload
+
+
+@app.get("/api/demo/report", include_in_schema=False)
+def demo_report(sample: str = Query("web"), fmt: str = Query("pdf")):
+    label, _path = _demo_sample(sample)
+    if fmt.lower() not in ("html", "json", "markdown", "md", "sarif", "pdf"):
+        raise HTTPException(400, "Unsupported format — use html, json, markdown, sarif or pdf")
+    result = _demo_result(sample)
+    content, media_type = export_report(
+        result, fmt, title=f"Sample Security Review — {label} (demo data)"
+    )
+    ext = {"markdown": "md"}.get(fmt.lower(), fmt.lower())
+    return Response(
+        content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="aegis-sample-{sample}.{ext}"'},
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -1478,12 +1579,14 @@ def stats(db: Db, user: CurrentUser):
         for s in scans[-30:]
     ]
     sev = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+    triage: dict[str, int] = {}
     langs: dict[str, int] = {}
     top: dict[str, dict] = {}
     for s in scans:
         for k in sev:
             sev[k] += getattr(s, f"n_{k}")
         for f in s.findings:
+            triage[f.status] = triage.get(f.status, 0) + 1
             langs[f.language] = langs.get(f.language, 0) + 1
             row = top.setdefault(f.rule_id, {"rule_id": f.rule_id, "title": f.title, "count": 0})
             row["count"] += 1
@@ -1496,6 +1599,14 @@ def stats(db: Db, user: CurrentUser):
         languages=langs,
         rules_available=len(RULES),
         files_scanned=sum(s.files_scanned for s in scans),
+        remediation={
+            "total": sum(triage.values()),
+            "open": triage.get("open", 0),
+            "fixed": triage.get("fixed", 0),
+            "ignored": triage.get("ignored", 0),
+            "false_positive": triage.get("false-positive", 0),
+            "progress_pct": int(round(100 * triage.get("fixed", 0) / sum(triage.values()))) if triage else 0,
+        },
     )
 
 
@@ -1525,6 +1636,88 @@ def admin_settings(db: Db, _: AdminUser):
         "registration_allowed": settings.ALLOW_REGISTRATION,
         "database_engine": db.bind.dialect.name if db.bind is not None else "unknown",
         "admin_exists": db.query(User).filter(User.role == UserRole.ADMIN).first() is not None,
+    }
+
+
+@app.get("/api/admin/api-keys", tags=["admin"])
+def admin_api_keys(db: Db, user: AdminUser):
+    """Platform-wide API customer view: every key with its owning account."""
+    rows = (
+        db.query(ApiKey, User)
+        .join(User, ApiKey.user_id == User.id)
+        .order_by(ApiKey.created_at.desc())
+        .limit(500)
+        .all()
+    )
+    return {
+        "total": len(rows),
+        "keys": [
+            {
+                "id": k.id, "name": k.name, "key_prefix": k.key_prefix,
+                "revoked": bool(k.revoked), "usage_count": k.usage_count or 0,
+                "last_used_at": k.last_used_at.isoformat() if k.last_used_at else None,
+                "created_at": k.created_at.isoformat() if k.created_at else None,
+                "owner_id": u.id, "owner_email": u.email, "owner_name": u.full_name,
+            }
+            for k, u in rows
+        ],
+    }
+
+
+@app.delete("/api/admin/api-keys/{key_id}", status_code=204, tags=["admin"])
+def admin_revoke_api_key(key_id: str, db: Db, user: AdminUser, request: Request):
+    key = db.get(ApiKey, key_id)
+    if key is None:
+        raise HTTPException(404, "API key not found")
+    if not key.revoked:
+        key.revoked = True
+        log_action(db, user, "admin.api_key_revoked", f"Revoked API key {key.key_prefix}…", request)
+        db.commit()
+
+
+@app.get("/api/admin/api-usage", tags=["admin"])
+def admin_api_usage(db: Db, user: AdminUser):
+    """Aggregate API usage analytics for the Admin Panel."""
+    keys = db.query(ApiKey).all()
+    owners = {u.id: u.email for u in db.query(User).all()}
+    start_of_day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    top = sorted(keys, key=lambda k: -(k.usage_count or 0))[:5]
+    return {
+        "total_keys": len(keys),
+        "active_keys": sum(1 for k in keys if not k.revoked),
+        "customers": len({k.user_id for k in keys}),
+        "total_requests": sum(k.usage_count or 0 for k in keys),
+        "logged_requests": db.query(ApiRequestLog).count(),
+        "requests_today": db.query(ApiRequestLog).filter(ApiRequestLog.created_at >= start_of_day).count(),
+        "top_keys": [
+            {
+                "key_prefix": k.key_prefix, "name": k.name,
+                "usage_count": k.usage_count or 0,
+                "owner_email": owners.get(k.user_id, ""),
+            }
+            for k in top
+        ],
+    }
+
+
+@app.get("/api/admin/health", tags=["admin"])
+def admin_health(db: Db, user: AdminUser):
+    """Richer admin-only platform health (counts; no sensitive values)."""
+    return {
+        "status": "ok",
+        "version": settings.VERSION,
+        "engine": ENGINE_VERSION,
+        "rules": len(RULES),
+        "database_engine": db.bind.dialect.name if db.bind is not None else "unknown",
+        "counts": {
+            "users": db.query(User).count(),
+            "projects": db.query(Project).count(),
+            "scans": db.query(Scan).count(),
+            "findings": db.query(Finding).count(),
+            "api_keys": db.query(ApiKey).count(),
+            "open_tickets": db.query(SupportTicket).filter(SupportTicket.status == TicketStatus.OPEN).count(),
+            "audit_log_entries": db.query(SystemLog).count(),
+        },
     }
 
 
@@ -1956,7 +2149,7 @@ if STATIC_DIR.exists():
     # so no duplicate URL paths exist)
     # ------------------------------------------------------------------ #
     PAGES_DIR = BASE_DIR / "pages"
-    SEO_PAGES = ("features", "how-it-works", "security-guide", "about", "contact")
+    SEO_PAGES = ("features", "how-it-works", "security-guide", "about", "contact", "trust", "documentation")
 
     @app.get("/robots.txt", include_in_schema=False)
     def robots_txt():
@@ -1984,6 +2177,12 @@ if STATIC_DIR.exists():
             f"/{_page}", _make(_page), methods=["GET"], include_in_schema=False,
             response_class=HTMLResponse,
         )
+
+
+    @app.get("/demo", response_class=HTMLResponse, include_in_schema=False)
+    def demo_page():
+        """Public interactive sample demo (labelled sample data)."""
+        return (PAGES_DIR / "demo.html").read_text(encoding="utf-8")
 
 
     @app.get("/api", response_class=HTMLResponse, include_in_schema=False)

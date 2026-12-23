@@ -427,6 +427,29 @@ class ApiKey(Base):
     user = relationship("User", foreign_keys=[user_id])
 
 
+class ApiRequestLog(Base):
+    """One row per authenticated /api/v1 call (scan creates + reads)."""
+
+    __tablename__ = "api_request_log"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    api_key_id: Mapped[str | None] = mapped_column(
+        ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    key_prefix: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    method: Mapped[str] = mapped_column(String(8), default="GET")
+    path: Mapped[str] = mapped_column(String(255), default="")
+    action: Mapped[str] = mapped_column(String(64), default="")
+    scan_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    status_code: Mapped[int] = mapped_column(Integer, default=200)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+
 class ProjectHealthScore(Base):
     """PDF TOC/ER entity `project_health_scores`: score history per project."""
 

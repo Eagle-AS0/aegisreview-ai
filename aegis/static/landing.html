@@ -80,7 +80,7 @@
     <a href="#stats">Numbers</a>
     <a href="#faq">FAQ</a>
     <a href="/api">API</a>
-    <a href="/docs">Documentation</a>
+    <a href="/documentation">Documentation</a>
   </nav>
   <div class="l-nav-cta">
     <a class="l-btn ghost" href="/app">Sign in</a>
@@ -104,19 +104,19 @@
       <span>SAST</span><i></i><span>53 rules</span><i></i><span>22 languages</span><i></i><span>SARIF 2.1.0</span>
     </p>
 
-    <h1 class="l-h1" id="hero-headline" aria-label="Find the vulnerability before it finds production.">Find the vulnerability before it finds production.</h1>
+    <h1 class="l-h1" id="hero-headline" aria-label="Find Security Weaknesses Before They Reach Production.">Find Security Weaknesses Before They Reach Production.</h1>
 
     <p class="l-sub rise-in" style="--rd:.35s">
-      Upload your code. Get a clear security verdict — every finding
-      traced to its file and line, rated by severity, with the fix included.
+      Analyze your source code, discover security risks, understand their
+      impact, and get actionable remediation guidance.
     </p>
 
     <div class="l-cta rise-in" style="--rd:.5s">
       <a class="l-btn solid xl" href="/app?mode=register">
-        Start a security review
+        Start Security Review
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       </a>
-      <a class="l-btn ghost xl" href="#workflow">See how it scans</a>
+      <a class="l-btn ghost xl" href="/api">Explore Developer API</a>
     </div>
   </div>
 
@@ -284,6 +284,83 @@
 </section>
 
 <!-- ==================== 05 · FAQ ==================== -->
+
+  <!-- ============ EXAMPLE FINDINGS ============ -->
+  <section class="l-section" id="examples">
+    <div class="band-head" data-reveal>
+      <p class="band-eyebrow">Example findings</p>
+      <h2>Real output, from our sample project.</h2>
+      <p>The interactive demo runs the engine on a bundled, intentionally vulnerable sample. These are its actual findings — severity-rated, traced to file and line, with the fix included.</p>
+    </div>
+    <div class="l-feat-grid">
+      <article class="l-feat">
+        <span class="x-sev">Critical</span>
+        <h3>SQL injection via string-formatted query</h3>
+        <p><span class="mono">app/views.py:21 · CWE-89 · AEGIS-SQLI-001</span></p>
+        <p>User input is formatted directly into a SQL query. Parameterise the query — never interpolate input into SQL text.</p>
+      </article>
+      <article class="l-feat">
+        <span class="x-sev">Critical</span>
+        <h3>JWT verified with 'none' or without signature check</h3>
+        <p><span class="mono">app/auth.py:8 · CWE-347 · AEGIS-AUTH-003</span></p>
+        <p>Tokens are accepted without reliable signature verification, letting anyone forge a session. Verify with a pinned algorithm and key.</p>
+      </article>
+      <article class="l-feat">
+        <span class="x-sev">Critical</span>
+        <h3>High-entropy secret literal detected</h3>
+        <p><span class="mono">app/auth.py:4 · CWE-798 · AEGIS-SECRET-001</span></p>
+        <p>A credential is hardcoded in source. Reports mask the value — rotate it, load secrets from the environment, and purge it from history.</p>
+      </article>
+    </div>
+    <p class="x-center"><a class="l-btn solid" href="/demo">Open the interactive demo</a></p>
+  </section>
+
+  <!-- ============ DEVELOPER API ============ -->
+  <section class="l-section" id="developer-api">
+    <div class="band-head" data-reveal>
+      <p class="band-eyebrow">Developer API</p>
+      <h2>The same engine, as an API.</h2>
+      <p>Submit code, run scans, and retrieve findings and reports from CI, IDEs, or internal tools through a versioned REST API with API-key authentication.</p>
+    </div>
+    <pre class="x-code" data-reveal>curl -X POST https://aegisreview-ai.vercel.app/api/v1/scans/snippet \
+  -H "X-API-Key: ar_live_..." \
+  -H "Content-Type: application/json" \
+  -d '{"code": "...", "filename": "demo.py", "language": "python"}'</pre>
+    <div class="x-center">
+      <a class="l-btn solid" href="/api">Explore the Developer API</a>
+      <a class="l-btn ghost" href="/documentation">Read the documentation</a>
+    </div>
+  </section>
+
+  <!-- ============ GITHUB & CI/CD ============ -->
+  <section class="l-section" id="integrations">
+    <div class="band-head" data-reveal>
+      <p class="band-eyebrow">GitHub &amp; CI/CD</p>
+      <h2>Built for pipelines.</h2>
+    </div>
+    <div class="l-feat-grid">
+      <article class="l-feat"><h3>Scan any public repo by URL</h3><p>Paste a GitHub, GitLab, or Bitbucket repository URL — AegisReview shallow-clones it under strict size and time limits and reviews the code, no account connection required.</p></article>
+      <article class="l-feat"><h3>SARIF for GitHub code scanning</h3><p>Export findings as SARIF 2.1.0 and surface them natively in GitHub's security tab, alongside JSON, HTML, Markdown, and PDF reports.</p></article>
+      <article class="l-feat"><h3>Gate merges in GitHub Actions</h3><p>The dashboard's API &amp; CI view ships a ready Actions workflow: run the scan, fail the job when critical or high findings appear, and upload SARIF automatically.</p></article>
+    </div>
+  </section>
+
+  <!-- ============ PRICING SNAPSHOT ============ -->
+  <section class="l-section" id="pricing">
+    <div class="band-head" data-reveal>
+      <p class="band-eyebrow">Pricing</p>
+      <h2>Separate plans for the<br>Developer API.</h2>
+      <p>API access is a distinct product with its own keys, usage limits, and plans — Starter, Developer, Business, and Enterprise — configured per deployment. No online payment is processed on this deployment.</p>
+    </div>
+    <div class="x-price-grid">
+      <article class="l-feat x-price"><h3>Starter</h3><p class="x-price-val">Configured per deployment</p><p>Snippet &amp; file scans, findings with remediation, JSON/SARIF export.</p></article>
+      <article class="l-feat x-price"><h3>Developer</h3><p class="x-price-val">Configured per deployment</p><p>All report formats, API-key dashboard with usage tracking, multiple keys.</p></article>
+      <article class="l-feat x-price"><h3>Business</h3><p class="x-price-val">Configured per deployment</p><p>Team projects, admin-managed keys, audit log, higher limits.</p></article>
+      <article class="l-feat x-price"><h3>Enterprise</h3><p class="x-price-val">Custom</p><p>Deployment-specific configuration and limits. Talk to us.</p></article>
+    </div>
+    <p class="x-center"><a class="l-btn ghost" href="/api#pricing">See API pricing &amp; access</a></p>
+  </section>
+
 <section class="l-section" id="faq">
   <div class="band-head" data-reveal>
     <div class="band-eyebrow"><span>05</span><i></i><span>Questions</span></div>
@@ -377,7 +454,9 @@
     <a href="/about">About</a>
     <a href="/contact">Contact</a>
     <a href="/api">API</a>
-    <a href="/docs">API docs</a>
+    <a href="/documentation">Documentation</a>
+    <a href="/docs">API reference</a>
+    <a href="/trust">Trust &amp; Security</a>
     <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
   </nav>
 </footer>
