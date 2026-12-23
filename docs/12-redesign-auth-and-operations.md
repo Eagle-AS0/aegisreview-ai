@@ -157,9 +157,9 @@ for non-admins. The panel (overview stats, user role/activation/password
 management, projects, scans, tickets, activity log) uses its own token storage
 (`aegis.admin.tokens`), so panel sign-in does not affect a main-app session.
 
-Guaranteed admin account: set `ADMIN_EMAIL`, `ADMIN_NAME` and `ADMIN_PASSWORD`
-in the server environment (Vercel → Project → Settings → Environment
-Variables → Production). On boot the app creates that account with role ADMIN
+Guaranteed admin account: set `ADMIN_PASSWORD` in the server environment
+(Vercel → Project → Settings → Environment Variables → Production); optional
+`ADMIN_EMAIL`/`ADMIN_NAME` default to `admin@aegis.dev` / `Admin`. On boot the app creates that account with role ADMIN
 if it is missing, or promotes/activates it if present — without ever resetting
 an existing password. The values are never committed to the repository
 (placeholders only in `.env.example`). After changing environment variables,
