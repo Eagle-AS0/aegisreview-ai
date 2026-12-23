@@ -17,6 +17,20 @@
     });
   });
 
+  /* --- language tabs (documentation page); independent of motion prefs --- */
+  var tabBtns = document.querySelectorAll("[data-ap-tab]");
+  if (tabBtns.length) {
+    var tabPanels = document.querySelectorAll("[data-ap-panel]");
+    var activateTab = function (name) {
+      tabBtns.forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-ap-tab") === name); });
+      tabPanels.forEach(function (p) { p.hidden = p.getAttribute("data-ap-panel") !== name; });
+    };
+    tabBtns.forEach(function (b) {
+      b.addEventListener("click", function () { activateTab(b.getAttribute("data-ap-tab")); });
+    });
+    activateTab("curl");
+  }
+
   /* --- reveal on scroll (skipped entirely for reduced-motion users) --- */
   if (reduced || !("IntersectionObserver" in window)) return;
   document.documentElement.classList.add("ap-js");

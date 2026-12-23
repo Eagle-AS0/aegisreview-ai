@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Interactive Sample Demo — AegisReview AI</title>
+<meta name="description" content="Run the real AegisReview engine against bundled sample projects and explore real findings, remediation, and sample reports. All demo content is sample data.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/static/img/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/landing.css">
+<link rel="stylesheet" href="/static/css/demo.css">
+</head>
+<body class="landing">
+
+<header class="l-nav" id="l-nav">
+  <a class="l-logo" href="/" aria-label="AegisReview AI home">
+    <img class="l-logo-img" src="/static/img/logo-mark.png" alt="" width="32" height="32">
+    <span class="l-logo-text">AegisReview<em>AI</em></span>
+  </a>
+  <nav class="l-links" id="l-links" aria-label="Primary">
+    <a href="/">Home</a>
+    <a href="/features">Features</a>
+    <a href="/api">API</a>
+    <a href="/documentation">Documentation</a>
+  </nav>
+  <div class="l-nav-cta">
+    <a class="l-btn ghost" href="/app">Sign in</a>
+    <a class="l-btn solid" href="/app?mode=register">Scan your own code</a>
+    <button class="l-burger" id="l-burger" aria-label="Menu" aria-expanded="false">
+      <span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+
+  <section class="l-section demo-hero">
+    <p class="band-eyebrow">Interactive sample demo</p>
+    <h1 class="l-h1">A real scan,<br><span class="grad">on sample code.</span></h1>
+    <p class="l-sub">Pick a bundled sample project and watch the actual AegisReview engine analyse it. The progress shown is simulated; the findings are real engine output on intentionally vulnerable sample code — clearly sample data, never presented as a scan of your project.</p>
+  </section>
+
+  <section class="l-section demo-picker" aria-label="Choose a sample">
+    <div class="demo-samples">
+      <button type="button" class="demo-sample on" data-sample="web">
+        <span class="demo-sample-name">Vulnerable Web App</span>
+        <span class="demo-sample-meta">Python · PHP · C · YAML — injection, SSTI, auth &amp; hardcoded-secret sample</span>
+      </button>
+      <button type="button" class="demo-sample" data-sample="javascript">
+        <span class="demo-sample-name">Vulnerable JavaScript App</span>
+        <span class="demo-sample-meta">Node/browser — eval, DOM XSS, weak hashing, floating dependencies</span>
+      </button>
+    </div>
+
+    <div class="demo-run">
+      <button type="button" class="l-btn solid" id="demo-run-btn">Run sample scan</button>
+      <span class="demo-sample-badge">Sample data · not your code</span>
+    </div>
+
+    <div class="demo-progress" id="demo-progress" hidden>
+      <div class="demo-bar"><div class="demo-bar-fill" id="demo-bar-fill"></div></div>
+      <ol class="demo-stages" id="demo-stages">
+        <li data-stage>Parsing files</li>
+        <li data-stage>Running 53 deterministic rules</li>
+        <li data-stage>Correlating evidence</li>
+        <li data-stage>Scoring &amp; severity</li>
+      </ol>
+      <p class="demo-progress-note">Simulated progress — findings are computed by the real engine on the bundled sample.</p>
+    </div>
+
+    <div class="demo-error" id="demo-error" hidden>
+      <p>The sample scan could not be loaded. <button type="button" class="demo-retry" id="demo-retry">Try again</button></p>
+    </div>
+  </section>
+
+  <section class="l-section demo-results" id="demo-results" hidden>
+    <div class="band-head">
+      <p class="band-eyebrow">Sample results <span class="demo-sample-badge">Sample data</span></p>
+      <h2 id="demo-title">Findings</h2>
+      <p id="demo-summary"></p>
+    </div>
+
+    <div class="demo-stats" id="demo-stats"></div>
+    <div class="demo-sevbars" id="demo-sevbars" aria-label="Severity distribution"></div>
+    <p class="demo-affected" id="demo-affected"></p>
+
+    <div class="demo-findings" id="demo-findings"></div>
+
+    <div class="demo-reports">
+      <h3>Sample reports</h3>
+      <p>Generated from the same sample scan data above.</p>
+      <div class="demo-report-btns">
+        <a class="l-btn solid" id="rep-pdf" href="#">PDF report</a>
+        <a class="l-btn ghost" id="rep-html" href="#">HTML report</a>
+        <a class="l-btn ghost" id="rep-json" href="#">JSON</a>
+        <a class="l-btn ghost" id="rep-sarif" href="#">SARIF</a>
+      </div>
+    </div>
+
+    <div class="demo-cta">
+      <p>Like what the engine found? Scan your own code — free account, no code leaves the analysis sandbox retained.</p>
+      <a class="l-btn solid" href="/app?mode=register">Start your first review</a>
+      <a class="l-btn ghost" href="/trust">How we handle code</a>
+    </div>
+  </section>
+
+</main>
+
+<footer class="l-footer">
+  <div class="l-foot-top">
+    <a class="l-logo" href="/">
+      <img class="l-logo-img" src="/static/img/logo-mark.png" alt="" width="32" height="32">
+      <span class="l-logo-text">AegisReview<em>AI</em></span>
+    </a>
+    <nav aria-label="Footer">
+      <a href="/app">Open app</a>
+      <a href="/features">Features</a>
+      <a href="/api">API</a>
+      <a href="/documentation">Documentation</a>
+      <a href="/trust">Trust &amp; Security</a>
+      <a href="/contact">Contact</a>
+    </nav>
+  </div>
+  <div class="l-foot-bot">
+    <span>© 2026 AegisReview AI — deterministic static security analysis.</span>
+    <span class="mono">Sample demo · bundled vulnerable projects</span>
+  </div>
+</footer>
+
+<script src="/static/js/landing.js"></script>
+<script src="/static/js/demo.js"></script>
+</body>
+</html>

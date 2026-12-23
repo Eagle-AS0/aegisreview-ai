@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Developer Documentation — AegisReview API</title>
+<meta name="description" content="Getting started with the AegisReview Developer API: authentication, API keys, endpoints, parameters, cURL/JavaScript/Python examples, errors, and rate limits.">
+<link rel="canonical" href="https://aegisreview-ai.vercel.app/documentation">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Developer Documentation — AegisReview API">
+<meta property="og:description" content="Authenticate, create API keys, submit scans, and retrieve findings and reports via /api/v1.">
+<meta property="og:url" content="https://aegisreview-ai.vercel.app/documentation">
+<meta property="og:image" content="https://aegisreview-ai.vercel.app/static/img/logo-full.png">
+<meta property="og:site_name" content="AegisReview AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Developer Documentation — AegisReview API">
+<meta name="twitter:description" content="Authentication, API keys, endpoints, cURL/JavaScript/Python examples, errors, and rate limits for the AegisReview Developer API.">
+<meta name="twitter:image" content="https://aegisreview-ai.vercel.app/static/img/logo-full.png">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/static/img/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180px180" href="/static/img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/landing.css">
+<link rel="stylesheet" href="/static/css/api.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://aegisreview-ai.vercel.app/"},{"@type":"ListItem","position":2,"name":"Documentation","item":"https://aegisreview-ai.vercel.app/documentation"}]}
+</script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebPage","name":"AegisReview API Documentation","url":"https://aegisreview-ai.vercel.app/documentation","description":"Getting started, authentication, endpoints, examples, errors, and rate limits for the AegisReview Developer API.","isPartOf":{"@type":"WebSite","name":"AegisReview AI","url":"https://aegisreview-ai.vercel.app/"}}
+</script>
+</head>
+<body class="landing">
+
+<header class="l-nav" id="l-nav">
+  <a class="l-logo" href="/" aria-label="AegisReview AI home">
+    <img class="l-logo-img" src="/static/img/logo-mark.png" alt="" width="32" height="32">
+    <span class="l-logo-text">AegisReview<em>AI</em></span>
+  </a>
+  <nav class="l-links" id="l-links" aria-label="Primary">
+    <a href="/">Home</a>
+    <a href="/features">Features</a>
+    <a href="/how-it-works">How It Works</a>
+    <a href="/api">API</a>
+    <a href="/documentation" aria-current="page">Documentation</a>
+  </nav>
+  <div class="l-nav-cta">
+    <a class="l-btn ghost" href="/app">Sign in</a>
+    <a class="l-btn solid" href="/app?mode=register">Get started</a>
+    <button class="l-burger" id="l-burger" aria-label="Menu" aria-expanded="false">
+      <span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+
+  <section class="l-section ap-hero">
+    <p class="band-eyebrow">Developer documentation</p>
+    <h1 class="l-h1">Build on the<br><span class="grad">AegisReview API.</span></h1>
+    <p class="l-sub">Everything you need to authenticate, create API keys, submit code for scanning, and retrieve findings and reports — with examples that match the live backend exactly.</p>
+    <div class="ap-cta-row">
+      <a class="l-btn solid" href="#examples">Jump to examples</a>
+      <a class="l-btn ghost" href="/api">API overview</a>
+      <a class="l-btn ghost" href="/docs">Interactive OpenAPI reference</a>
+    </div>
+  </section>
+
+  <section class="l-section">
+    <div class="band-head">
+      <p class="band-eyebrow">Getting started</p>
+      <h2>From account to first scan<br>in three steps.</h2>
+    </div>
+    <ol class="ap-steps">
+      <li class="ap-step">
+        <span class="ap-step-num">01</span>
+        <h3>Create an account</h3>
+        <p>Register at <a href="/app?mode=register">aegisreview-ai.vercel.app/app</a>. API access is tied to your account and managed separately from website features.</p>
+      </li>
+      <li class="ap-step">
+        <span class="ap-step-num">02</span>
+        <h3>Generate an API key</h3>
+        <p>In the <a href="/app/apikeys">API Keys dashboard</a>, name the key and generate it. Copy the secret immediately — it is shown once and only its SHA-256 hash is stored.</p>
+      </li>
+      <li class="ap-step">
+        <span class="ap-step-num">03</span>
+        <h3>Call the API</h3>
+        <p>Send <code>X-API-Key: ar_live_…</code> with requests to <code>https://aegisreview-ai.vercel.app/api/v1</code>. Your first scan takes one POST.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="l-section" id="examples">
+    <div class="band-head">
+      <p class="band-eyebrow">Examples</p>
+      <h2>Requests you can<br>run today.</h2>
+      <p>Switch languages — every example targets the same live endpoints.</p>
+    </div>
+
+    <div class="ap-tabs" role="tablist" aria-label="Example language">
+      <button type="button" class="ap-tab on" data-ap-tab="curl">cURL</button>
+      <button type="button" class="ap-tab" data-ap-tab="js">JavaScript</button>
+      <button type="button" class="ap-tab" data-ap-tab="py">Python</button>
+    </div>
+
+    <div class="ap-example">
+      <h4>1 · Scan a code snippet</h4>
+      <div class="ap-code" data-ap-panel="curl">
+        <div class="ap-code-head"><span class="ap-code-title">POST /api/v1/scans/snippet</span><button class="ap-copy" type="button" data-copy-target="ex1-curl">Copy</button></div>
+        <pre id="ex1-curl"><code>curl -X POST https://aegisreview-ai.vercel.app/api/v1/scans/snippet \
+  -H "X-API-Key: ar_live_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+        "code": "import os\nos.system(\"ls \" + name)",
+        "filename": "demo.py",
+        "language": "python"
+      }'</code></pre>
+      </div>
+      <div class="ap-code" data-ap-panel="js" hidden>
+        <div class="ap-code-head"><span class="ap-code-title">POST /api/v1/scans/snippet</span><button class="ap-copy" type="button" data-copy-target="ex1-js">Copy</button></div>
+        <pre id="ex1-js"><code>const res = await fetch("https://aegisreview-ai.vercel.app/api/v1/scans/snippet", {
+  method: "POST",
+  headers: {
+    "X-API-Key": process.env.AEGIS_API_KEY,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    code: 'import os\nos.system("ls " + name)',
+    filename: "demo.py",
+    language: "python",
+  }),
+});
+const scan = await res.json();
+console.log(scan.score, scan.grade, scan.findings.length);</code></pre>
+      </div>
+      <div class="ap-code" data-ap-panel="py" hidden>
+        <div class="ap-code-head"><span class="ap-code-title">POST /api/v1/scans/snippet</span><button class="ap-copy" type="button" data-copy-target="ex1-py">Copy</button></div>
+        <pre id="ex1-py"><code>import os
+import requests
+
+r = requests.post(
+    "https://aegisreview-ai.vercel.app/api/v1/scans/snippet",
+    headers={"X-API-Key": os.environ["AEGIS_API_KEY"]},
+    json={
+        "code": 'import os\nos.system("ls " + name)',
+        "filename": "demo.py",
+        "language": "python",
+    },
+    timeout=60,
+)
+scan = r.json()
+print(scan["score"], scan["grade"], len(scan["findings"]))</code></pre>
+      </div>
+      <p class="ap-example-note">Response (200 OK): <code>id</code>, <code>status</code> (<code>complete</code>), <code>score</code>, <code>grade</code>, <code>verdict</code>, severity counts, and <code>findings[]</code> with <code>rule_id</code>, <code>severity</code>, <code>cwe</code>, <code>file</code>, <code>line</code>, <code>message</code>, <code>fix_hint</code>, and evidence. Keep the <code>id</code> to poll status and export reports.</p>
+    </div>
+
+    <div class="ap-example">
+      <h4>2 · Scan an uploaded file</h4>
+      <div class="ap-code" data-ap-panel="curl">
+        <div class="ap-code-head"><span class="ap-code-title">POST /api/v1/scans/upload</span><button class="ap-copy" type="button" data-copy-target="ex2-curl">Copy</button></div>
+        <pre id="ex2-curl"><code>curl -X POST https://aegisreview-ai.vercel.app/api/v1/scans/upload \
+  -H "X-API-Key: ar_live_..." \
+  -F file=@app.py \
+  -F language=python</code></pre>
+      </div>
+      <div class="ap-code" data-ap-panel="js" hidden>
+        <div class="ap-code-head"><span class="ap-code-title">POST /api/v1/scans/upload</span><button class="ap-copy" type="button" data-copy-target="ex2-js">Copy</button></div>
+        <pre id="ex2-js"><code>import { readFileSync } from "node:fs";
+
+const form = new FormData();
+form.append("file", new Blob([readFileSync("app.py")], { type: "text/x-python" }), "app.py");
+form.append("language", "python");
+
+const res = await fetch("https://aegisreview-ai.vercel.app/api/v1/scans/upload", {
+  method: "POST",
+  headers: { "X-API-Key": process.env.AEGIS_API_KEY },
+  body: form,
+});
+const scan = await res.json();
+console.log(scan.id, scan.status);</code></pre>
+      </div>
+      <div class="ap-code" data-ap-panel="py" hidden>
+        <div class="ap-code-head"><span class="ap-code-title">POST /api/v1/scans/upload</span><button class="ap-copy" type="button" data-copy-target="ex2-py">Copy</button></div>
+        <pre id="ex2-py"><code>import os
+import requests
+
+with open("app.py", "rb") as fh:
+    r = requests.post(
+        "https://aegisreview-ai.vercel.app/api/v1/scans/upload",
+        headers={"X-API-Key": os.environ["AEGIS_API_KEY"]},
+        files={"file": ("app.py", fh, "text/x-python")},
+        data={"language": "python"},
+        timeout=120,
+    )
+scan = r.json()
+print(scan["id"], scan["status"])</code></pre>
+      </div>
+      <p class="ap-example-note">Uploads accept a single source file or a <code>.zip</code> archive (multipart). Optional fields: <code>language</code>, <code>project_id</code>. Oversized uploads are rejected with <code>413</code>.</p>
+    </div>
+
+    <div class="ap-example">
+      <h4>3 · Retrieve findings and a report</h4>
+      <div class="ap-code" data-ap-panel="curl">
+        <div class="ap-code-head"><span class="ap-code-title">GET findings · GET report</span><button class="ap-copy" type="button" data-copy-target="ex3-curl">Copy</button></div>
+        <pre id="ex3-curl"><code># Findings only
+curl https://aegisreview-ai.vercel.app/api/v1/scans/{scan_id}/findings \
+  -H "X-API-Key: ar_live_..."
+
+# Status, counts and full findings
+curl https://aegisreview-ai.vercel.app/api/v1/scans/{scan_id} \
+  -H "X-API-Key: ar_live_..."
+
+# Report export — fmt: json | html | markdown | sarif | pdf
+curl https://aegisreview-ai.vercel.app/api/v1/scans/{scan_id}/report?fmt=sarif \
+  -H "X-API-Key: ar_live_..." -o report.sarif</code></pre>
+      </div>
+      <div class="ap-code" data-ap-panel="js" hidden>
+        <div class="ap-code-head"><span class="ap-code-title">GET findings · GET report</span><button class="ap-copy" type="button" data-copy-target="ex3-js">Copy</button></div>
+        <pre id="ex3-js"><code>const headers = { "X-API-Key": process.env.AEGIS_API_KEY };
+const base = "https://aegisreview-ai.vercel.app/api/v1";
+
+const findings = await (await fetch(`${base}/scans/${scanId}/findings`, { headers })).json();
+const critical = findings.filter((f) =&gt; f.severity === "critical");
+console.log(`${critical.length} critical finding(s)`);
+
+const sarif = await (await fetch(`${base}/scans/${scanId}/report?fmt=sarif`, { headers })).json();
+console.log(sarif.runs[0].results.length, "SARIF results");</code></pre>
+      </div>
+      <div class="ap-code" data-ap-panel="py" hidden>
+        <div class="ap-code-head"><span class="ap-code-title">GET findings · GET report</span><button class="ap-copy" type="button" data-copy-target="ex3-py">Copy</button></div>
+        <pre id="ex3-py"><code>import os
+import requests
+
+headers = {"X-API-Key": os.environ["AEGIS_API_KEY"]}
+base = "https://aegisreview-ai.vercel.app/api/v1"
+
+findings = requests.get(f"{base}/scans/{scan_id}/findings", headers=headers, timeout=60).json()
+critical = [f for f in findings if f["severity"] == "critical"]
+print(f"{len(critical)} critical finding(s)")
+
+sarif = requests.get(f"{base}/scans/{scan_id}/report?fmt=sarif", headers=headers, timeout=60).json()
+print(len(sarif["runs"][0]["results"]), "SARIF results")</code></pre>
+      </div>
+      <p class="ap-example-note">Example response for <code>/findings</code> (trimmed):</p>
+      <div class="ap-code">
+        <pre><code>[
+  {
+    "rule_id": "…",
+    "title": "SQL injection via string-formatted query",
+    "severity": "critical",
+    "confidence": "high",
+    "cwe": "CWE-89",
+    "file": "app/views.py",
+    "line": 21,
+    "message": "User input is formatted into a SQL query…",
+    "fix_hint": "Use parameterised queries…"
+  }
+]</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="l-section">
+    <div class="ap-doc-grid">
+      <div class="ap-doc-block">
+        <h3>Authentication</h3>
+        <p>Scan endpoints accept any of:</p>
+        <ul class="ap-list">
+          <li><code>X-API-Key: ar_live_…</code> — recommended for servers/CI.</li>
+          <li><code>Authorization: Bearer ar_live_…</code> — same key, bearer form.</li>
+          <li><code>Authorization: Bearer &lt;JWT&gt;</code> — dashboard session token.</li>
+        </ul>
+        <p>Key management (<code>/api/v1/keys</code>) requires a JWT session — API keys cannot mint other keys. Keys are scoped to the owning account: a key reads only that account's scans.</p>
+        <h3 style="margin-top:22px">Base URL &amp; versioning</h3>
+        <p>Production base: <code>https://aegisreview-ai.vercel.app</code>. The developer API is versioned under <code>/api/v1</code>; breaking changes ship as a new major version. The interactive OpenAPI reference lives at <a href="/docs">/docs</a>.</p>
+      </div>
+
+      <div class="ap-doc-block">
+        <h3>Endpoints</h3>
+        <div class="ap-table-wrap">
+          <table class="ap-table">
+            <thead><tr><th>Method</th><th>Path</th><th>Auth</th></tr></thead>
+            <tbody>
+              <tr><td><span class="ap-method post">POST</span></td><td class="mono">/api/v1/scans/snippet</td><td>Key/JWT</td></tr>
+              <tr><td><span class="ap-method post">POST</span></td><td class="mono">/api/v1/scans/upload</td><td>Key/JWT</td></tr>
+              <tr><td><span class="ap-method post">POST</span></td><td class="mono">/api/scans/repo</td><td>JWT</td></tr>
+              <tr><td><span class="ap-method get">GET</span></td><td class="mono">/api/v1/scans/{id}</td><td>Key/JWT</td></tr>
+              <tr><td><span class="ap-method get">GET</span></td><td class="mono">/api/v1/scans/{id}/findings</td><td>Key/JWT</td></tr>
+              <tr><td><span class="ap-method get">GET</span></td><td class="mono">/api/v1/scans/{id}/report?fmt=</td><td>Key/JWT</td></tr>
+              <tr><td><span class="ap-method post">POST</span></td><td class="mono">/api/v1/keys</td><td>JWT</td></tr>
+              <tr><td><span class="ap-method get">GET</span></td><td class="mono">/api/v1/keys</td><td>JWT</td></tr>
+              <tr><td><span class="ap-method del">DELETE</span></td><td class="mono">/api/v1/keys/{id}</td><td>JWT</td></tr>
+              <tr><td><span class="ap-method get">GET</span></td><td class="mono">/api/v1/usage</td><td>Key/JWT</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin-top:10px">Snippet body: <code>code</code> (required), <code>filename</code>, <code>language</code>, <code>project_id</code>. Upload body (multipart): <code>file</code> (required), <code>language</code>, <code>project_id</code>. Full parameter tables: <a href="/api#docs">API page</a>.</p>
+      </div>
+    </div>
+
+    <div class="ap-doc-grid">
+      <div class="ap-doc-block">
+        <h3>Errors</h3>
+        <div class="ap-table-wrap">
+          <table class="ap-table">
+            <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">400</td><td>Bad request / unsupported report <code>fmt</code></td></tr>
+              <tr><td class="mono">401</td><td>Missing, invalid, or revoked key/token</td></tr>
+              <tr><td class="mono">404</td><td>Scan not found or not accessible to this credential</td></tr>
+              <tr><td class="mono">413</td><td>Upload exceeds size limit</td></tr>
+              <tr><td class="mono">422</td><td>Validation failed (e.g. empty <code>code</code>)</td></tr>
+              <tr><td class="mono">429</td><td>Hourly scan-creation limit reached</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="ap-doc-block">
+        <h3>Rate limits &amp; usage</h3>
+        <ul class="ap-list">
+          <li><strong>100 scan creations/hour</strong> per credential on this deployment. Reads (status, findings, reports) are not counted.</li>
+          <li><code>GET /api/v1/usage</code> returns lifetime totals, per-key counters, and your 20 most recent requests.</li>
+          <li>Manage keys, usage, and history in the <a href="/app/apikeys">API Keys dashboard</a>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="ap-doc-block">
+      <h3>GitHub &amp; CI/CD</h3>
+      <ul class="ap-list">
+        <li><strong>Scan a public repository by URL</strong> (dashboard or <code>POST /api/scans/repo</code> with a JWT): GitHub, GitLab, and Bitbucket hosts are allowlisted; clones are shallow and size/time-limited.</li>
+        <li><strong>Gate merges with SARIF:</strong> export <code>?fmt=sarif</code> and upload to GitHub code scanning. The dashboard's <em>API &amp; CI</em> view includes a ready GitHub Actions workflow (CLI exit-code gate + SARIF upload).</li>
+        <li><strong>GitHub sign-in</strong> is implemented via OAuth and activates when <code>GITHUB_CLIENT_ID</code>/<code>GITHUB_CLIENT_SECRET</code> are configured on the deployment — until then, email registration is the path. Pull-request comments/checks are on the roadmap and are not claimed as available.</li>
+      </ul>
+    </div>
+
+    <div class="ap-doc-block">
+      <h3>Security recommendations</h3>
+      <ul class="ap-list">
+        <li>Store keys in server-side secret storage (CI secrets, vaults) — never in client code, repos, or logs.</li>
+        <li>One key per integration/environment so usage is attributable and revocation is surgical.</li>
+        <li>Treat a leaked key as a compromised password: revoke immediately in the dashboard; creation/revocation are audit-logged.</li>
+        <li>Call the API over HTTPS only, and scope CI jobs to least-privilege repositories.</li>
+        <li>When the scanner flags a hardcoded secret, rotate the credential — report redaction does not un-leak it.</li>
+      </ul>
+      <p>See also: <a href="/trust">Trust &amp; Security</a> (data handling and retention), <a href="/api">API product page</a> (capabilities and pricing profiles).</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="l-footer">
+  <div class="l-foot-top">
+    <a class="l-logo" href="/">
+      <img class="l-logo-img" src="/static/img/logo-mark.png" alt="" width="32" height="32">
+      <span class="l-logo-text">AegisReview<em>AI</em></span>
+    </a>
+    <nav aria-label="Footer">
+      <a href="/app">Open app</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/api">API</a>
+      <a href="/documentation">Documentation</a>
+      <a href="/trust">Trust &amp; Security</a>
+      <a href="/security-guide">Security guide</a>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
+      <a href="/docs">API reference</a>
+      <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+  <div class="l-foot-bot">
+    <span>© 2026 AegisReview AI — deterministic static security analysis.</span>
+    <span class="mono">53 rules · 22 languages · SARIF 2.1.0</span>
+  </div>
+</footer>
+
+<script src="/static/js/landing.js"></script>
+<script src="/static/js/api-product.js"></script>
+</body>
+</html>

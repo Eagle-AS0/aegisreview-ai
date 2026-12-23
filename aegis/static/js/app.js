@@ -287,6 +287,14 @@ def restore():
   /* ------------------------------------------------------------------ *
    * dashboard
    * ------------------------------------------------------------------ */
+  function remediationBars(r) {
+    r = r || { total: 0, open: 0, fixed: 0, ignored: 0, false_positive: 0 };
+    if (!r.total) return '<div class="empty">No findings yet — run a scan to track remediation.</div>';
+    const row = (label, n, color) => `<div class="bar-row"><span class="bar-count">${label}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(100 * n / r.total)}%;background:${color}"></div></div><span class="bar-count">${n}</span></div>`;
+    return row('Open', r.open, '#eab308') + row('Fixed', r.fixed, 'var(--good)') +
+      row('Ignored', r.ignored, 'var(--text-mute)') + row('False positive', r.false_positive, 'var(--accent)');
+  }
+
   async function renderDashboard(host) {
     const [stats, scans, projects] = await Promise.all([
       AegisAPI.stats(), AegisAPI.scans(20), AegisAPI.projects(),
@@ -331,6 +339,12 @@ def restore():
             <div class="panel-head"><h3>${UI.icon('chart', 15)} Score trend</h3>
               <span class="sub">last ${stats.trend.length} scan${stats.trend.length === 1 ? '' : 's'}</span></div>
             <div class="panel-body tight">${UI.sparkline(stats.trend)}</div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h3>${UI.icon('check', 15)} Remediation progress</h3>
+              <span class="sub">${stats.remediation ? stats.remediation.progress_pct : 0}% marked fixed</span></div>
+            <div class="panel-body">${remediationBars(stats.remediation)}</div>
           </div>
 
           <div class="grid g-2">
@@ -659,7 +673,7 @@ def restore():
             <span class="fh-loc">${UI.esc(f.file)}:${f.line}</span>
             <span class="mono">${UI.esc(f.rule_id)}</span>
             <span>${UI.esc(f.cwe)}</span>
-            <span class="hint">${UI.esc(f.confidence)} confidence</span>
+            <span class="hint">${UI.esc(({ high: 'Confirmed · high confidence', medium: 'Likely · medium confidence', low: 'Heuristic · low confidence' }[f.confidence]) || (f.confidence + ' confidence'))}</span>
             ${f.status !== 'open' ? `<span class="badge" style="--sc:var(--good)">${UI.esc(f.status)}</span>` : ''}
           </div>
         </div>
@@ -678,6 +692,7 @@ def restore():
         <div class="kv">
           <span><b>OWASP</b> ${UI.esc(f.owasp)}</span>
           <span><b>CWE</b> <a href="https://cwe.mitre.org/data/definitions/${UI.esc((f.cwe || '').replace(/\D/g, ''))}.html" target="_blank" rel="noopener">${UI.esc(f.cwe)}</a></span>
+          <span><b>Verification</b> ${UI.esc(f.status)}</span>
           <span><b>Language</b> ${UI.esc(f.language)}</span>
           <span><b>Fingerprint</b> <code class="mono">${UI.esc(f.fingerprint)}</code></span>
         </div>
@@ -720,7 +735,7 @@ def restore():
             ${UI.scoreRing(scan.score, scan.grade, 150)}
             <div style="text-align:center">
               <div style="font-weight:650;color:${verdictColor(scan.verdict)}">${UI.esc(scan.verdict)}</div>
-              <div class="hint mt-8">${scan.files_scanned} files · ${scan.lines_scanned} lines · ${scan.duration_ms} ms</div>
+              <div class="hint mt-8">${scan.files_scanned} files · ${scan.lines_scanned} lines · ${scan.duration_ms} ms · ${new Set((scan.findings || []).map(f => f.file)).size} files with findings</div>
             </div>
           </div>
         </div>
@@ -1902,6 +1917,15 @@ def restore():
               ? '<span class="badge">Revoked</span>'
               : `<button class="btn btn-danger btn-sm" data-revoke="${k.id}">Revoke</button>`}
           </div>`).join('');
+    const recent = (usage && usage.recent) || [];
+    const recentHtml = recent.length ? `<div class="section-label mt-16">Recent requests</div>` + recent.map(r => `
+          <div class="list-row">
+            <div class="lr-main">
+              <div class="lr-title"><span class="mono">${UI.esc(r.action)}</span> <span class="dim">${UI.esc(r.path)}</span></div>
+              <div class="lr-meta">${r.key_prefix ? UI.esc(r.key_prefix) + '… · ' : ''}${UI.timeAgo(r.created_at)}</div>
+            </div>
+            <span class="badge">${r.status_code}</span>
+          </div>`).join('') : '';
     host.innerHTML = `<div class="view">
       <div class="panel">
         <div class="panel-head"><h3>${icon('key', 15)} API keys</h3>
@@ -1925,6 +1949,7 @@ def restore():
         <div class="panel-body">
           <p class="muted">Scan creation is limited to ${hourly} requests/hour per credential. Status, findings, and report reads are not counted.</p>
           ${rows}
+          ${recentHtml}
         </div>
       </div>
     </div>`;

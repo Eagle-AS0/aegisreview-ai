@@ -810,3 +810,20 @@ body.landing a { color: inherit; }
 @keyframes reveal-failsafe {
   to { opacity: 1; transform: none; }
 }
+
+/* homepage bands: example findings / api / pricing snapshot */
+.x-center { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 26px; }
+.x-code {
+  max-width: 820px; margin: 0 auto; background: #070912; border: 1px solid var(--border);
+  border-radius: 14px; padding: 18px 20px; overflow-x: auto;
+  font-family: var(--mono); font-size: 12.5px; line-height: 1.65; color: #c7d2fe;
+}
+.x-sev {
+  display: inline-block; font-family: var(--mono); font-size: 11px; font-weight: 600;
+  letter-spacing: .05em; text-transform: uppercase; border-radius: 6px; padding: 2px 8px;
+  color: #fca5a5; border: 1px solid rgba(248, 113, 113, .5); margin-bottom: 10px;
+}
+.x-price-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+@media (max-width: 1080px) { .x-price-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 620px) { .x-price-grid { grid-template-columns: 1fr; } }
+.x-price-val { font-weight: 650; color: var(--text); }

@@ -17,7 +17,7 @@ from aegis.api.app import app
 
 client = TestClient(app)
 
-PUBLIC_PAGES = ["/", "/features", "/how-it-works", "/security-guide", "/about", "/contact"]
+PUBLIC_PAGES = ["/", "/features", "/how-it-works", "/security-guide", "/about", "/contact", "/trust", "/documentation"]
 PRIVATE_PREFIXES = ("/app", "/api/")
 PRIVATE_EXACT = ("/docs", "/redoc", "/openapi.json")
 ORIGIN = "https://aegisreview-ai.vercel.app"
@@ -142,12 +142,14 @@ def test_sitemap_xml_valid_and_public_only():
     root = ET.fromstring(r.text)  # raises if malformed
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [el.text for el in root.findall("s:url/s:loc", ns)]
-    assert len(locs) == len(set(locs)) == 7, locs
+    assert len(locs) == len(set(locs)) == 9, locs
     for loc in locs:
         assert loc.startswith(ORIGIN + "/") or loc == ORIGIN, loc
         assert "/app" not in loc and "/docs" not in loc and "/api/" not in loc, loc
     assert ORIGIN + "/" in locs
     assert ORIGIN + "/api" in locs
+    assert ORIGIN + "/trust" in locs
+    assert ORIGIN + "/documentation" in locs
 
 
 def test_unknown_paths_404():

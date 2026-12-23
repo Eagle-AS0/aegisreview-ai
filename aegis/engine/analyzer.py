@@ -32,6 +32,7 @@ from .languages import (
     is_test_path,
 )
 from .models import Evidence, FileReport, Finding, ScanResult, fingerprint
+from .deps import dependency_findings
 from .sanitizers import NON_SHIPPED_DIRS, is_sanitized
 from .rules import (
     MANIFEST_NAMES,
@@ -687,4 +688,22 @@ def scan_path(root: str | Path, include_tests: bool = False, include_docs: bool 
         "languages": sorted({f.language for f in result.scannable_files}),
         "supported_languages": sorted(SUPPORTED),
     }
+    # dependency-manifest hygiene (requirements.txt / package.json)
+    try:
+        dep_findings = dependency_findings(root)
+    except Exception:
+        dep_findings = []
+    if dep_findings:
+        by_file: dict[str, list[Finding]] = {}
+        for df in dep_findings:
+            by_file.setdefault(df.file, []).append(df)
+        existing = {fr.path: fr for fr in result.files}
+        for rel, dfs in by_file.items():
+            if rel in existing:
+                existing[rel].findings.extend(dfs)
+            else:
+                result.files.append(
+                    FileReport(path=rel, language=dfs[0].language, lines=0, findings=list(dfs))
+                )
+        result.meta["dependency_findings"] = len(dep_findings)
     return result

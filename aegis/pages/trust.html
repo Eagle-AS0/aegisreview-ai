@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trust & Security — AegisReview AI</title>
+<meta name="description" content="How AegisReview AI handles your source code and data: processing, retention, account security, responsible disclosure, and the limitations of static analysis.">
+<link rel="canonical" href="https://aegisreview-ai.vercel.app/trust">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Trust & Security — AegisReview AI">
+<meta property="og:description" content="Source-code privacy, data retention, account security, and responsible disclosure at AegisReview AI.">
+<meta property="og:url" content="https://aegisreview-ai.vercel.app/trust">
+<meta property="og:image" content="https://aegisreview-ai.vercel.app/static/img/logo-full.png">
+<meta property="og:site_name" content="AegisReview AI">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Trust & Security — AegisReview AI">
+<meta name="twitter:description" content="How AegisReview AI handles source code and data, account security, and responsible disclosure.">
+<meta name="twitter:image" content="https://aegisreview-ai.vercel.app/static/img/logo-full.png">
+<meta name="theme-color" content="#05070d">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/static/img/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/landing.css">
+<link rel="stylesheet" href="/static/css/api.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://aegisreview-ai.vercel.app/"},{"@type":"ListItem","position":2,"name":"Trust & Security","item":"https://aegisreview-ai.vercel.app/trust"}]}
+</script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebPage","name":"Trust & Security — AegisReview AI","url":"https://aegisreview-ai.vercel.app/trust","description":"How AegisReview AI handles source code and data, account security, responsible disclosure, and analysis limitations.","isPartOf":{"@type":"WebSite","name":"AegisReview AI","url":"https://aegisreview-ai.vercel.app/"}}
+</script>
+</head>
+<body class="landing">
+
+<header class="l-nav" id="l-nav">
+  <a class="l-logo" href="/" aria-label="AegisReview AI home">
+    <img class="l-logo-img" src="/static/img/logo-mark.png" alt="" width="32" height="32">
+    <span class="l-logo-text">AegisReview<em>AI</em></span>
+  </a>
+  <nav class="l-links" id="l-links" aria-label="Primary">
+    <a href="/">Home</a>
+    <a href="/features">Features</a>
+    <a href="/how-it-works">How It Works</a>
+    <a href="/api">API</a>
+    <a href="/documentation">Documentation</a>
+    <a href="/trust" aria-current="page">Trust &amp; Security</a>
+  </nav>
+  <div class="l-nav-cta">
+    <a class="l-btn ghost" href="/app">Sign in</a>
+    <a class="l-btn solid" href="/app?mode=register">Get started</a>
+    <button class="l-burger" id="l-burger" aria-label="Menu" aria-expanded="false">
+      <span></span><span></span>
+    </button>
+  </div>
+</header>
+
+<main>
+
+  <section class="l-section ap-hero">
+    <p class="band-eyebrow">Trust &amp; Security</p>
+    <h1 class="l-h1">Your code stays yours.</h1>
+    <p class="l-sub">A security tool should be held to a security standard. This page explains exactly how AegisReview processes source code, what data is stored, how accounts and API keys are protected, and where static analysis reaches its limits. No compliance badges, no fine-print surprises.</p>
+  </section>
+
+  <section class="l-section">
+    <div class="ap-doc-block">
+      <h3>Source-code handling</h3>
+      <ul class="ap-list">
+        <li><strong>Transient processing.</strong> Uploaded files and archives are unpacked into a temporary directory, analysed, and the directory is deleted when the scan finishes. Anonymous snippet scans are analysed in memory and nothing is written to the database.</li>
+        <li><strong>What persists with a scan.</strong> For signed-in scans we store the scan record and its findings — including short code excerpts as evidence — so you can review, triage, and re-export results. The uploaded archive itself is not retained as a file.</li>
+        <li><strong>Secrets in findings are redacted.</strong> When a rule matches a hardcoded credential, the literal value is masked in stored evidence and in every report format (HTML, PDF, Markdown, JSON, SARIF). Rotate anything the scanner flags — redaction protects reports, not the leaked value itself.</li>
+        <li><strong>No training on your code.</strong> Your source is never used to train models. The optional AI review feature is off unless an operator enables it, and it only ever receives redacted finding excerpts with your explicit action.</li>
+      </ul>
+    </div>
+
+    <div class="ap-doc-block">
+      <h3>Data retention &amp; deletion</h3>
+      <ul class="ap-list">
+        <li>Account data, projects, scans, findings, API keys (hashed), API request logs, and audit entries are retained while your account is active.</li>
+        <li>Deleting a project removes its scans and findings. Deleting an account removes the account and its associated data through cascading deletion.</li>
+        <li>API request logs record metadata only (time, action, path, key prefix, status) — never request bodies or scanned code.</li>
+        <li>To request deletion or a copy of your data, contact us via the <a href="/contact">contact page</a> from your account email.</li>
+      </ul>
+    </div>
+
+    <div class="ap-doc-block">
+      <h3>Account &amp; access security</h3>
+      <ul class="ap-list">
+        <li>Passwords are stored only as bcrypt hashes — never in plaintext, logs, or reports.</li>
+        <li>API keys are stored only as SHA-256 hashes. The plaintext secret is shown once at creation and cannot be retrieved afterwards; revoke and re-issue if lost.</li>
+        <li>Roles are enforced server-side on every endpoint: users reach only their own projects and scans, support cannot reach admin functions, and the admin panel requires the <code>admin</code> role. Sensitive admin actions are written to an audit log.</li>
+        <li>Login failures are rate-limited, and API scan creation is throttled per credential.</li>
+      </ul>
+    </div>
+
+    <div class="ap-doc-block">
+      <h3>Responsible disclosure</h3>
+      <p>Found a vulnerability in AegisReview itself? Please report it privately — do not open a public issue with exploit details.</p>
+      <ul class="ap-list">
+        <li>Preferred: <a href="https://github.com/Eagle-AS0/aegisreview-ai/security/advisories/new" target="_blank" rel="noopener">GitHub private vulnerability reporting</a>.</li>
+        <li>Or reach us via the <a href="/contact">contact page</a> with “Security disclosure” in the subject.</li>
+        <li>Please include reproduction steps and affected endpoints. We aim to acknowledge reports within a few days and will credit researchers who follow this policy.</li>
+      </ul>
+    </div>
+
+    <div class="ap-doc-block">
+      <h3>Analysis limitations</h3>
+      <ul class="ap-list">
+        <li><strong>Static only.</strong> Code is never executed. Runtime behaviour, configuration drift, and environment-specific issues are out of scope.</li>
+        <li><strong>Heuristics, not proof.</strong> Findings carry a confidence level: dataflow-tracked matches (high) vs pattern matches that may need manual confirmation (medium/low). False positives are possible — triage them in the dashboard.</li>
+        <li><strong>Dependency findings are pinning checks.</strong> We flag unpinned or open-ended dependency versions; we do not query CVE databases, so a “clean” dependency result is not a CVE-clean guarantee.</li>
+        <li><strong>No certifications claimed.</strong> AegisReview does not claim SOC 2, ISO 27001, or other compliance certifications.</li>
+      </ul>
+    </div>
+
+    <div class="ap-doc-block">
+      <h3>Questions</h3>
+      <p>Security, privacy, or procurement questions: use the <a href="/contact">contact page</a>. For product usage, see the <a href="/documentation">developer documentation</a> and the <a href="/api">API product page</a>.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="l-footer">
+  <div class="l-foot-top">
+    <a class="l-logo" href="/">
+      <img class="l-logo-img" src="/static/img/logo-mark.png" alt="" width="32" height="32">
+      <span class="l-logo-text">AegisReview<em>AI</em></span>
+    </a>
+    <nav aria-label="Footer">
+      <a href="/app">Open app</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/api">API</a>
+      <a href="/documentation">Documentation</a>
+      <a href="/trust">Trust &amp; Security</a>
+      <a href="/security-guide">Security guide</a>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
+      <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+  <div class="l-foot-bot">
+    <span>© 2026 AegisReview AI — deterministic static security analysis.</span>
+    <span class="mono">53 rules · 22 languages · SARIF 2.1.0</span>
+  </div>
+</footer>
+
+<script src="/static/js/landing.js"></script>
+</body>
+</html>
