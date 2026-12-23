@@ -1534,9 +1534,17 @@ def ensure_admin_from_env() -> None:
     password is left untouched, so restarts never reset credentials.
     No-op when either variable is unset.
     """
-    email = (settings.ADMIN_EMAIL or "").strip().lower()
-    password = settings.ADMIN_PASSWORD or ""
-    if not email or not password or "@" not in email:
+    # ADMIN_PASSWORD alone is enough (the common case): the account then
+    # defaults to admin@aegis.dev / "Admin". Values pasted into a hosting
+    # dashboard often carry surrounding quotes or whitespace — strip them.
+    password = (settings.ADMIN_PASSWORD or "").strip().strip('"').strip("'").strip()
+    if not password:
+        return
+    email = (
+        (settings.ADMIN_EMAIL or "").strip().strip('"').strip("'").strip().lower()
+        or "admin@aegis.dev"
+    )
+    if "@" not in email:
         return
     db = SessionLocal()
     try:

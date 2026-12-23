@@ -96,3 +96,22 @@ def test_vercel_config_has_no_html_rewrites():
 
     cfg = json.loads((Path(__file__).parent.parent / "vercel.json").read_text())
     assert "rewrites" not in cfg
+
+
+def test_ensure_admin_password_only_defaults_email(client, monkeypatch):
+    """Only ADMIN_PASSWORD set (with paste artifacts) → the default
+    admin@aegis.dev admin is created. This is the one-variable path."""
+    from aegis.api.app import ensure_admin_from_env
+    from aegis.config import settings
+
+    monkeypatch.setattr(settings, "ADMIN_EMAIL", "")
+    monkeypatch.setattr(settings, "ADMIN_NAME", "")
+    monkeypatch.setattr(settings, "ADMIN_PASSWORD", '  "correct-horse-9"  ')
+    ensure_admin_from_env()
+    r = client.post(
+        "/api/auth/login",
+        json={"email": "admin@aegis.dev", "password": "correct-horse-9"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["role"] == "admin"
+    assert r.json()["user"]["full_name"] == "Admin"
