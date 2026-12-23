@@ -159,7 +159,7 @@ async def private_pages_noindex(request: Request, call_next):
     because on Vercel it is served statically without this header."""
     response = await call_next(request)
     path = request.url.path
-    if path == "/app" or path.startswith("/app/") or path in (
+    if path == "/app" or path.startswith("/app/") or path == "/admin" or path.startswith("/admin/") or path in (
         "/docs", "/redoc", "/openapi.json"
     ):
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -1585,6 +1585,15 @@ if STATIC_DIR.exists():
     @app.get("/app/{page:path}", response_class=HTMLResponse, include_in_schema=False)
     def app_shell_page(page: str):
         """Deep links for the role dashboards (/app/admin, /app/developer, …)."""
+        return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+    @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/admin/{page:path}", response_class=HTMLResponse, include_in_schema=False)
+    def admin_shell(page: str = ""):
+        """Admin-only entry URL. Serves the same SPA shell; the client-side
+        route guard admits only role=admin to the Admin console (everyone
+        else is redirected to their own workspace after sign-in) and the
+        API enforces the same rule server-side on every admin endpoint."""
         return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 
     # ------------------------------------------------------------------ #

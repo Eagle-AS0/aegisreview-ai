@@ -187,6 +187,18 @@ def restore():
 
   /* Translate the URL (path, with legacy #hash fallback) into a guarded view. */
   function routeFromLocation(push = false) {
+    /* /admin is the admin-only entry URL: admins land on the Admin console,
+       everyone else is bounced to their own workspace (the API enforces
+       the same rule server-side — the admin endpoints return 403). */
+    if (location.pathname === '/admin' || location.pathname.startsWith('/admin/')) {
+      if (roleOf() === 'admin') {
+        go('admin', { push });
+      } else {
+        go(homeView(roleOf()), { push });
+        UI.toast('Admin access only — redirected to your workspace.', 'err');
+      }
+      return;
+    }
     let seg = location.pathname.startsWith('/app')
       ? location.pathname.replace(/^\/app\/?/, '')
       : '';
