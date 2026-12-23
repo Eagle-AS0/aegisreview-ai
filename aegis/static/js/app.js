@@ -2014,7 +2014,7 @@ curl -s ${base}/api/scans/snippet \\
     document.getElementById('auth-screen').classList.remove('hide');
     document.getElementById('app').classList.add('hide');
     const isLogin = mode === 'login';
-    document.getElementById('auth-title').textContent = isLogin ? 'Sign in' : 'Create account';
+    document.getElementById('auth-title').textContent = isLogin ? 'Welcome back!' : 'Create account';
     document.getElementById('auth-title').className = 'auth';
     document.getElementById('auth-sub').textContent = isLogin
       ? 'Continue to your security workspace.'

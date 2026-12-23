@@ -17,65 +17,25 @@
 
 <!-- ==================== AUTH ==================== -->
 <div id="auth-screen" class="auth-wrap hide">
-  <div class="auth-grid">
+  <div class="auth-bg" aria-hidden="true"></div>
 
-    <!-- left: what this product is and which role is which -->
-    <aside class="auth-aside">
-      <div class="auth-brand">
-        <div class="brand-mark">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/>
-          </svg>
-        </div>
-        <div>
-          <div class="brand-name">AegisReview</div>
-          <div class="brand-sub">static security analysis</div>
-        </div>
-      </div>
+  <div class="auth-brand">
+    <div class="brand-mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#04121b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/>
+      </svg>
+    </div>
+    <div>
+      <div class="brand-name">AegisReview</div>
+      <div class="brand-sub">static security analysis</div>
+    </div>
+  </div>
 
-      <div class="auth-pitch">
-        <h2>Four workspaces, one scanner.</h2>
-        <p>Upload code, run 53 deterministic rules, and fix what matters.
-           Sign in with the account that matches your job.</p>
-      </div>
-
-      <div class="auth-roles" id="auth-roles">
-        <div class="auth-role" data-role-demo="demo@aegis.dev">
-          <span class="ar-icon" data-sev="critical"></span>
-          <div><b>Admin</b><span>Runs the platform — users, roles, projects, reports, tickets.</span></div>
-        </div>
-        <div class="auth-role" data-role-demo="user@aegis.dev">
-          <span class="ar-icon" data-sev="high"></span>
-          <div><b>User</b><span>Uploads projects, starts scans, reads findings and reports.</span></div>
-        </div>
-        <div class="auth-role" data-role-demo="developer@aegis.dev">
-          <span class="ar-icon" data-sev="medium"></span>
-          <div><b>Developer</b><span>Works only on assigned projects — findings and fixes.</span></div>
-        </div>
-        <div class="auth-role" data-role-demo="support@aegis.dev">
-          <span class="ar-icon" data-sev="low"></span>
-          <div><b>Support</b><span>Answers tickets and tracks issues to closure.</span></div>
-        </div>
-      </div>
-
-      <!-- live security posture — every value reflects how the backend actually works -->
-      <div class="auth-sec" id="auth-security">
-        <div class="as-head">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/></svg>
-          Security posture
-        </div>
-        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Password storage</span><b class="as-v">bcrypt</b></div>
-        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Session tokens</span><b class="as-v">JWT HS256 · 12h/14d</b></div>
-        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Access control</span><b class="as-v">server-side RBAC</b></div>
-        <div class="as-row"><span class="as-dot" id="tls-dot"></span><span class="as-k">Transport</span><b class="as-v" id="tls-val">checking…</b></div>
-        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Audit trail</span><b class="as-v">every action logged</b></div>
-      </div>
-    </aside>
-
-    <!-- right: the form -->
+  <div class="auth-layout">
+    <!-- left: headline + form straight on the photo -->
     <main class="auth-card">
       <div class="auth-top">
-        <h1 id="auth-title" class="auth">Sign in</h1>
+        <h1 id="auth-title" class="auth">Welcome back!</h1>
         <div class="conn-pill" id="auth-conn" title="Live connection details">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
           <span id="conn-proto">TLS</span>
@@ -112,7 +72,7 @@
             <span class="ps-label" id="ps-label">—</span>
           </div>
         </div>
-        <button class="btn btn-primary" type="submit" id="auth-submit" style="width:100%;padding:11px">Sign in</button>
+        <button class="btn btn-primary" type="submit" id="auth-submit">Sign in</button>
         <a href="#" class="auth-forgot" id="auth-forgot">Forgot password?</a>
       </form>
 
@@ -135,6 +95,41 @@
         AegisReview v2.0 · demo environment · every action is audit-logged
       </div>
     </main>
+
+    <!-- right: roles + security posture over the photo -->
+    <aside class="auth-aside">
+      <div class="auth-roles" id="auth-roles">
+        <div class="auth-role" data-role-demo="demo@aegis.dev">
+          <span class="ar-icon" data-sev="critical"></span>
+          <div><b>Admin</b><span>Runs the platform — users, roles, projects, reports, tickets.</span></div>
+        </div>
+        <div class="auth-role" data-role-demo="user@aegis.dev">
+          <span class="ar-icon" data-sev="high"></span>
+          <div><b>User</b><span>Uploads projects, starts scans, reads findings and reports.</span></div>
+        </div>
+        <div class="auth-role" data-role-demo="developer@aegis.dev">
+          <span class="ar-icon" data-sev="medium"></span>
+          <div><b>Developer</b><span>Works only on assigned projects — findings and fixes.</span></div>
+        </div>
+        <div class="auth-role" data-role-demo="support@aegis.dev">
+          <span class="ar-icon" data-sev="low"></span>
+          <div><b>Support</b><span>Answers tickets and tracks issues to closure.</span></div>
+        </div>
+      </div>
+
+      <!-- live security posture — every value reflects how the backend actually works -->
+      <div class="auth-sec" id="auth-security">
+        <div class="as-head">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/></svg>
+          Security posture
+        </div>
+        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Password storage</span><b class="as-v">bcrypt</b></div>
+        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Session tokens</span><b class="as-v">JWT HS256 · 12h/14d</b></div>
+        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Access control</span><b class="as-v">server-side RBAC</b></div>
+        <div class="as-row"><span class="as-dot" id="tls-dot"></span><span class="as-k">Transport</span><b class="as-v" id="tls-val">checking…</b></div>
+        <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Audit trail</span><b class="as-v">every action logged</b></div>
+      </div>
+    </aside>
   </div>
 </div>
 
