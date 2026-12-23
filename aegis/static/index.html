@@ -51,6 +51,23 @@
           <label for="auth-name">Full name</label>
           <input id="auth-name" type="text" autocomplete="name" placeholder="Ada Lovelace">
         </div>
+        <div class="field hide" id="role-field">
+          <label id="role-label">Role</label>
+          <div class="role-picks" id="role-picks" role="group" aria-labelledby="role-label">
+            <button type="button" class="role-pick on" data-role="user" aria-pressed="true">
+              <span class="rp-dot" data-sev="high"></span>
+              <span class="rp-text"><b>User</b><small>Upload projects, run scans, read findings</small></span>
+            </button>
+            <button type="button" class="role-pick" data-role="developer" aria-pressed="false">
+              <span class="rp-dot" data-sev="medium"></span>
+              <span class="rp-text"><b>Developer</b><small>Work on assigned projects — findings and fixes</small></span>
+            </button>
+            <button type="button" class="role-pick" data-role="support" aria-pressed="false">
+              <span class="rp-dot" data-sev="low"></span>
+              <span class="rp-text"><b>Support</b><small>Answer tickets and track issues to closure</small></span>
+            </button>
+          </div>
+        </div>
         <div class="field">
           <label for="auth-email">Email</label>
           <input id="auth-email" type="email" autocomplete="email" placeholder="you@company.com" required>
@@ -88,11 +105,6 @@
         <div class="demo-row" data-email="support@aegis.dev"><span class="badge" style="--sc:var(--low)">support</span><code>support@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
         <div class="demo-pass">Password: <code>aegis-demo-2024</code></div>
       </div>
-
-      <div class="auth-foot">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg>
-        AegisReview v2.0 · demo environment · every action is audit-logged
-      </div>
     </main>
 
     <!-- right: live security posture over the photo -->
@@ -100,7 +112,6 @@
       <!-- live security posture — every value reflects how the backend actually works -->
       <div class="auth-sec" id="auth-security">
         <div class="as-head">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3z"/></svg>
           Security posture
         </div>
         <div class="as-row"><span class="as-dot ok"></span><span class="as-k">Password storage</span><b class="as-v">bcrypt</b></div>

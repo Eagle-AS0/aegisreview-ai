@@ -70,7 +70,7 @@ const AegisAPI = (() => {
     onSessionEnd(fn) { sessionEndHandler = fn; },
 
     login: (email, password) => raw('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }).then(d => (setAuth(d), d)),
-    register: (email, full_name, password) => raw('/auth/register', { method: 'POST', body: JSON.stringify({ email, full_name, password }) }).then(d => (setAuth(d), d)),
+    register: (email, full_name, password, role) => raw('/auth/register', { method: 'POST', body: JSON.stringify({ email, full_name, password, role }) }).then(d => (setAuth(d), d)),
     me: () => raw('/auth/me'),
 
     scanSnippet: (code, filename, language) => raw('/scans/snippet', { method: 'POST', body: JSON.stringify({ code, filename, language }) }),

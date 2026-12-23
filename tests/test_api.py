@@ -41,6 +41,23 @@ def test_duplicate_email_rejected(client):
     assert client.post("/api/auth/register", json=payload).status_code == 409
 
 
+def test_register_role_selection(client):
+    """Public registration picks user/developer/support; admin is rejected."""
+    base = {"full_name": "Role Pick", "password": "password123"}
+    r = client.post("/api/auth/register",
+                    json={**base, "email": "role-dev@test.dev", "role": "developer"})
+    assert r.status_code == 201 and r.json()["user"]["role"] == "developer"
+    r = client.post("/api/auth/register",
+                    json={**base, "email": "role-sup@test.dev", "role": "support"})
+    assert r.status_code == 201 and r.json()["user"]["role"] == "support"
+    r = client.post("/api/auth/register",
+                    json={**base, "email": "role-adm@test.dev", "role": "admin"})
+    assert r.status_code == 422, "admin must not be selectable via public registration"
+    r = client.post("/api/auth/register",
+                    json={**base, "email": "role-none@test.dev"})
+    assert r.status_code == 201 and r.json()["user"]["role"] == "user"
+
+
 def test_wrong_password(client):
     r = client.post("/api/auth/login", json={"email": "demo@aegis.dev", "password": "nope"})
     assert r.status_code == 401
