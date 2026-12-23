@@ -496,3 +496,44 @@ def test_no_rls_bypass_or_blanket_grant_in_authorization_code():
     assert "service_role" not in src
     # the Super Admin grant is explicit and single-sourced
     assert "user.role == userrole.super_admin" in src
+
+
+def test_env_bootstrap_promotes_an_existing_admin_to_super_admin(client):
+    """The exact production upgrade path.
+
+    On the live deployment the owner account already exists with role=admin.
+    Setting SUPER_ADMIN_EMAIL/SUPER_ADMIN_PASSWORD must promote that *same*
+    row to super_admin (and repair its password) without creating a duplicate.
+    """
+    from aegis.api.app import ensure_admin_from_env
+    from aegis.config import settings
+    from aegis.db import SessionLocal, User, UserRole
+
+    email = "amansaiyed.dev@gmail.com"
+    with SessionLocal() as db:
+        user = db.query(User).filter(User.email == email).first()
+        assert user is not None
+        original_id = user.id
+        user.role = UserRole.ADMIN          # simulate today's production state
+        db.commit()
+
+    old = (settings.SUPER_ADMIN_EMAIL, settings.SUPER_ADMIN_PASSWORD, settings.SUPER_ADMIN_NAME)
+    settings.SUPER_ADMIN_EMAIL = email
+    settings.SUPER_ADMIN_PASSWORD = SUPER_PASSWORD
+    settings.SUPER_ADMIN_NAME = "Admin"
+    try:
+        ensure_admin_from_env()
+    finally:
+        (settings.SUPER_ADMIN_EMAIL, settings.SUPER_ADMIN_PASSWORD, settings.SUPER_ADMIN_NAME) = old
+
+    with SessionLocal() as db:
+        matches = db.query(User).filter(User.email == email).all()
+        assert len(matches) == 1, "bootstrap created a duplicate account"
+        assert matches[0].id == original_id, "a different row was created"
+        assert matches[0].role == UserRole.SUPER_ADMIN, "existing admin was not promoted"
+        assert matches[0].is_active is True
+
+    # and the promoted account really authenticates with full authority
+    body = _login(client, email, SUPER_PASSWORD)
+    assert body["user"]["role"] == "super_admin"
+    assert client.get("/api/admin/roles", headers=_h(body["access_token"])).status_code == 200
