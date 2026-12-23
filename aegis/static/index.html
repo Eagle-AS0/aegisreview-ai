@@ -82,10 +82,9 @@
       </div>
 
       <div class="demo-box" id="demo-box">
-        <div class="demo-title">Try a demo account <span>same password for all four</span></div>
-        <div class="demo-row" data-email="demo@aegis.dev"><span class="badge" style="--sc:var(--critical)">admin</span><code>demo@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
-        <div class="demo-row" data-email="user@aegis.dev"><span class="badge" style="--sc:var(--high)">user</span><code>user@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
+        <div class="demo-title">Try a demo account <span>same password for all three</span></div>
         <div class="demo-row" data-email="developer@aegis.dev"><span class="badge" style="--sc:var(--medium)">developer</span><code>developer@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
+        <div class="demo-row" data-email="user@aegis.dev"><span class="badge" style="--sc:var(--high)">user</span><code>user@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
         <div class="demo-row" data-email="support@aegis.dev"><span class="badge" style="--sc:var(--low)">support</span><code>support@aegis.dev</code><button type="button" class="btn btn-sm use-demo">Use</button></div>
         <div class="demo-pass">Password: <code>aegis-demo-2024</code></div>
       </div>
@@ -96,27 +95,8 @@
       </div>
     </main>
 
-    <!-- right: roles + security posture over the photo -->
+    <!-- right: live security posture over the photo -->
     <aside class="auth-aside">
-      <div class="auth-roles" id="auth-roles">
-        <div class="auth-role" data-role-demo="demo@aegis.dev">
-          <span class="ar-icon" data-sev="critical"></span>
-          <div><b>Admin</b><span>Runs the platform — users, roles, projects, reports, tickets.</span></div>
-        </div>
-        <div class="auth-role" data-role-demo="user@aegis.dev">
-          <span class="ar-icon" data-sev="high"></span>
-          <div><b>User</b><span>Uploads projects, starts scans, reads findings and reports.</span></div>
-        </div>
-        <div class="auth-role" data-role-demo="developer@aegis.dev">
-          <span class="ar-icon" data-sev="medium"></span>
-          <div><b>Developer</b><span>Works only on assigned projects — findings and fixes.</span></div>
-        </div>
-        <div class="auth-role" data-role-demo="support@aegis.dev">
-          <span class="ar-icon" data-sev="low"></span>
-          <div><b>Support</b><span>Answers tickets and tracks issues to closure.</span></div>
-        </div>
-      </div>
-
       <!-- live security posture — every value reflects how the backend actually works -->
       <div class="auth-sec" id="auth-security">
         <div class="as-head">

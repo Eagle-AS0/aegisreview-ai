@@ -2137,10 +2137,6 @@ curl -s ${base}/api/scans/snippet \\
       const row = e.target.closest('.demo-row');
       if (row) fillCreds(row.dataset.email);
     });
-    document.getElementById('auth-roles').addEventListener('click', (e) => {
-      const card = e.target.closest('[data-role-demo]');
-      if (card) fillCreds(card.dataset.roleDemo);
-    });
 
     /* forgot password — honest state: no mail service in this stack */
     document.getElementById('auth-forgot').addEventListener('click', (e) => {
