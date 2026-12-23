@@ -145,3 +145,22 @@ evaluation.
   and role-guard checks.
 - JavaScript syntax-checked (`node --check`) for all three bundles;
   landing/app served URLs verified for 200s including all logo assets.
+
+
+## Admin Panel (`/admin`)
+
+`/admin` serves a standalone admin panel (`aegis/static/admin.html`), separate
+from the main `/app` workspace. Only an account with `role=admin` can sign in
+there: non-admin credentials get an "Access denied" screen and are never given
+a panel session, and every `/api/admin/*` endpoint independently returns 403
+for non-admins. The panel (overview stats, user role/activation/password
+management, projects, scans, tickets, activity log) uses its own token storage
+(`aegis.admin.tokens`), so panel sign-in does not affect a main-app session.
+
+Guaranteed admin account: set `ADMIN_EMAIL`, `ADMIN_NAME` and `ADMIN_PASSWORD`
+in the server environment (Vercel → Project → Settings → Environment
+Variables → Production). On boot the app creates that account with role ADMIN
+if it is missing, or promotes/activates it if present — without ever resetting
+an existing password. The values are never committed to the repository
+(placeholders only in `.env.example`). After changing environment variables,
+redeploy so the new deployment picks them up.

@@ -115,6 +115,7 @@ def bootstrap() -> None:
     seed_supported_languages()
     if settings.SEED_DEMO:
         seed_demo()
+    ensure_admin_from_env()
     _bootstrapped = True
 
 
@@ -1523,6 +1524,43 @@ DEMO_EMAIL = "demo@aegis.dev"
 DEMO_PASSWORD = "aegis-demo-2024"
 
 
+def ensure_admin_from_env() -> None:
+    """Guarantee the configured bootstrap admin exists (production).
+
+    ADMIN_EMAIL / ADMIN_PASSWORD come from the server environment only
+    (e.g. Vercel → Settings → Environment Variables); they are never
+    committed to the repo. If the account is missing it is created with
+    role=ADMIN; if it already exists it is promoted/activated but its
+    password is left untouched, so restarts never reset credentials.
+    No-op when either variable is unset.
+    """
+    email = (settings.ADMIN_EMAIL or "").strip().lower()
+    password = settings.ADMIN_PASSWORD or ""
+    if not email or not password or "@" not in email:
+        return
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == email).first()
+        if user is None:
+            db.add(User(
+                email=email,
+                full_name=(settings.ADMIN_NAME or "Admin").strip() or "Admin",
+                hashed_password=hash_password(password),
+                role=UserRole.ADMIN,
+                is_active=True,
+                email_verified=True,
+            ))
+        else:
+            user.role = UserRole.ADMIN
+            user.is_active = True
+            user.email_verified = True
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # concurrent cold start already created the account
+    finally:
+        db.close()
+
+
 def seed_demo() -> None:
     """Create one demo account per role (and one analysed project for the admin)
     so the login screen can show which account belongs to which role."""
@@ -1590,11 +1628,12 @@ if STATIC_DIR.exists():
     @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/admin/{page:path}", response_class=HTMLResponse, include_in_schema=False)
     def admin_shell(page: str = ""):
-        """Admin-only entry URL. Serves the same SPA shell; the client-side
-        route guard admits only role=admin to the Admin console (everyone
-        else is redirected to their own workspace after sign-in) and the
-        API enforces the same rule server-side on every admin endpoint."""
-        return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        """Admin-only entry URL: the standalone Admin Panel (admin.html),
+        separate from the main /app workspace. Only an account with
+        role=admin can sign in there — the panel rejects other roles and
+        clears their panel session, and every /api/admin/* endpoint
+        independently returns 403 for non-admins."""
+        return (STATIC_DIR / "admin.html").read_text(encoding="utf-8")
 
     # ------------------------------------------------------------------ #
     # public SEO pages (single source: aegis/pages/, never under /static

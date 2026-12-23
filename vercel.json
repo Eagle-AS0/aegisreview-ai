@@ -1,10 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["fra1"],
-  "buildCommand": "mkdir -p public/static && cp -r aegis/static/. public/static/ && cp aegis/static/landing.html public/index.html && cp aegis/static/index.html public/app.html",
+  "buildCommand": "mkdir -p public/static && cp -r aegis/static/. public/static/ && cp aegis/static/landing.html public/index.html && cp aegis/static/index.html public/app.html && cp aegis/static/admin.html public/admin.html",
   "rewrites": [
-    { "source": "/admin", "destination": "/app.html" },
-    { "source": "/admin/:path*", "destination": "/app.html" },
+    { "source": "/admin", "destination": "/admin.html" },
+    { "source": "/admin/:path*", "destination": "/admin.html" },
     { "source": "/app/:path*", "destination": "/app.html" }
   ],
   "functions": {

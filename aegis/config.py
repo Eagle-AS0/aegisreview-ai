@@ -37,6 +37,15 @@ class Settings(BaseSettings):
     # Opt in explicitly (SEED_DEMO=true) for local evaluation only.
     SEED_DEMO: bool = False
 
+    # Bootstrap admin (production): when ADMIN_EMAIL + ADMIN_PASSWORD are
+    # set in the server environment, that account is guaranteed to exist
+    # with role=ADMIN on boot (created if missing, promoted if present;
+    # its password is never reset automatically). Empty = disabled.
+    # Set these in Vercel → Project → Settings → Environment Variables.
+    ADMIN_EMAIL: str = ""
+    ADMIN_NAME: str = "Admin"
+    ADMIN_PASSWORD: str = ""
+
     # ------------------------------------------------------------------ #
     # OAuth providers (authorization-code flow, server-side only).
     # Secrets live here — never in frontend code. Empty = provider is
