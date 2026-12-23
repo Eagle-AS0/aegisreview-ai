@@ -84,3 +84,15 @@ def test_ensure_admin_from_env_creates_and_promotes(client, monkeypatch):
         "/api/admin/overview", headers={"Authorization": f"Bearer {token}"}
     )
     assert r.status_code == 200, r.text
+
+
+def test_vercel_config_has_no_html_rewrites():
+    """Regression guard: rewrites of /app* and /admin* to /app.html /
+    /admin.html returned 404 for both pages on the live Vercel site
+    (those files are not served at the site root — the FastAPI function
+    routes serve them, like /features). Keep rewrites out of vercel.json."""
+    import json
+    from pathlib import Path
+
+    cfg = json.loads((Path(__file__).parent.parent / "vercel.json").read_text())
+    assert "rewrites" not in cfg
