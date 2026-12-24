@@ -286,10 +286,10 @@ body.landing a { color: inherit; }
 .l-cta { display: flex; flex-wrap: wrap; gap: 12px; }
 .l-hero .l-btn.ghost {
   color: #d7dbee;
-  border-color: rgba(255, 255, 255, .22);
-  background: rgba(10, 12, 20, .35);
+  border-color: rgba(255, 255, 255, .38);
+  background: rgba(255, 255, 255, 0.08);
 }
-.l-hero .l-btn.ghost:hover { border-color: rgba(255, 255, 255, .45); color: #fff; }
+.l-hero .l-btn.ghost:hover { border-color: rgba(255, 255, 255, .6); color: #fff; }
 .l-scroll-hint {
   position: absolute;
   left: 50%;

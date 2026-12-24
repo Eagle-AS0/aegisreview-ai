@@ -42,6 +42,10 @@ The separately provided detailed specification file was **not present** in this 
 | 22 | Visually connect the selected chart band with its list row | **DONE** | `aegis/static/js/landing.js`, `aegis/static/landing.html`, `aegis/static/css/landing.css` | The spectrum's sweeping selected band is now synced live to the vulnerability list: each row carries `data-band`/`data-cwe`; JS maps the band centre (19–49 sweep) onto the 8 rows, toggles `.active` (accent bar + tint), and rewrites the chart caption to the selected class + CWE. Verified live: exactly one row highlighted, caption matches it, and the highlight follows the band over time (harness C22 PASS, 6 checks). |
 | 23 | Improve the chart card's bottom padding and spacing | **DONE** | `aegis/static/css/landing.css` | `.spectrum` gains `padding-bottom: 34px` so the caption and Hz readout sit in reserved space below the plot instead of overlapping it; caption/hz offsets adjusted. Harness C23 PASS. |
 
+## Revision — 16-change feedback round (PR #25)
+
+A second feedback pass (16 changes, several overlapping the original 23) was applied. Rows whose copy was superseded: row 5 (CTA → "View API pricing and plans"), row 6 (heading → "Verified scanner capabilities."), row 7 (description → "These registry values ship directly with the scanner…"), row 14 (engine explanation → "predictable, zero-hallucination report" phrasing, AI/human layer sentences retained), row 2 (four-step copy → "Four steps running live on the server…", retention clause aligned with the page's own FAQ: "only scan metadata and findings are retained"), row 15 (the stats band's numeric index was removed entirely — the second pass proposed both renumbering and removal; renumbering to 05 would have recreated the discontinuous-sequence defect this row fixed). Rows 2/4/13/15 of the second pass were already satisfied by this document's changes and are recorded as already-in-place. Harness updated to the new sanctioned copy (assert_ui23.js, 51 checks).
+
 ## Production verification (after merge of PR #24 — main CI success)
 
 All verified on https://aegisreview-ai.vercel.app/ (v2.3.0 + UI changes):
