@@ -38,19 +38,29 @@
     document.body.classList.add("ready");
   }
 
-  /* ---------- headline: character-by-character entrance (42ms steps) ---------- */
+  /* ---------- headline: character-by-character entrance (42ms steps) ----------
+     Words are wrapped in .word spans (inline-block, nowrap) so a line can
+     only break BETWEEN words — the animated .char spans must never split a
+     word across lines. Real spaces are kept between word spans. */
   var headline = document.getElementById("hero-headline");
   if (headline && !reduce) {
     var text = headline.textContent.trim();
     headline.textContent = "";
     var wrap = document.createElement("span");
     wrap.setAttribute("aria-hidden", "true");
-    text.split("").forEach(function (ch, i) {
-      var s = document.createElement("span");
-      s.className = "char";
-      s.textContent = ch === " " ? "\u00A0" : ch;
-      s.style.setProperty("--cd", (i * 42) + "ms");
-      wrap.appendChild(s);
+    var charIndex = 0;
+    text.split(/\s+/).forEach(function (word, wi, arr) {
+      var w = document.createElement("span");
+      w.className = "word";
+      word.split("").forEach(function (ch) {
+        var s = document.createElement("span");
+        s.className = "char";
+        s.textContent = ch;
+        s.style.setProperty("--cd", (charIndex++ * 42) + "ms");
+        w.appendChild(s);
+      });
+      wrap.appendChild(w);
+      if (wi < arr.length - 1) wrap.appendChild(document.createTextNode(" "));
     });
     headline.appendChild(wrap);
   }
@@ -508,6 +518,32 @@
      ================================================================ */
   var specCanvas = document.getElementById("spectrum-canvas");
   var hzEl = document.getElementById("spectrum-hz");
+
+  /* ---------- selected band ↔ vulnerability list row sync ---------- */
+  var bandRows = Array.prototype.slice.call(
+    document.querySelectorAll(".detect-list li[data-band]"));
+  var bandCaption = document.querySelector(".spectrum-caption");
+  var lastBandRow = -1;
+  function rowForCentre(centre) {
+    if (!bandRows.length) return -1;
+    var MIN = 19, MAX = 49;                       // sweep range of the band centre
+    var frac = (Math.min(Math.max(centre, MIN), MAX) - MIN) / (MAX - MIN);
+    return Math.min(bandRows.length - 1, Math.floor(frac * bandRows.length));
+  }
+  function syncBand(centre) {
+    var idx = rowForCentre(centre);
+    if (idx === lastBandRow || idx < 0) return;
+    bandRows.forEach(function (li, i) { li.classList.toggle("active", i === idx); });
+    if (bandCaption) {
+      var row = bandRows[idx];
+      if (row) bandCaption.textContent =
+        "finding spectrum — selected band: " +
+        row.getAttribute("data-band").toLowerCase() + " · " +
+        row.getAttribute("data-cwe").toLowerCase();
+    }
+    lastBandRow = idx;
+  }
+
   if (specCanvas) {
     var sctx = specCanvas.getContext("2d");
     if (sctx) {
@@ -547,6 +583,9 @@
         var freq = 20 * Math.pow(1000, centre / (N - 1));
         var label = freq >= 1000 ? (freq / 1000).toFixed(2) + " kHz" : Math.round(freq) + " Hz";
         if (hzEl && label !== lastHz) { lastHz = label; hzEl.textContent = label; }
+        /* keep the vulnerability list in sync with the selected band: the
+           band centre sweeps 19..49, mapped onto the 8 detect-list rows */
+        syncBand(centre);
       }, specCanvas.parentElement);
     }
   }

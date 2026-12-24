@@ -74,20 +74,20 @@
     <h2>Four stages, one verdict.</h2>
   </div>
   <div class="l-prose">
-    <h3>1. Parse</h3>
+    <h3>Stage 1 · Parse</h3>
     <p>Uploaded projects are unpacked into a temp directory and parsed
       per file. Language detection picks the right grammar for each file —
       Python, JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, PHP, Ruby,
       Kotlin, Swift, Shell and common configuration formats are supported.
       The code is never executed; analysis is purely structural.</p>
-    <h3>2. Detect with 53 security rules</h3>
+    <h3>Stage 2 · Detect with 53 security rules</h3>
     <p>Each file is matched against a rule set covering 43 CWE classes and
       the OWASP Top 10: SQL injection, cross-site scripting, command
       injection, path traversal, SSRF, insecure deserialisation, weak
       cryptography, hardcoded secrets and more. Rules are deterministic —
       the same input always produces the same findings, which is what makes
       the report auditable and diffable across builds.</p>
-    <h3>3. Trace tainted data</h3>
+    <h3>Stage 3 · Trace tainted data</h3>
     <p>For high-impact classes the engine performs taint analysis: it follows
       untrusted input from its source (a request parameter, an environment
       variable, a file read) through transformations to the sink where it
@@ -95,7 +95,7 @@
       finding shows that source → sink path with real line numbers, so a
       reviewer sees <em>why</em> the finding is real instead of trusting a
       severity badge.</p>
-    <h3>4. Score, grade, gate</h3>
+    <h3>Stage 4 · Score, grade, gate</h3>
     <p>Findings roll up into a 0–100 risk score and a letter grade, then a
       release verdict. Teams wire that verdict into CI: the CLI exits non-zero
       on policy violation and the HTTP policy gate returns 409, so a build can
