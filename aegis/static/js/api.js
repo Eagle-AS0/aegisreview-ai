@@ -187,6 +187,17 @@ const AegisAPI = (() => {
     testAiConfig: (payload) => raw('/ai-provider/test', { method: 'POST', body: JSON.stringify(payload || {}) }),
     aiDiagnostics: (limit = 20) => raw(`/ai-provider/diagnostics?limit=${limit}`),
 
+    /* Project chat — user <-> assigned developer, persisted server-side */
+    projectMessages: (id) => raw(`/projects/${id}/messages`),
+    sendProjectMessage: (id, body) =>
+      raw(`/projects/${id}/messages`, { method: 'POST', body: JSON.stringify({ body }) }),
+    chatUnread: () => raw('/chat/unread'),
+    ticketUserMessage: (id, body) =>
+      raw(`/tickets/${id}/messages`, { method: 'POST', body: JSON.stringify({ body }) }),
+    closeOwnTicket: (id) => raw(`/tickets/${id}/close`, { method: 'POST' }),
+    setReviewStatus: (id, status, note) =>
+      raw(`/reviews/${id}/status`, { method: 'POST', body: JSON.stringify({ status, note: note || '' }) }),
+
     /* Human developer review (Layer C) — request verification of YOUR scan,
        converse with the assigned Developer, record verdicts (assigned only) */
     requestReview: (scanId, question) =>

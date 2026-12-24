@@ -30,11 +30,11 @@ def auth_h(token):
 # --------------------------------------------------------------------------- #
 def test_dependency_findings_on_python_sample():
     result = scan_path("samples/vulnerable-app")
-    deps = [f for f in result.findings if f.rule_id.startswith("DEPS-")]
+    deps = [f for f in result.findings if f.rule_id.startswith(("DEPS-", "AEGIS-DEPS-"))]
     by_code = {f.code: f.rule_id for f in deps}
-    assert by_code.get("requests") == "DEPS-001"          # unpinned
-    assert by_code.get("pyyaml") == "DEPS-001"            # unpinned
-    assert by_code.get("flask>=2") == "DEPS-002"          # open-ended
+    assert by_code.get("requests") == "AEGIS-DEPS-001"          # unpinned
+    assert by_code.get("pyyaml") == "AEGIS-DEPS-001"            # unpinned
+    assert by_code.get("flask>=2") == "AEGIS-DEPS-002"          # open-ended
     # pinned exactly -> no finding
     assert not any("pyjwt" in f.code for f in deps)
     assert all(f.confidence == "medium" for f in deps)    # labelled heuristic
@@ -42,7 +42,7 @@ def test_dependency_findings_on_python_sample():
 
 def test_dependency_findings_on_javascript_sample():
     result = scan_path("samples/demo-javascript")
-    deps = [f for f in result.findings if f.rule_id.startswith("DEPS-")]
+    deps = [f for f in result.findings if f.rule_id.startswith(("DEPS-", "AEGIS-DEPS-"))]
     codes = " ".join(f.code for f in deps)
     assert "express@*" in codes
     assert "lodash@>=4.0.0" in codes
@@ -74,7 +74,7 @@ def test_demo_scan_endpoints(client):
     assert body["id"] == "demo-web"
     rule_ids = {f["rule_id"] for f in body["findings"]}
     assert "AEGIS-SQLI-001" in rule_ids
-    assert any(f["rule_id"].startswith("DEPS-") for f in body["findings"])
+    assert any(f["rule_id"].startswith(("DEPS-", "AEGIS-DEPS-")) for f in body["findings"])
     # secret canary in the web sample must be masked, never returned raw
     assert "EXAMPLE_DEMO_NOT_A_REAL" not in r.text
 

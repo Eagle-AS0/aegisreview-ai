@@ -52,6 +52,11 @@ Legend — **Access**: who may call it (server-enforced).
 | Method & path | Access | Purpose |
 |---|---|---|
 | `POST /api/projects` | auth | Create project |
+| `GET /api/projects/{id}` | owner / assigned Developer / platform admin (others 404) | One project + owner/assignment/unread fields |
+| `GET /api/projects/{id}/messages` | owner / assigned Developer / platform admin (others 404) | Project chat thread; stamps `read_at` on received messages |
+| `POST /api/projects/{id}/messages` | same participants | Post to project chat (empty body → 422) |
+| `GET /api/chat/unread` | role-scoped | Unread chat counts per project + total |
+| `POST /api/reviews/{id}/status` | role-checked per status | Fix-loop statuses; invalid transition → 409, wrong role → 403 |
 | `GET /api/projects` | auth | List visible projects (developer: assigned only) |
 | `PATCH /api/projects/{id}` | **admin only** | Update name **or assign** (`assigned_to_id`, `null` to unassign) |
 | `DELETE /api/projects/{id}` | owner / admin | Delete project |
@@ -73,6 +78,8 @@ Legend — **Access**: who may call it (server-enforced).
 | `GET /api/tickets/{id}` | participant / support / admin | Ticket + thread |
 | `POST /api/tickets/{id}/respond` | participant / support / admin | Add a message |
 | `PATCH /api/tickets/{id}/status` | **support / admin** | open → responded → forwarded → closed |
+| `POST /api/tickets/{id}/messages` | **ticket creator only** | Creator replies (404 for others; 409 when closed); `responded` → `open` |
+| `POST /api/tickets/{id}/close` | **ticket creator only** | Creator confirms resolution → `closed` (409 if already closed) |
 
 ## Notifications
 

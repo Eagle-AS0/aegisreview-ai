@@ -71,11 +71,11 @@ def _classify(spec: str) -> str | None:
     """Return a rule id for a floating/open-ended spec, else None (pinned)."""
     s = spec.strip()
     if s == "":
-        return "DEPS-001"
+        return "AEGIS-DEPS-001"
     if s.startswith(("==", "~=", "===")):
         return None
     if s.startswith((">=", ">")) or "*" in s:
-        return "DEPS-002"
+        return "AEGIS-DEPS-002"
     # upper-bound-only or compound specs with a pin are acceptable here
     return None
 
@@ -99,7 +99,7 @@ def _requirements_findings(path: Path, rel: str) -> list[Finding]:
         if rule_id is None:
             continue
         display = line.split("#", 1)[0].strip()
-        if rule_id == "DEPS-001":
+        if rule_id == "AEGIS-DEPS-001":
             title = "Unpinned dependency"
             why = (
                 f"`{pkg}` declares no version at all, so every install may resolve a "
@@ -153,7 +153,7 @@ def _package_findings(path: Path, rel: str) -> list[Finding]:
             if s.startswith(("http", "git+", "file:", "link:")):
                 continue  # URL/alias deps cannot be judged as ranges here
             if s in ("*", "latest"):
-                rule_id = "DEPS-002"
+                rule_id = "AEGIS-DEPS-002"
                 title = "Floating dependency version"
                 why = (
                     f"`{pkg}` is declared as `{s}`, so installs always float to the "
@@ -163,13 +163,13 @@ def _package_findings(path: Path, rel: str) -> list[Finding]:
                 fix_hint = "Pin an exact reviewed version and commit a lockfile (package-lock.json / yarn.lock)."
                 fix_example = f'"{pkg}": "1.0.0"'
             elif s == "":
-                rule_id = "DEPS-001"
+                rule_id = "AEGIS-DEPS-001"
                 title = "Unpinned dependency"
                 why = f"`{pkg}` declares no version, so installs are non-reproducible."
                 fix_hint = "Pin an exact reviewed version and commit a lockfile."
                 fix_example = f'"{pkg}": "1.0.0"'
             elif s.startswith((">=", ">")) or "*" in s:
-                rule_id = "DEPS-002"
+                rule_id = "AEGIS-DEPS-002"
                 title = "Open-ended dependency version range"
                 why = (
                     f"`{pkg}` uses an open-ended range (`{s}`) with no upper bound, so "

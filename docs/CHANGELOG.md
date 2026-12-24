@@ -2,6 +2,21 @@
 
 All notable changes. Format based on Keep a Changelog; versions are the deployed `VERSION` in `aegis/config.py`.
 
+## [2.4.0] — 2026-12-24 (complete functional audit round)
+
+### Fixed
+- `GET /api/projects/{id}` implemented (was 405) — owner / assigned Developer / admins, 404 otherwise.
+- Ticket creators can now reply to (`POST /api/tickets/{id}/messages`) and close (`POST /api/tickets/{id}/close`) their own tickets; support-only routes unchanged.
+- Dependency findings emit canonical rule ids `AEGIS-DEPS-001/002` (were unprefixed `DEPS-*`), matching the rule catalog; legacy rows still identified.
+- Chat thread binding bug (`p.id` → `p.project_id`) that prevented loading conversations from the UI.
+- Missing `send` icon (empty glyph on ticket reply button).
+
+### Added
+- Project chat (v2.4.0 §7): `project_messages` table, `GET/POST /api/projects/{id}/messages`, `GET /api/chat/unread`, SPA chat view with unread badges; participants = owner + assigned Developer + platform admins.
+- Fix-verification loop: `fix_suggested` / `fix_submitted` / `verification_in_progress` / `resolved` / `reopened` review statuses with server-side `REVIEW_TRANSITIONS` (409 invalid move, 403 wrong role) + `/api/reviews/{id}/status` + UI actions.
+- Finding source identification: every finding carries `source` / `source_label` (`static` / `dependency`); AI output remains a labelled unverified panel; human verification attributed.
+- Nine new audit/workflow docs (see README) and README v2.4.0 update.
+
 ## [2.3.0] — 2026-12-24 (branch `arena/38483fe4-aegisreview-ai`, pending merge)
 
 ### Added — Human Developer Review (the platform's core differentiator)
