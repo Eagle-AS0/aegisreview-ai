@@ -72,6 +72,16 @@ ALL_PERMISSIONS: list[str] = [
     "api.customers.manage", "api.keys.manage", "api.usage.read",
     "platform.settings.manage",
     "audit_logs.read",
+    # --- BYOK AI provider configuration --------------------------------- #
+    # Own configuration: every account manages ONLY its own provider + key.
+    "ai.config.own",
+    # Sanitized diagnostics (provider/model/error CATEGORY — never key
+    # material) for staff helping a user with an AI configuration problem.
+    "ai.diagnostics.read",
+    # Work an AI-configuration support request end to end.
+    "tickets.ai_support",
+    # Escalate a ticket to a Developer and record resolution notes.
+    "tickets.assign",
 ]
 
 ROLE_PERMISSIONS: dict[str, list[str]] = {
@@ -81,21 +91,35 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
     # behaviour), but three things stay Super-Admin-exclusive: creating new
     # accounts (users.create), managing API customers (api.customers.manage),
     # and granting/revoking the ADMIN and SUPER_ADMIN roles themselves.
+    #
+    # NOTE: no admin-tier role holds a permission that returns a user's raw AI
+    # API key. That capability does not exist anywhere in this platform.
     UserRole.ADMIN.value: [
         "users.read", "users.update", "users.delete", "users.suspend",
         "projects.read", "projects.manage", "projects.delete",
         "scans.read", "scans.manage",
         "reports.read",
-        "tickets.manage",
+        "tickets.manage", "tickets.ai_support", "tickets.assign",
         "api.keys.manage", "api.usage.read",
         "platform.settings.manage",
         "audit_logs.read",
+        "ai.config.own", "ai.diagnostics.read",
     ],
-    UserRole.SUPPORT.value: ["tickets.manage", "users.read", "audit_logs.read"],
+    # Support handles user and Developer assistance issues, including AI
+    # configuration tickets. It sees sanitized diagnostics only.
+    UserRole.SUPPORT.value: [
+        "tickets.manage", "tickets.ai_support", "tickets.assign",
+        "ai.diagnostics.read", "ai.config.own",
+        "users.read", "audit_logs.read",
+    ],
+    # Developer helps users configure and troubleshoot their AI integrations:
+    # assigned technical issues + sanitized diagnostics. Never raw keys.
     UserRole.DEVELOPER.value: [
         "projects.read", "projects.manage", "scans.read", "scans.manage", "reports.read",
+        "tickets.ai_support", "ai.diagnostics.read", "ai.config.own",
     ],
-    UserRole.USER.value: [],
+    # A normal user manages their own AI configuration and nothing else.
+    UserRole.USER.value: ["ai.config.own"],
 }
 
 
@@ -128,6 +152,24 @@ class TicketStatus(str, enum.Enum):
     RESPONDED = "responded"
     FORWARDED = "forwarded"
     CLOSED = "closed"
+
+
+# Support ticket categories. The AI-configuration categories drive the
+# Developer / Support BYOK support workflow: they are routable and let staff
+# see the *class* of an AI problem without ever seeing a user's API key.
+TICKET_CATEGORIES: dict[str, str] = {
+    "api_configuration": "AI provider configuration",
+    "invalid_api_key": "Invalid API key report",
+    "provider_connection": "Provider connection problem",
+    "model_configuration": "Model configuration problem",
+    "ai_review_failure": "AI review failure",
+    "account": "Account issue",
+    "general": "General support request",
+}
+AI_TICKET_CATEGORIES: tuple[str, ...] = (
+    "api_configuration", "invalid_api_key", "provider_connection",
+    "model_configuration", "ai_review_failure",
+)
 
 
 class User(Base):
@@ -350,7 +392,12 @@ class PlatformSetting(Base):
 # platform tables (PDF Chapter 4 / TOC entities)
 # --------------------------------------------------------------------------- #
 class SupportTicket(Base):
-    """PDF §4.1.6 support_tickets: subject, message, response, status enum."""
+    """PDF §4.1.6 support_tickets: subject, message, response, status enum.
+
+    Extended for the BYOK support workflow: tickets carry a ``category`` (so
+    API-configuration issues can be routed), a sanitized ``error_category``,
+    and can be escalated to a Developer via ``developer_id``.
+    """
 
     __tablename__ = "support_tickets"
 
@@ -361,11 +408,26 @@ class SupportTicket(Base):
     assigned_to_id: Mapped[str | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # Developer escalation: technical investigation of an AI configuration issue
+    developer_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     subject: Mapped[str] = mapped_column(String(255))
     message: Mapped[str] = mapped_column(Text)
     response: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[TicketStatus] = mapped_column(
         Enum(TicketStatus), default=TicketStatus.OPEN
+    )
+    # api_configuration | invalid_api_key | provider_connection |
+    # model_configuration | ai_review_failure | account | general
+    category: Mapped[str] = mapped_column(String(32), default="general", server_default="general")
+    # sanitized provider error class, e.g. invalid_api_key — never a key
+    error_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # the user's provider at the time of reporting (a label, never the secret)
+    provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    resolution_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
@@ -376,6 +438,11 @@ class SupportTicket(Base):
 
     creator = relationship("User", foreign_keys=[creator_id])
     assigned_to = relationship("User", foreign_keys=[assigned_to_id])
+    developer = relationship("User", foreign_keys=[developer_id])
+    messages = relationship(
+        "TicketMessage", cascade="all, delete-orphan",
+        order_by="TicketMessage.created_at",
+    )
 
 
 class SystemNotification(Base):
@@ -572,10 +639,125 @@ class AIRecommendation(Base):
     severity: Mapped[str] = mapped_column(String(16), default="info")
     file: Mapped[str] = mapped_column(String(512), default="")
     line: Mapped[int] = mapped_column(Integer, default=0)
+    # "ai" = a suggestion from the user's AI provider. "rule" = a verified
+    # deterministic scanner finding. The UI always labels these differently;
+    # an AI suggestion is never presented as a confirmed vulnerability.
     source: Mapped[str] = mapped_column(String(16), default="ai")  # ai|rule
+    provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # remediation code example supplied by the model, shown as a suggestion
+    fix_example: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, index=True
     )
+
+
+# --------------------------------------------------------------------------- #
+# Bring-your-own-key AI provider configuration
+# --------------------------------------------------------------------------- #
+class UserAIProviderConfig(Base):
+    """A user's OWN AI provider API key (BYOK).
+
+    Security invariants enforced by the API layer, not just this model:
+
+    * ``encrypted_api_key`` holds a Fernet token. **Plaintext is never stored**
+      — writes fail closed when no encryption secret is configured
+      (see ``aegis/crypto.py``).
+    * The key is decrypted only inside the AI-review and connection-test code
+      paths, for the owning user only.
+    * No endpoint returns ``encrypted_api_key`` or the decrypted key. The UI
+      shows ``key_tail`` / ``key_mask`` only.
+    * Admins, Super Admins, Developers and Support staff have **no** route that
+      returns this column.
+    """
+
+    __tablename__ = "user_ai_provider_configs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(32))          # openai|openrouter|…
+    custom_base_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    model: Mapped[str] = mapped_column(String(128), default="")
+
+    encrypted_api_key: Mapped[str] = mapped_column(Text)       # Fernet token
+    key_tail: Mapped[str] = mapped_column(String(8), default="")     # last 4 chars
+    key_mask: Mapped[str] = mapped_column(String(64), default="")    # display mask
+    key_fingerprint: Mapped[str] = mapped_column(String(64), default="")  # salted sha256
+
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_test_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_error_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_tested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_success_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    user = relationship("User")
+
+
+class AIConnectionTest(Base):
+    """Sanitized record of one connection test — the troubleshooting history.
+
+    Deliberately contains **no key material and no raw provider response**.
+    This is the row Developers and Support are allowed to read when helping a
+    user, so every column is safe by construction.
+    """
+
+    __tablename__ = "ai_connection_tests"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(32))            # connected|invalid_api_key|…
+    error_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    model_available: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")  # manual|review|save
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+    user = relationship("User")
+
+
+class TicketMessage(Base):
+    """One message on a support ticket thread (user ↔ support ↔ developer).
+
+    Communication is a first-class part of the BYOK support workflow, so the
+    thread is stored rather than overwriting a single ``response`` field.
+    """
+
+    __tablename__ = "ticket_messages"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    ticket_id: Mapped[str] = mapped_column(
+        ForeignKey("support_tickets.id", ondelete="CASCADE"), index=True
+    )
+    author_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    author_role: Mapped[str] = mapped_column(String(16), default="user")
+    body: Mapped[str] = mapped_column(Text)
+    # internal notes are visible to staff only, never to the ticket creator
+    is_internal: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
+
+    author = relationship("User")
 
 
 # --------------------------------------------------------------------------- #
@@ -751,3 +933,29 @@ def _ensure_schema() -> None:
                     conn.exec_driver_sql(
                         "ALTER TABLE users ALTER COLUMN role TYPE VARCHAR(16)"
                     )
+
+        # --- v2.2.0 BYOK: support ticket workflow columns -------------------
+        if "support_tickets" in tables:
+            tcols = {c["name"] for c in insp.get_columns("support_tickets")}
+            for name, ddl in (
+                ("developer_id", "ALTER TABLE support_tickets ADD COLUMN developer_id VARCHAR(32)"),
+                ("category", "ALTER TABLE support_tickets ADD COLUMN category VARCHAR(32) DEFAULT 'general'"),
+                ("error_category", "ALTER TABLE support_tickets ADD COLUMN error_category VARCHAR(32)"),
+                ("provider", "ALTER TABLE support_tickets ADD COLUMN provider VARCHAR(32)"),
+                ("resolution_notes", "ALTER TABLE support_tickets ADD COLUMN resolution_notes TEXT"),
+                ("resolved_at", "ALTER TABLE support_tickets ADD COLUMN resolved_at TIMESTAMP"),
+            ):
+                if name not in tcols:
+                    conn.exec_driver_sql(ddl)
+
+        # --- v2.2.0 BYOK: AI recommendation provenance ----------------------
+        if "ai_recommendations" in tables:
+            acols = {c["name"] for c in insp.get_columns("ai_recommendations")}
+            for name, ddl in (
+                ("provider", "ALTER TABLE ai_recommendations ADD COLUMN provider VARCHAR(32)"),
+                ("model", "ALTER TABLE ai_recommendations ADD COLUMN model VARCHAR(128)"),
+                ("fix_example", "ALTER TABLE ai_recommendations ADD COLUMN fix_example TEXT"),
+                ("verified", "ALTER TABLE ai_recommendations ADD COLUMN verified BOOLEAN DEFAULT FALSE"),
+            ):
+                if name not in acols:
+                    conn.exec_driver_sql(ddl)

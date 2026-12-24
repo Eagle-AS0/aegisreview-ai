@@ -168,7 +168,9 @@ def test_super_admin_has_all_permissions_and_admin_has_fewer(client, super_h):
     assert super_perms > admin_perms
     # the three Super-Admin-exclusive capabilities
     assert {"users.create", "api.customers.manage"} <= super_perms - admin_perms
-    assert set(roles_map["user"]) == set()
+    # A plain user holds exactly one permission: managing their OWN AI provider
+    # configuration (BYOK). It grants no access to anyone else's data.
+    assert set(roles_map["user"]) == {"ai.config.own"}
 
 
 def test_role_permissions_are_seeded_into_the_database(client):

@@ -904,3 +904,16 @@ code.inline {
   }
   #view > .view, #view > .view > * { animation: none; opacity: 1; transform: none; }
 }
+
+/* --- AI Provider Configuration (BYOK) -------------------------------- */
+.pw-wrap { display: flex; gap: 8px; align-items: center; }
+.pw-wrap input { flex: 1; min-width: 0; }
+.pw-toggle {
+  flex: none; padding: 0 12px; height: 38px; cursor: pointer;
+  background: var(--panel-3); color: var(--text-dim);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  font-size: 12.5px; font-weight: 600;
+}
+.pw-toggle:hover { color: var(--text); border-color: var(--accent); }
+#ai-test-result { min-height: 18px; }
+#ai-test-result a, #ai-note a { color: var(--accent); }

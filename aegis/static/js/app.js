@@ -31,6 +31,8 @@
     rules: ['Rule catalog', 'What the engine detects and why'],
     api: ['API & CI', 'Automate Aegis in your pipeline'],
     apikeys: ['API Keys', 'Keys and usage for the v1 API'],
+    aiprovider: ['AI Provider Configuration', 'Bring your own API key to enable AI-assisted security reviews'],
+    aisupport: ['AI configuration support', "Troubleshoot users' AI provider setups with sanitized diagnostics"],
     help: ['Help & guide', 'Getting started, severity levels, reports and support'],
   };
 
@@ -53,6 +55,8 @@
     desk: '<path d="M4 5h16v10H4z"/><path d="M8 19h8M12 15v4"/>',
     book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 1 2-2h13"/>',
     key: '<path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+    bolt: '<path d="M13 2 4.5 13H11l-1 9 8.5-11H12l1-9z"/>',
+    plug: '<path d="M9 3v6M15 3v6"/><path d="M6 9h12v3a6 6 0 0 1-12 0z"/><path d="M12 18v3"/>',
   };
   const navSvg = (name) =>
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
@@ -69,7 +73,9 @@
         item('findings', 'Findings', 'alert'),
         item('projects', 'Projects', 'folder'),
         item('tickets', 'Tickets', 'ticket'),
+        item('aisupport', 'AI config tickets', 'plug'),
       ] },
+      { group: 'AI', items: [item('aiprovider', 'AI Provider', 'bolt')] },
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
@@ -86,6 +92,7 @@
         item('reports', 'Reports', 'file'),
         item('tickets', 'Support tickets', 'ticket'),
       ] },
+      { group: 'AI', items: [item('aiprovider', 'AI Provider', 'bolt')] },
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
@@ -99,7 +106,9 @@
         item('projects', 'Assigned projects', 'folder'),
         item('findings', 'Findings', 'alert'),
         item('tickets', 'Assigned tickets', 'ticket'),
+        item('aisupport', 'AI config support', 'plug'),
       ] },
+      { group: 'AI', items: [item('aiprovider', 'AI Provider', 'bolt')] },
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
@@ -111,8 +120,10 @@
       { group: 'Workspace', items: [
         item('support', 'Ticket desk', 'desk'),
         item('tickets', 'All tickets', 'ticket'),
+        item('aisupport', 'AI config tickets', 'plug'),
         item('notifications', 'Notifications', 'bell'),
       ] },
+      { group: 'AI', items: [item('aiprovider', 'AI Provider', 'bolt')] },
       { group: 'Reference', items: [
         item('rules', 'Rule catalog', 'list'),
         item('api', 'API & CI', 'code'),
@@ -124,10 +135,12 @@
 
   /* Utility views every role may open (profile button, bell, quick scan) —
      everything else must appear in that role's own sidebar. */
-  const UTILITY_VIEWS = ['profile', 'notifications', 'scan', 'apikeys'];
+  const UTILITY_VIEWS = ['profile', 'notifications', 'scan', 'apikeys', 'aiprovider'];
   const ROLE_HOME = { admin: 'admin', developer: 'developer', support: 'support', user: 'dashboard' };
   const SLUG = Object.fromEntries(Object.keys(PAGES).map(k => [k, k]));
   SLUG.dashboard = 'overview';
+  SLUG.aiprovider = 'settings/ai-provider';
+  SLUG.aisupport = 'ai-support';
   const UNSLUG = Object.fromEntries(Object.entries(SLUG).map(([k, v]) => [v, k]));
 
   const allowedViews = (role) => {
@@ -205,6 +218,14 @@ def restore():
       }
       return;
     }
+    /* /settings/ai-provider is the documented entry URL for BYOK setup.
+       Every signed-in role owns its own configuration, so no role bounce is
+       needed here — the API scopes every call to the caller. */
+    if (location.pathname === '/settings/ai-provider'
+        || location.pathname.startsWith('/settings/ai-provider/')) {
+      go('aiprovider', { push });
+      return;
+    }
     let seg = location.pathname.startsWith('/app')
       ? location.pathname.replace(/^\/app\/?/, '')
       : '';
@@ -237,6 +258,8 @@ def restore():
       else if (state.view === 'rules') await renderRules(host);
       else if (state.view === 'api') renderApi(host);
       else if (state.view === 'apikeys') renderApiKeys(host);
+      else if (state.view === 'aiprovider') await renderAiProvider(host);
+      else if (state.view === 'aisupport') await renderAiSupport(host);
       else if (state.view === 'help') renderHelp(host);
     } catch (err) {
       host.innerHTML = `<div class="view">${UI.empty('Could not load this view', err.message)}</div>`;
@@ -845,13 +868,20 @@ def restore():
   /* ------------------------------------------------------------------ *
    * AI recommendations panel (PDF M10 — consent-gated, config-aware)
    * ------------------------------------------------------------------ */
+  /* AI output is a SUGGESTION. It is never rendered as a confirmed finding —
+     verified scanner findings live in the separate Findings panel above. */
   function aiRecRow(r) {
     return `<div class="list-row" style="cursor:default;align-items:flex-start">
       <i class="sev-dot sev-${UI.esc(r.severity)}" style="flex:none;margin-top:5px"></i>
       <div class="lr-main">
-        <div class="lr-title">${UI.esc(r.title)} ${UI.sevBadge(r.severity)}</div>
+        <div class="lr-title">${UI.esc(r.title)}
+          ${UI.sevBadge(r.severity)}
+          <span class="badge" style="--sc:var(--accent)">AI suggestion</span>
+          <span class="badge" style="--sc:var(--text-mute)">unverified</span></div>
         <div class="lr-meta">${UI.esc(r.message)}</div>
-        ${r.file ? `<div class="lr-meta mono">${UI.esc(r.file)}:${r.line}</div>` : ''}
+        ${r.file ? `<div class="lr-meta mono">${UI.esc(r.file)}${r.line ? ':' + r.line : ''}</div>` : ''}
+        ${r.fix_example ? `<pre class="code mono" style="margin-top:8px;white-space:pre-wrap">${UI.esc(r.fix_example)}</pre>` : ''}
+        ${r.model ? `<div class="lr-meta">Suggested by ${UI.esc(r.provider || 'your provider')} · <span class="mono">${UI.esc(r.model)}</span></div>` : ''}
       </div>
       <span class="hint">${UI.timeAgo(r.created_at)}</span>
     </div>`;
@@ -876,14 +906,38 @@ def restore():
     };
     paint(existing);
 
+    // BYOK: the review runs on the user's OWN key. There is no platform key,
+    // so without their own configuration the button stays disabled.
     if (!status.enabled) {
-      cfg.textContent = 'not configured on this server';
+      cfg.innerHTML = '<span style="color:var(--text-mute)">your own API key required</span>';
       runBtn.disabled = true;
-      note.textContent = 'AI analysis is disabled. An administrator can enable it by setting AI_ENABLED and AI_API_KEY on the server — until then no AI results are shown or simulated.';
+      // Plain sentences explaining each state — status CODES, not credentials.
+      const why = {
+        no_api_key: 'You have not added an API key yet.', // aegis:ignore AEGIS-AUTH-002
+        configuration_disabled: 'Your AI provider configuration is saved but turned off.',
+        invalid_api_key: 'Your provider rejected your saved API key.', // aegis:ignore AEGIS-AUTH-002
+        insufficient_permissions: 'Your provider account rejected the request — check its permissions and billing.',
+        model_not_available: 'Your configured model is not available on your provider account.',
+        provider_unavailable: 'Your provider could not be reached on the last test.',
+        configuration_error: 'Your configuration is not valid yet.',
+      }[status.reason] || 'Your AI provider is not ready yet.';
+      note.innerHTML = `${UI.esc(why)} AI-assisted review uses <strong>your own</strong> AI provider key —
+        AegisReview never calls a model with a platform-owned key. Set it up under
+        <a href="/settings/ai-provider" id="ai-goto-config">AI Provider Configuration</a>.
+        The rule-based findings above are complete and unaffected.`;
+      note.querySelector('#ai-goto-config')?.addEventListener('click', (e) => {
+        e.preventDefault(); go('aiprovider');
+      });
       return;
     }
-    cfg.textContent = `configured · ${status.model || 'model unknown'}`;
-    note.textContent = 'Findings and code snippets are sent to the AI provider only when you tick consent and press Run.';
+    cfg.textContent = `your key · ${status.provider_label || status.provider || 'provider'} · ${status.model || 'model unknown'}`;
+    note.innerHTML = `Your code and the findings above are sent to <strong>your own</strong> provider account only
+      when you tick consent and press Run — your provider may charge you for that usage.
+      AI output is labelled <em>AI suggestion / unverified</em> and is never added to the verified findings above.
+      <a href="/settings/ai-provider" id="ai-goto-config">Manage AI Provider Configuration</a>`;
+    note.querySelector('#ai-goto-config')?.addEventListener('click', (e) => {
+      e.preventDefault(); go('aiprovider');
+    });
 
     const sync = () => { runBtn.disabled = !consent.checked; };
     consent.addEventListener('change', sync);
@@ -896,14 +950,513 @@ def restore():
       try {
         const recs = await AegisAPI.aiReview(scan.id, true);
         paint(recs);
-        UI.toast(`${recs.length} AI recommendations received`, 'ok');
+        UI.toast(`${recs.length} AI suggestions received — unverified, review before acting`, 'ok');
       } catch (e) {
         UI.toast(e.message, 'err');
-        note.textContent = e.message;
+        // the rule-based results on this page are untouched by an AI failure
+        note.innerHTML = `<span style="color:var(--critical)">${UI.esc(e.message)}</span>
+          <div class="hint mt-8">The rule-based findings above are unaffected.</div>`;
       } finally {
         runBtn.innerHTML = `${UI.icon('bolt', 13)} Run AI review`;
         sync();
       }
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * AI Provider Configuration — bring your own key (BYOK)
+   *
+   * The API key typed here is sent once, over HTTPS, to our backend, which
+   * encrypts it and never returns it. It is never written to localStorage,
+   * never rendered back, and only a masked form is ever displayed.
+   * ------------------------------------------------------------------ */
+  /* Connection-status vocabulary shared with the API. The *_api_key property
+     names below are status CODES, not credentials — the rule engine's
+     hardcoded-credential pattern matches them, so the false positive is
+     explicitly suppressed. */
+  const AI_STATUS_TONE = {
+    connected: 'var(--good)',
+    invalid_api_key: 'var(--critical)', // aegis:ignore AEGIS-AUTH-002
+    insufficient_permissions: 'var(--high)',
+    model_not_available: 'var(--medium)',
+    provider_unavailable: 'var(--medium)',
+    configuration_error: 'var(--high)',
+  };
+  /* User-facing troubleshooting copy keyed by the API's connection-status
+     vocabulary. These are help SENTENCES, not credentials — the rule engine's
+     hardcoded-credential pattern matches the *_api_key property names below,
+     so that false positive is explicitly suppressed on each line. */
+  const AI_HELP = {
+    invalid_api_key: 'Your provider rejected this key. Generate a new key in your provider console and save it here.', // aegis:ignore AEGIS-AUTH-002
+    insufficient_permissions: 'The key works but lacks access. Check your provider account permissions, billing and credit balance.',
+    model_not_available: 'The key authenticated, but this model is not enabled for your provider account. Pick a different model.',
+    provider_unavailable: 'The provider could not be reached. This is usually a provider outage or a network restriction — try again shortly.',
+    configuration_error: 'The configuration is not valid. Check the provider, model and (for a custom endpoint) the base URL.',
+  };
+
+  async function renderAiProvider(host) {
+    const me = AegisAPI.user() || {};
+    let data;
+    try { data = await AegisAPI.aiConfig(); }
+    catch (e) { host.innerHTML = `<div class="view">${UI.empty('Could not load configuration', UI.esc(e.message))}</div>`; return; }
+
+    const cfg = data.config;
+    const providers = data.providers || [];
+    const encOk = data.encryption_available;
+    const selected = state.aiProviderPick || cfg.provider || providers[0]?.id || 'openai';
+    const spec = providers.find(p => p.id === selected) || providers[0];
+    const tone = AI_STATUS_TONE[cfg.status] || 'var(--text-mute)';
+
+    host.innerHTML = `<div class="view">
+      <div class="panel">
+        <div class="panel-head">
+          <h3>${UI.icon('bolt', 15)} AI Provider Configuration</h3>
+          <span class="sub">${cfg.configured ? 'configured' : 'not configured'}</span>
+        </div>
+        <div class="panel-body">
+          <div style="border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;margin-bottom:16px;background:var(--panel-2)">
+            <strong>Bring your own API key.</strong> Connect your preferred supported AI provider to
+            enable AI-assisted security reviews. Your provider may charge you separately for API usage —
+            AegisReview does not sell AI access and never calls a model with a platform-owned key.
+          </div>
+
+          ${!encOk ? `<div class="err-msg" style="margin-bottom:16px">${UI.esc(data.encryption_message ||
+            'Secure key storage is unavailable on this server, so API keys cannot be saved.')}</div>` : ''}
+
+          ${cfg.configured ? `
+          <div class="grid g-3" style="margin-bottom:16px">
+            ${statTile('Provider', UI.esc(cfg.provider_label), '', 'plug')}
+            ${statTile('Model', `<span style="font-size:17px">${UI.esc(cfg.model || '—')}</span>`, '', 'code')}
+            ${statTile('Connection status', `<span style="font-size:17px;color:${tone}">${UI.esc(cfg.status_label)}</span>`, '', 'shield')}
+          </div>
+          <div class="row wrap" style="gap:10px;align-items:center;margin-bottom:14px">
+            <span class="hint">Saved key: <span class="mono">${UI.esc(cfg.key_mask || '••••')}</span>
+              · last 4 <span class="mono">${UI.esc(cfg.key_tail || '—')}</span></span>
+            <span class="hint">Last successful connection: ${cfg.last_success_at ? UI.esc(new Date(cfg.last_success_at).toLocaleString()) : 'never'}</span>
+            <span class="hint">Last tested: ${cfg.last_tested_at ? UI.esc(new Date(cfg.last_tested_at).toLocaleString()) : 'never'}</span>
+          </div>
+          ${cfg.status && cfg.status !== 'connected' ? `<div class="err-msg" style="margin-bottom:14px">${UI.esc(AI_HELP[cfg.status] || 'The last connection test did not succeed.')}</div>` : ''}
+          ` : `<div class="hint" style="margin-bottom:14px">No AI provider configured yet. Rule-based scanning already works — add your own key below to turn on AI-assisted reviews.</div>`}
+
+          <form id="ai-form" autocomplete="off">
+            <div class="field">
+              <label for="ai-provider">Select provider</label>
+              <select id="ai-provider">
+                ${providers.map(p => `<option value="${UI.esc(p.id)}"${p.id === selected ? ' selected' : ''}>${UI.esc(p.label)}</option>`).join('')}
+              </select>
+              <div class="hint mt-8" id="ai-provider-help">${UI.esc(spec?.help_text || '')}</div>
+            </div>
+
+            <div class="field ${spec?.supports_custom_base ? '' : 'hide'}" id="ai-custom-wrap">
+              <label for="ai-custom-base">Custom endpoint base URL</label>
+              <input id="ai-custom-base" type="url" placeholder="https://api.example.com/v1"
+                     value="${UI.esc(cfg.custom_base_url || '')}" autocomplete="off">
+              <div class="hint mt-8">Must be public HTTPS. Private, loopback and link-local addresses are rejected.</div>
+            </div>
+
+            <div class="field">
+              <label for="ai-key">API key ${cfg.configured ? '(leave blank to keep the saved key)' : ''}</label>
+              <div class="pw-wrap">
+                <input id="ai-key" type="password" autocomplete="off" spellcheck="false"
+                       placeholder="${UI.esc(spec?.key_hint || 'Your provider API key')}">
+                <button type="button" class="pw-toggle" id="ai-key-toggle" aria-label="Show API key">Show</button>
+              </div>
+              <div class="hint mt-8">
+                Stored encrypted on the server and never returned to the browser.
+                ${spec?.docs_url ? `<a href="${UI.esc(spec.docs_url)}" target="_blank" rel="noopener noreferrer">Where do I get a key?</a>` : ''}
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="ai-model">Model</label>
+              <input id="ai-model" list="ai-model-list" autocomplete="off"
+                     value="${UI.esc(state.aiModelPick || (cfg.provider === selected ? cfg.model : '') || spec?.models?.[0] || '')}"
+                     placeholder="Model name, e.g. ${UI.esc(spec?.models?.[0] || 'model-id')}">
+              <datalist id="ai-model-list">
+                ${(spec?.models || []).map(m => `<option value="${UI.esc(m)}"></option>`).join('')}
+              </datalist>
+              <div class="hint mt-8">You can also type any model id your provider account can use.</div>
+            </div>
+
+            <div class="field">
+              <label style="display:flex;gap:8px;align-items:center;cursor:pointer">
+                <input type="checkbox" id="ai-enabled" ${cfg.configured ? (cfg.is_enabled ? 'checked' : '') : 'checked'}>
+                Enable AI-assisted reviews with this configuration
+              </label>
+            </div>
+
+            <div class="row wrap" style="gap:10px;align-items:center">
+              <button type="button" class="btn btn-ghost btn-sm" id="ai-test">${UI.icon('plug', 13)} Test connection</button>
+              <button type="submit" class="btn btn-primary btn-sm" id="ai-save">${cfg.configured ? 'Save configuration' : 'Save configuration'}</button>
+              ${cfg.configured ? '<button type="button" class="btn btn-ghost btn-sm" id="ai-remove">Remove API key</button>' : ''}
+            </div>
+            <div class="hint mt-8" id="ai-test-result" role="status"></div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>${UI.icon('shield', 15)} How your key is protected</h3></div>
+        <div class="panel-body">
+          <ul class="hint" style="margin:0;padding-left:18px;line-height:1.7">
+            <li>Your key is encrypted (Fernet / AES + HMAC) before it is stored. Plaintext is never written to the database.</li>
+            <li>It is never returned to the browser, never written to logs, and never included in reports.</li>
+            <li>AI requests are made with <strong>your</strong> key — usage and billing stay on your provider account.</li>
+            <li>Support staff and Developers can see a sanitized status (provider, model, error category) to help you — <strong>never your key</strong>.</li>
+            <li>AI output is labelled as a suggestion and is never reported as a confirmed vulnerability. The rule-based scanner stays independent.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>${UI.icon('book', 15)} Setup help &amp; troubleshooting</h3></div>
+        <div class="panel-body">
+          <ol class="hint" style="margin:0 0 12px;padding-left:18px;line-height:1.8">
+            <li>Create an API key in your provider's own console and make sure the account has credit or billing enabled.</li>
+            <li>Select that provider above, paste the key and choose a model your account can use.</li>
+            <li>Press <strong>Test connection</strong>. The status only shows <em>Connected</em> after a real request to your provider succeeds.</li>
+            <li>Press <strong>Save configuration</strong>, then open any scan and run an AI-assisted review.</li>
+          </ol>
+          <div class="hint">Common problems: <strong>Invalid API Key</strong> (key wrong or revoked),
+            <strong>Insufficient Permissions</strong> (no credit / restricted key),
+            <strong>Model Not Available</strong> (that model is not enabled on your account),
+            <strong>Provider Unavailable</strong> (provider outage or network block),
+            <strong>Configuration Error</strong> (bad model name or custom endpoint).</div>
+          <div class="row wrap mt-16" style="gap:10px;align-items:center">
+            <button type="button" class="btn btn-ghost btn-sm" id="ai-ask-help">${UI.icon('ticket', 13)} Request configuration help</button>
+            <span class="hint">Support and Developers can see your provider, model and error category to help you — never your API key.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel mt-16" id="ai-history-panel">
+        <div class="panel-head"><h3>${UI.icon('list', 15)} Connection history</h3>
+          <span class="sub">sanitized — no key material</span></div>
+        <div class="panel-body flush" id="ai-history">${UI.skeletonRows(3)}</div>
+      </div>
+    </div>`;
+
+    // ---- provider switch: update hints, model list, custom URL visibility ----
+    const providerSel = host.querySelector('#ai-provider');
+    providerSel.addEventListener('change', () => {
+      state.aiProviderPick = providerSel.value;
+      state.aiModelPick = null;
+      renderAiProvider(host);
+    });
+
+    const keyInput = host.querySelector('#ai-key');
+    host.querySelector('#ai-key-toggle').addEventListener('click', function () {
+      const showing = keyInput.type === 'password';
+      keyInput.type = showing ? 'text' : 'password';
+      this.textContent = showing ? 'Hide' : 'Show';
+    });
+
+    const modelInput = host.querySelector('#ai-model');
+    const result = host.querySelector('#ai-test-result');
+    const readForm = () => ({
+      provider: providerSel.value,
+      model: modelInput.value.trim(),
+      api_key: keyInput.value.trim() || null,
+      custom_base_url: host.querySelector('#ai-custom-base')?.value.trim() || null,
+      is_enabled: host.querySelector('#ai-enabled').checked,
+    });
+
+    const paintResult = (body) => {
+      const tone = AI_STATUS_TONE[body.status] || 'var(--text-mute)';
+      result.innerHTML = `<span style="color:${tone};font-weight:600">${UI.esc(body.label || body.status)}</span>
+        — ${UI.esc(body.message || '')}
+        ${body.latency_ms != null ? ` <span class="hint">(${body.latency_ms} ms)</span>` : ''}
+        ${AI_HELP[body.status] && body.status !== 'connected' ? `<div class="hint mt-8">${UI.esc(AI_HELP[body.status])}</div>` : ''}`;
+    };
+
+    host.querySelector('#ai-test').addEventListener('click', async () => {
+      result.textContent = 'Testing the connection with your provider…';
+      try {
+        const body = await AegisAPI.testAiConfig(readForm());
+        paintResult(body);
+        loadAiHistory(host);
+      } catch (e) {
+        result.innerHTML = `<span style="color:var(--critical)">${UI.esc(e.message)}</span>`;
+      }
+    });
+
+    host.querySelector('#ai-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const payload = readForm();
+      if (!cfg.configured && !payload.api_key) {
+        result.innerHTML = '<span style="color:var(--critical)">Enter your API key to save a new configuration.</span>';
+        return;
+      }
+      try {
+        const saved = await AegisAPI.saveAiConfig(payload);
+        // never keep the typed secret in the DOM after saving
+        keyInput.value = '';
+        UI.toast('AI provider configuration saved', 'ok');
+        state.aiModelPick = saved.config.model;
+        renderAiProvider(host);
+      } catch (e) {
+        result.innerHTML = `<span style="color:var(--critical)">${UI.esc(e.message)}</span>`;
+      }
+    });
+
+    host.querySelector('#ai-ask-help')?.addEventListener('click', async () => {
+      const problem = window.prompt('Describe the problem you are having with your AI provider setup.\n\nDo NOT paste your API key — it is never needed and will be redacted.');
+      if (!problem || !problem.trim()) return;
+      try {
+        await AegisAPI.createCategorizedTicket({
+          subject: 'AI provider configuration help',
+          message: problem.trim(),
+          category: 'api_configuration',
+          provider: cfg.provider || providerSel.value,
+          error_category: cfg.status && cfg.status !== 'connected' ? cfg.status : null,
+        });
+        UI.toast('Support request created — we can see sanitized diagnostics only', 'ok');
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+
+    host.querySelector('#ai-remove')?.addEventListener('click', async () => {
+      const ok = window.confirm('Remove your saved API key? AI-assisted reviews will stop until you add a new one. Rule-based scanning is unaffected.');
+      if (!ok) return;
+      try {
+        await AegisAPI.deleteAiConfig();
+        UI.toast('API key removed', 'ok');
+        state.aiProviderPick = null; state.aiModelPick = null;
+        renderAiProvider(host);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+
+    loadAiHistory(host);
+  }
+
+  async function loadAiHistory(host) {
+    const el = host.querySelector('#ai-history');
+    if (!el) return;
+    try {
+      const { history } = await AegisAPI.aiDiagnostics(20);
+      el.innerHTML = history.length ? history.map(h => `
+        <div class="list-row" style="cursor:default;align-items:flex-start">
+          <span class="badge" style="flex:none;--sc:${AI_STATUS_TONE[h.status] || 'var(--text-mute)'}">${UI.esc(h.status_label)}</span>
+          <div class="lr-main">
+            <div class="lr-title">${UI.esc(h.provider_label)} · <span class="mono">${UI.esc(h.model || '—')}</span></div>
+            <div class="lr-meta">${h.http_status ? 'HTTP ' + h.http_status + ' · ' : ''}${h.latency_ms != null ? h.latency_ms + ' ms · ' : ''}${UI.esc(h.trigger)} · ${UI.timeAgo(h.created_at)}</div>
+          </div>
+        </div>`).join('') : UI.empty('No connection tests yet', 'Press "Test connection" to verify your configuration');
+    } catch (e) {
+      el.innerHTML = UI.empty('Could not load history', UI.esc(e.message));
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * AI configuration support — Developer and Support dashboards
+   *
+   * Staff see SANITIZED diagnostics only: provider, model, connection status
+   * and error category. A user's API key is never sent to these screens —
+   * there is no endpoint that could return one.
+   * ------------------------------------------------------------------ */
+  async function renderAiSupport(host) {
+    const me = AegisAPI.user() || {};
+    const isDeveloper = me.role === 'developer';
+    if (!['developer', 'support', 'admin', 'super_admin'].includes(me.role)) {
+      host.innerHTML = `<div class="view">${UI.empty('Support staff role required', 'Your role is ' + (me.role || 'unknown'))}</div>`;
+      return;
+    }
+
+    let payload;
+    try {
+      payload = isDeveloper ? await AegisAPI.developerAiSupport()
+                            : await AegisAPI.supportAiTickets();
+    } catch (e) {
+      host.innerHTML = `<div class="view">${UI.empty('Could not load requests', UI.esc(e.message))}</div>`;
+      return;
+    }
+
+    const tickets = payload.tickets || [];
+    const counts = payload.counts || {};
+    const aiCats = payload.ai_categories || [];
+
+    const statCards = isDeveloper ? [
+      [counts.total ?? 0, 'Assigned requests'],
+      [counts.open ?? 0, 'Open'],
+      [counts.ai_configuration ?? 0, 'AI configuration'],
+      [counts.closed ?? 0, 'Resolved'],
+    ] : [
+      [tickets.length, 'All tickets'],
+      [tickets.filter(t => t.status !== 'closed').length, 'Active'],
+      [tickets.filter(t => t.is_ai_issue).length, 'AI configuration'],
+      [tickets.filter(t => t.status === 'closed').length, 'Resolved'],
+    ];
+
+    host.innerHTML = `<div class="view">
+      <div class="grid g-4">
+        ${statCards.map(([v, l]) => statTile(l, v, '', 'plug')).join('')}
+      </div>
+
+      <div class="panel mt-16"><div class="panel-body" style="background:var(--panel-2)">
+        <strong>Sanitized diagnostics only.</strong> You can see a user's provider, model, connection
+        status and error category to help them troubleshoot. A user's API key is never visible to
+        Support, Developers or administrators — there is no endpoint that returns one.
+      </div></div>
+
+      <div class="panel mt-16">
+        <div class="panel-head">
+          <h3>${UI.icon('plug', 15)} ${isDeveloper ? 'Assigned configuration requests' : 'Configuration tickets'}</h3>
+          <span class="sub">${tickets.length} total</span>
+        </div>
+        <div class="panel-body flush">
+          ${tickets.length ? tickets.map(t => `
+            <div class="list-row" data-ai-ticket="${UI.esc(t.id)}" style="align-items:flex-start;cursor:pointer">
+              <span class="badge" style="flex:none;--sc:${t.status === 'closed' ? 'var(--text-mute)' : t.status === 'responded' ? 'var(--good)' : t.status === 'forwarded' ? 'var(--medium)' : 'var(--high)'}">${UI.esc(t.status)}</span>
+              <div class="lr-main">
+                <div class="lr-title">${UI.esc(t.subject)}
+                  ${t.is_ai_issue ? '<span class="badge" style="--sc:var(--accent)">AI config</span>' : ''}</div>
+                <div class="lr-meta">${UI.esc(t.creator_name || t.creator_email || '—')} ·
+                  ${UI.esc(t.category_label || t.category)}${t.provider ? ' · ' + UI.esc(t.provider) : ''}
+                  ${t.error_category ? ' · ' + UI.esc(t.error_category) : ''} · ${UI.timeAgo(t.created_at)}</div>
+              </div>
+              <span class="chev">${UI.icon('chev', 14)}</span>
+            </div>`).join('') : UI.empty('Nothing here yet',
+              isDeveloper ? 'Support escalates configuration issues to you here'
+                          : 'Configuration tickets raised by users appear here')}
+        </div>
+      </div>
+      <div id="ai-support-detail" class="mt-16"></div>
+
+      ${!isDeveloper && aiCats.length ? `
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>${UI.icon('list', 15)} Categories</h3></div>
+        <div class="panel-body">
+          <div class="row wrap" style="gap:8px">
+            ${Object.entries(payload.categories || {}).map(([k, v]) =>
+              `<span class="chip">${UI.esc(v)}${counts[k] ? ' · ' + counts[k] : ''}</span>`).join('')}
+          </div>
+        </div>
+      </div>` : ''}
+    </div>`;
+
+    host.querySelectorAll('[data-ai-ticket]').forEach(row =>
+      row.addEventListener('click', () => openAiSupportTicket(row.dataset.aiTicket, host, isDeveloper)));
+  }
+
+  async function openAiSupportTicket(ticketId, host, isDeveloper) {
+    const box = host.querySelector('#ai-support-detail');
+    box.innerHTML = `<div class="panel"><div class="panel-body">${UI.skeletonRows(3)}</div></div>`;
+    let data;
+    try {
+      data = isDeveloper ? await AegisAPI.developerAiSupportDetail(ticketId)
+                         : await AegisAPI.supportAiTicket(ticketId);
+    } catch (e) {
+      box.innerHTML = `<div class="panel"><div class="panel-body">${UI.empty('Could not open request', UI.esc(e.message))}</div></div>`;
+      return;
+    }
+    const t = data.ticket;
+    const cfg = data.requester_ai_config;
+    const messages = data.messages || [];
+    const advice = data.troubleshooting || [];
+
+    box.innerHTML = `<div class="panel">
+      <div class="panel-head">
+        <h3>${UI.icon('ticket', 15)} ${UI.esc(t.subject)}</h3>
+        <span class="sub">${UI.esc(t.category_label || t.category)} · ${UI.esc(t.status)}</span>
+      </div>
+      <div class="panel-body">
+        <div class="hint" style="margin-bottom:12px">${UI.esc(t.message)}</div>
+
+        ${cfg ? `
+        <div class="panel" style="background:var(--panel-2);margin-bottom:14px">
+          <div class="panel-head"><h3>${UI.icon('bolt', 14)} User's AI configuration</h3>
+            <span class="sub">sanitized</span></div>
+          <div class="panel-body">
+            <div class="row wrap" style="gap:16px">
+              <span class="hint">Provider: <strong>${UI.esc(cfg.provider_label || 'not configured')}</strong></span>
+              <span class="hint">Model: <span class="mono">${UI.esc(cfg.model || '—')}</span></span>
+              <span class="hint">Status: <strong style="color:${AI_STATUS_TONE[cfg.status] || 'var(--text-mute)'}">${UI.esc(cfg.status_label)}</strong></span>
+              <span class="hint">Error category: <span class="mono">${UI.esc(cfg.error_category || '—')}</span></span>
+              <span class="hint">Last success: ${cfg.last_success_at ? UI.esc(new Date(cfg.last_success_at).toLocaleString()) : 'never'}</span>
+            </div>
+            ${(cfg.recent_tests || []).length ? `
+              <div class="hint mt-8">Recent connection tests: ${cfg.recent_tests.slice(0, 5).map(r =>
+                `${UI.esc(r.status_label)}${r.http_status ? ' (HTTP ' + r.http_status + ')' : ''}`).join(' · ')}</div>` : ''}
+            <div class="hint mt-8" style="color:var(--text-mute)">API key: never visible to staff.</div>
+          </div>
+        </div>` : ''}
+
+        ${advice.length ? `
+        <div class="panel" style="background:var(--panel-2);margin-bottom:14px">
+          <div class="panel-head"><h3>${UI.icon('book', 14)} Troubleshooting guidance</h3></div>
+          <div class="panel-body">
+            <ul class="hint" style="margin:0;padding-left:18px;line-height:1.7">
+              ${advice.map(a => `<li>${UI.esc(a)}</li>`).join('')}
+            </ul>
+          </div>
+        </div>` : ''}
+
+        <div class="panel-head" style="padding:0"><h3>${UI.icon('list', 14)} Conversation</h3></div>
+        <div class="panel-body flush">
+          ${messages.length ? messages.map(m => `
+            <div class="list-row" style="cursor:default;align-items:flex-start">
+              <span class="badge" style="flex:none;--sc:${m.is_internal ? 'var(--medium)' : 'var(--accent)'}">${m.is_internal ? 'internal' : UI.esc(m.author_role)}</span>
+              <div class="lr-main">
+                <div class="lr-title">${UI.esc(m.author_name || m.author_role)}</div>
+                <div class="lr-meta">${UI.esc(m.body)}</div>
+              </div>
+              <span class="hint">${UI.timeAgo(m.created_at)}</span>
+            </div>`).join('') : UI.empty('No replies yet', 'Start the conversation below')}
+        </div>
+
+        <div class="sep"></div>
+        <div class="field">
+          <label for="ai-reply">${isDeveloper ? 'Reply with technical guidance' : 'Reply to the user'}</label>
+          <textarea id="ai-reply" rows="3" placeholder="Explain what to change in their provider configuration…"></textarea>
+        </div>
+        <div class="row wrap" style="gap:10px;align-items:center">
+          <label class="hint" style="display:flex;gap:6px;align-items:center;cursor:pointer">
+            <input type="checkbox" id="ai-internal"> Internal note (hidden from the user)</label>
+          <button class="btn btn-primary btn-sm" id="ai-send">Send reply</button>
+          ${!isDeveloper ? '<button class="btn btn-ghost btn-sm" id="ai-assign">Assign to developer</button>' : ''}
+          <button class="btn btn-ghost btn-sm" id="ai-resolve">Mark resolved</button>
+        </div>
+        <div class="hint mt-8" id="ai-support-msg" role="status"></div>
+      </div>
+    </div>`;
+
+    const msg = box.querySelector('#ai-support-msg');
+    box.querySelector('#ai-send').addEventListener('click', async () => {
+      const body = box.querySelector('#ai-reply').value.trim();
+      if (!body) { msg.textContent = 'Write a reply first.'; return; }
+      try {
+        if (isDeveloper) {
+          // developers reply through the same support thread endpoint
+          await AegisAPI.supportReplyTicket(ticketId, body, box.querySelector('#ai-internal').checked);
+        } else {
+          await AegisAPI.supportReplyTicket(ticketId, body, box.querySelector('#ai-internal').checked);
+        }
+        UI.toast('Reply sent', 'ok');
+        openAiSupportTicket(ticketId, host, isDeveloper);
+      } catch (e) { msg.textContent = e.message; }
+    });
+
+    box.querySelector('#ai-resolve').addEventListener('click', async () => {
+      const notes = window.prompt('Resolution notes (required) — what fixed the configuration issue?');
+      if (!notes || !notes.trim()) return;
+      try {
+        await AegisAPI.supportResolveTicket(ticketId, notes.trim());
+        UI.toast('Ticket resolved', 'ok');
+        renderAiSupport(host);
+      } catch (e) { msg.textContent = e.message; }
+    });
+
+    box.querySelector('#ai-assign')?.addEventListener('click', async () => {
+      try {
+        const devs = await AegisAPI.supportDevelopers();
+        if (!devs.length) { msg.textContent = 'No active developer accounts to assign.'; return; }
+        const list = devs.map((d, i) => `${i + 1}. ${d.full_name} (${d.email})`).join('\n');
+        const pick = window.prompt(`Assign to which developer?\n${list}\n\nEnter the number:`);
+        const idx = Number(pick) - 1;
+        if (!(idx >= 0 && idx < devs.length)) return;
+        await AegisAPI.supportAssignDeveloper(ticketId, devs[idx].id);
+        UI.toast('Assigned to ' + devs[idx].full_name, 'ok');
+        renderAiSupport(host);
+      } catch (e) { msg.textContent = e.message; }
     });
   }
 
@@ -1517,6 +2070,12 @@ def restore():
   /* ------------------------------------------------------------------ *
    * developer dashboard — assigned projects, findings, remediation
    * ------------------------------------------------------------------ */
+  /* shared wiring for the "open AI configuration support" buttons */
+  function wireAiSupportLinks(host) {
+    host.querySelectorAll('[data-goto-ai-support]').forEach(el =>
+      el.addEventListener('click', () => go('aisupport')));
+  }
+
   async function renderDeveloper(host) {
     const me = AegisAPI.user() || {};
     if (me.role !== 'developer' && me.role !== 'admin') {
@@ -1526,6 +2085,10 @@ def restore():
     const [projects, scans, tickets] = await Promise.all([
       AegisAPI.projects(), AegisAPI.scans(30), AegisAPI.tickets(),
     ]);
+    // BYOK: configuration support requests escalated to this developer.
+    // Sanitized diagnostics only — a user's API key is never returned.
+    const aiSupport = await AegisAPI.developerAiSupport()
+      .catch(() => ({ tickets: [], counts: {} }));
     const assignedIds = new Set(projects.filter(p => p.assigned_to_id === me.id).map(p => p.id));
     const assignedScans = scans.filter(s => assignedIds.has(s.project_id));
     const details = await Promise.all(
@@ -1546,6 +2109,37 @@ def restore():
         ${statTile('Critical & high', severe.length, 'open · fix first', 'alert', severe.length ? 'var(--critical)' : 'var(--good)')}
         ${statTile('Open findings', findings.length, 'across assignments', 'chart')}
         ${statTile('Assigned tickets', openTickets.length, 'forwarded to you', 'ticket', openTickets.length ? 'var(--medium)' : null)}
+      </div>
+
+      <div class="panel mt-16">
+        <div class="panel-head">
+          <h3>${UI.icon('plug', 15)} AI configuration assistance</h3>
+          <span class="sub">${aiSupport.counts?.open ?? 0} open · ${aiSupport.counts?.total ?? 0} assigned to you</span>
+        </div>
+        <div class="panel-body">
+          <div class="hint" style="margin-bottom:10px">
+            Help users connect their own AI provider. You see their selected provider, model,
+            configuration status, error category and sanitized connection-test history —
+            <strong>never their API key</strong>, which no endpoint can return.
+          </div>
+          ${(aiSupport.tickets || []).length ? `
+          <div class="panel-body flush" style="margin:0 -16px">
+            ${aiSupport.tickets.slice(0, 5).map(t => `
+              <div class="list-row" data-goto-ai-support style="cursor:pointer;align-items:flex-start">
+                <span class="badge" style="flex:none;--sc:${t.status === 'closed' ? 'var(--text-mute)' : 'var(--high)'}">${UI.esc(t.status)}</span>
+                <div class="lr-main">
+                  <div class="lr-title">${UI.esc(t.subject)}</div>
+                  <div class="lr-meta">${UI.esc(t.creator_email || '—')} ·
+                    ${UI.esc(t.category_label || t.category)}${t.provider ? ' · ' + UI.esc(t.provider) : ''}
+                    ${t.error_category ? ' · ' + UI.esc(t.error_category) : ''}</div>
+                </div>
+                <span class="chev">${UI.icon('chev', 14)}</span>
+              </div>`).join('')}
+          </div>` : UI.empty('No configuration requests assigned to you',
+              'Support escalates AI provider problems here')}
+          <div class="row mt-16"><button class="btn btn-ghost btn-sm" data-goto-ai-support>
+            ${UI.icon('plug', 13)} Open AI configuration support</button></div>
+        </div>
       </div>
 
       <div class="grid g-split mt-16">
@@ -1605,6 +2199,7 @@ def restore():
     });
     host.querySelectorAll('[data-dev-ticket]').forEach(el =>
       el.addEventListener('click', () => go('tickets')));
+    wireAiSupportLinks(host);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1618,6 +2213,10 @@ def restore():
     }
     const tickets = await AegisAPI.tickets();
     state.tickets = tickets;
+    // BYOK: AI/API configuration requests. Sanitized diagnostics only.
+    const aiQueue = await AegisAPI.supportAiTickets()
+      .catch(() => ({ tickets: [], counts: {} }));
+    const aiOpen = (aiQueue.tickets || []).filter(t => t.status !== 'closed').length;
     const counts = { open: 0, responded: 0, forwarded: 0, closed: 0 };
     tickets.forEach(t => { counts[t.status] = (counts[t.status] || 0) + 1; });
     const filter = state.supportFilter || 'active';
@@ -1632,6 +2231,39 @@ def restore():
         ${statTile('Responded', counts.responded, 'answered, not closed', 'ticket', counts.responded ? 'var(--accent)' : null)}
         ${statTile('Forwarded', counts.forwarded, 'with developers', 'code', counts.forwarded ? 'var(--medium)' : null)}
         ${statTile('Closed', counts.closed, 'resolved', 'check', 'var(--good)')}
+      </div>
+
+      <div class="panel mt-16">
+        <div class="panel-head">
+          <h3>${UI.icon('plug', 15)} AI &amp; API configuration requests</h3>
+          <span class="sub">${aiOpen} active · ${(aiQueue.tickets || []).length} total</span>
+        </div>
+        <div class="panel-body">
+          <div class="hint" style="margin-bottom:10px">
+            Invalid API key reports, provider connection problems, model configuration
+            problems, AI review failures and account issues. You can see the requester's
+            provider, model, connection status and error category to help them —
+            <strong>never their API key</strong>. Escalate to a Developer from the ticket.
+          </div>
+          ${(aiQueue.tickets || []).length ? `
+          <div class="panel-body flush" style="margin:0 -16px">
+            ${aiQueue.tickets.slice(0, 6).map(t => `
+              <div class="list-row" data-goto-ai-support style="cursor:pointer;align-items:flex-start">
+                <span class="badge" style="flex:none;--sc:${t.status === 'closed' ? 'var(--text-mute)' : t.status === 'responded' ? 'var(--good)' : t.status === 'forwarded' ? 'var(--medium)' : 'var(--high)'}">${UI.esc(t.status)}</span>
+                <div class="lr-main">
+                  <div class="lr-title">${UI.esc(t.subject)}
+                    ${t.is_ai_issue ? '<span class="badge" style="--sc:var(--accent)">AI config</span>' : ''}</div>
+                  <div class="lr-meta">${UI.esc(t.creator_email || '—')} ·
+                    ${UI.esc(t.category_label || t.category)}${t.provider ? ' · ' + UI.esc(t.provider) : ''}
+                    ${t.error_category ? ' · ' + UI.esc(t.error_category) : ''}</div>
+                </div>
+                <span class="chev">${UI.icon('chev', 14)}</span>
+              </div>`).join('')}
+          </div>` : UI.empty('No configuration tickets yet',
+              'Users raise these from AI Provider Configuration → Request configuration help')}
+          <div class="row mt-16"><button class="btn btn-ghost btn-sm" data-goto-ai-support>
+            ${UI.icon('plug', 13)} Open AI configuration queue</button></div>
+        </div>
       </div>
 
       <div class="panel mt-16">
@@ -1666,6 +2298,7 @@ def restore():
       state.supportFilter = chip.dataset.sup;
       renderSupport(host);
     }));
+    wireAiSupportLinks(host);
     const search = host.querySelector('#sup-search');
     if (search) search.addEventListener('input', () => {
       const q = search.value.toLowerCase();
