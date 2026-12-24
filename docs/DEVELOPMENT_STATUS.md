@@ -1,6 +1,6 @@
 # DEVELOPMENT STATUS — AegisReview AI
 
-**Last updated:** 2026-12-24 · **Version:** 2.3.0 (in development on `arena/38483fe4-aegisreview-ai`) · **Live:** https://aegisreview-ai.vercel.app/ (v2.2.0)
+**Last updated:** 2026-12-24 · **Version:** 2.3.0 **MERGED (PR #22, commit `9c39000`) and DEPLOYED — live** · https://aegisreview-ai.vercel.app/api/health reports `"version":"2.3.0"` on postgresql (migrations applied at boot; CI success on main).
 
 Statuses used below: `NOT_STARTED | IN_PROGRESS | IMPLEMENTED | TEST_FAILED | BLOCKED_EXTERNAL | VERIFIED_LOCAL | VERIFIED_STAGING | VERIFIED_PRODUCTION | ACCEPTED_LIMITATION`.
 `IMPLEMENTED` means the code exists and its tests pass — it is **not** the same as `VERIFIED_*`, which requires evidence from a running system (local smoke server, preview, or production).
@@ -32,7 +32,7 @@ Priority order follows the master prompt: repo health → auth/RBAC → DB → i
 | R-5 | Support + Developer AI-config ticket workflow | VERIFIED_LOCAL | `aegis/api/app.py` support/developer routes | tests/test_byok_ai_provider.py; UI harness assert_staff.js 34/34 |
 | R-6 | Deterministic rule engine (53 rules, suppressions) | VERIFIED_LOCAL | `aegis/engine/` | tests/test_engine.py |
 | R-7 | ZIP/repo/snippet scanning with traversal + bomb safety | VERIFIED_LOCAL | `aegis/api/app.py` (upload routes), `aegis/repofetch.py` | tests/test_api.py, test_repofetch.py |
-| R-8 | **Human developer review (Layer C) — the core differentiator** | VERIFIED_LOCAL (backend 35 tests + full-journey UI harness 36/36) | `aegis/db.py` (ReviewRequest, FindingVerification, ReviewMessage, verification states), `aegis/reviews.py`, review routes in `aegis/api/app.py`, SPA `reviews`/`review-detail` views | tests/test_human_review.py; .cache/uitest/assert_reviews.js all PASS 2026-12-24 |
+| R-8 | **Human developer review (Layer C) — the core differentiator** | VERIFIED_LOCAL + **DEPLOYED** (auth-gated endpoints not exercised on prod — no outbound POST from sandbox; owner can verify with real accounts) | `aegis/db.py` (ReviewRequest, FindingVerification, ReviewMessage, verification states), `aegis/reviews.py`, review routes in `aegis/api/app.py`, SPA `reviews`/`review-detail` views | tests/test_human_review.py; .cache/uitest/assert_reviews.js all PASS 2026-12-24 |
 | R-8a | Review request creation on own scan only; findings → `pending_human_review` | VERIFIED_LOCAL | `review_service.create_request` | test_human_review.py::TestReviewRequestCreation |
 | R-8b | Admin-tier routing (assign active Developers); Support excluded | VERIFIED_LOCAL | `assign_review` via `admin_permission("reviews.manage")` | test_human_review.py::TestAssignment |
 | R-8c | Assignment is the authorization boundary: unassigned Developer gets 404 (existence hidden), cannot verify | VERIFIED_LOCAL | `review_service.may_view/may_perform` | TestVisibility, TestVerdicts |
@@ -47,7 +47,7 @@ Priority order follows the master prompt: repo health → auth/RBAC → DB → i
 |----|-------------|--------|-------------|
 | R-9 | Project Intelligence Engine — Stage 2 structure analysis (language/framework ID, entry points, dependency inventory, structure summary persisted per scan) | IN_PROGRESS | Extend `aegis/engine/` with a structure module; persist summary; surface in scan detail + reports. NOT started in code yet. |
 | R-10 | Finding explanation modes: explicit Beginner vs Technical tabs in the SPA (fields exist: why/fix_hint/fix_example; UI shows them inline) | NOT_STARTED | Add a beginner/technical toggle to the finding card |
-| R-11 | Reports must distinguish automated vs human-verified findings (data now exists via verification_state) | NOT_STARTED | Update `aegis/engine/exporters.py` + report templates to include verification_state per finding and a review-status section |
+| R-11 | Reports distinguish automated vs human-verified findings | VERIFIED_LOCAL | `aegis/engine/exporters.py` (MD/HTML/PDF badges + "Human review results" section), `rebuild_result` threads verdict notes | TestReportsShowProvenance (6 tests) |
 | R-12 | Reviewer access to project source within assigned scope only (currently review thread shows finding snippets; full project browsing not implemented) | NOT_STARTED | Decide scope: finding-level evidence is sufficient for v1 of review workspace |
 | R-13 | GitHub OAuth repository connection (least-privilege, token storage) | NOT_STARTED / partially BLOCKED_EXTERNAL (needs a GitHub OAuth app registered by the owner) | Public-URL repo fetch exists (`repofetch.py`); OAuth app creation needs owner action |
 | R-14 | Background job queue for large-project analysis (Vercel serverless constraint) | ACCEPTED_LIMITATION | Current scans run in-request with size caps (MAX_UPLOAD_MB=5, MAX_REPO_MB=25); document; revisit with a queue (e.g. Vercel Cron / external worker) |

@@ -15,9 +15,17 @@ All notable changes. Format based on Keep a Changelog; versions are the deployed
 - **Tests**: `tests/test_human_review.py` (35 tests) + RBAC updates; full suite 336 → **371**.
 - **UI harness**: `.cache/uitest/assert_reviews.js` — 36 assertions covering the complete journey (request → assign → verify → complete → verified badge), all passing against a live server.
 
+### Added — reports distinguish automated vs human-verified findings (§15)
+
+- Engine `Finding` carries verification provenance; `rebuild_result()` threads it (plus the developer's assessment notes) from stored reviews into re-exports.
+- Markdown reports: per-finding verdict tag, a **Human review results** section with attribution and assessments, and the honest closing line that unverified output is never "confirmed".
+- HTML reports: verdict badges on findings, the same review section, "No findings" now states this **does not mean the project is secure**.
+- PDF reports: verdict tags per finding, human-review block (markdown stripped), and the same honest copy.
+- 6 new tests (`TestReportsShowProvenance`); suite 371 → **376**.
+
 ### Documentation
 
-- `docs/DEVELOPMENT_STATUS.md` (resumable requirement register), `docs/TESTING.md`, `docs/KNOWN_LIMITATIONS.md`, this file.
+- `docs/DEVELOPMENT_STATUS.md` (resumable requirement register), `docs/TESTING.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/KNOWN_LIMITATIONS.md`, this file.
 
 ## [2.2.0] — 2026-12-24 (merged as PR #21, deployed)
 
