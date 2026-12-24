@@ -121,6 +121,14 @@ class FindingOut(BaseModel):
     tags: list[str] = []
     references: list[str] = []
     evidence: list[dict[str, Any]] = []
+    # Human-verification provenance (Layer C). "automated" findings come from
+    # the deterministic engine; only a real Developer verdict can ever set a
+    # human_* state. AI output is always "ai_suggested" — never "verified".
+    verification_state: str = "automated"
+    verification_label: str = "Detected (automated)"
+    is_human_verified: bool = False
+    verified_by_id: str | None = None
+    verified_at: datetime | None = None
 
     @classmethod
     def from_orm_finding(cls, f) -> "FindingOut":
@@ -128,6 +136,12 @@ class FindingOut(BaseModel):
         out.tags = f.tags
         out.references = f.references
         out.evidence = f.evidence
+        from ..reviews import verification_label
+        out.verification_state = f.verification_state or "automated"
+        out.verification_label = verification_label(out.verification_state)
+        out.is_human_verified = out.verification_state == "human_verified"
+        out.verified_by_id = f.verified_by_id
+        out.verified_at = f.verified_at
         return out
 
 
@@ -422,3 +436,68 @@ class ApiKeyOut(BaseModel):
 
 class ApiKeyCreatedOut(ApiKeyOut):
     api_key: str  # plaintext secret — returned once at creation, never stored
+
+# ------------------------------------------------- human developer review (Layer C)
+
+
+class ReviewRequestIn(BaseModel):
+    """A user asking a real Developer to verify their scan's findings."""
+    question: str = Field(default="", max_length=4000)
+
+
+class ReviewAssignIn(BaseModel):
+    developer_id: str = Field(min_length=1, max_length=32)
+
+
+class ReviewMessageIn(BaseModel):
+    body: str = Field(min_length=1, max_length=4000)
+    # Internal notes are staff-only and never returned to the requester.
+    is_internal: bool = False
+
+
+class FindingVerdictIn(BaseModel):
+    """A Developer's assessment of one finding."""
+    verdict: Literal["verified", "false_positive", "needs_more_info", "not_reviewed"]
+    notes: str = Field(default="", max_length=4000)
+    recommendation: str = Field(default="", max_length=4000)
+    severity_override: Literal["critical", "high", "medium", "low", "info"] | None = None
+
+
+class ReviewCompleteIn(BaseModel):
+    summary: str = Field(default="", max_length=8000)
+
+
+class ReviewRequestOut(BaseModel):
+    id: str
+    scan_id: str
+    project_id: str | None = None
+    project_name: str | None = None
+    scan_target: str | None = None
+    scan_score: int | None = None
+    scan_grade: str | None = None
+    requester_id: str
+    requester_name: str | None = None
+    requester_email: str | None = None
+    assigned_developer_id: str | None = None
+    developer_name: str | None = None
+    developer_email: str | None = None
+    status: str
+    status_label: str
+    is_open: bool = True
+    question: str = ""
+    developer_summary: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
+    assigned_at: str | None = None
+    completed_at: str | None = None
+    progress: dict[str, int] | None = None
+
+
+class ReviewMessageOut(BaseModel):
+    id: str
+    author_id: str | None = None
+    author_name: str | None = None
+    author_role: str = "user"
+    body: str
+    is_internal: bool = False
+    created_at: str | None = None

@@ -917,3 +917,14 @@ code.inline {
 .pw-toggle:hover { color: var(--text); border-color: var(--accent); }
 #ai-test-result { min-height: 18px; }
 #ai-test-result a, #ai-note a { color: var(--accent); }
+
+/* ------------------------------------------------ human developer review */
+.verdict-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-top: 12px;
+  background: var(--panel-2);
+}
+.verdict-box .section-label { margin-top: 0; }
+.verdict-box textarea { min-height: 60px; font-size: 13px; }

@@ -82,6 +82,16 @@ ALL_PERMISSIONS: list[str] = [
     "tickets.ai_support",
     # Escalate a ticket to a Developer and record resolution notes.
     "tickets.assign",
+    # --- Human developer review (Layer C) -------------------------------- #
+    # Ask a real Developer to verify the findings of one's OWN scan. Every
+    # account holds this; ownership of the scan is what actually scopes it.
+    "reviews.request.own",
+    # Perform verification on review requests explicitly ASSIGNED to the
+    # caller. Holding this permission alone never grants sight of source code
+    # or of unassigned reviews — the assignment is checked per request.
+    "reviews.perform",
+    # See the whole review queue and assign Developers to review requests.
+    "reviews.manage",
 ]
 
 ROLE_PERMISSIONS: dict[str, list[str]] = {
@@ -104,6 +114,7 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "platform.settings.manage",
         "audit_logs.read",
         "ai.config.own", "ai.diagnostics.read",
+        "reviews.request.own", "reviews.perform", "reviews.manage",
     ],
     # Support handles user and Developer assistance issues, including AI
     # configuration tickets. It sees sanitized diagnostics only.
@@ -111,15 +122,24 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "tickets.manage", "tickets.ai_support", "tickets.assign",
         "ai.diagnostics.read", "ai.config.own",
         "users.read", "audit_logs.read",
+        # Support may see the review queue (metadata only, never source code)
+        # to answer "who is reviewing this?". Verification itself is out of
+        # scope for Support; routing reviews is admin-tier (reviews.manage).
+        "reviews.request.own",
     ],
     # Developer helps users configure and troubleshoot their AI integrations:
     # assigned technical issues + sanitized diagnostics. Never raw keys.
     UserRole.DEVELOPER.value: [
         "projects.read", "projects.manage", "scans.read", "scans.manage", "reports.read",
         "tickets.ai_support", "ai.diagnostics.read", "ai.config.own",
+        # The core differentiator: a Developer performs human verification on
+        # reviews assigned to them — and only those.
+        "reviews.perform", "reviews.request.own",
     ],
     # A normal user manages their own AI configuration and nothing else.
-    UserRole.USER.value: ["ai.config.own"],
+    # A normal user manages their own AI configuration and may ask for human
+    # review of their OWN scans. Nothing else.
+    UserRole.USER.value: ["ai.config.own", "reviews.request.own"],
 }
 
 
@@ -337,6 +357,15 @@ class Finding(Base):
 
     # triage state (survives rescans via fingerprint)
     status: Mapped[str] = mapped_column(String(16), default="open")  # open|fixed|ignored|false-positive
+    # Provenance of this finding — never conflated. "automated" means the rule
+    # engine produced it; "ai_suggested" means a model suggested it. Only a
+    # real Developer acting on an assigned review may set the human_* states.
+    # See HUMAN_VERIFICATION_STATES.
+    verification_state: Mapped[str] = mapped_column(String(24), default="automated", index=True)
+    verified_by_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     scan = relationship("Scan", back_populates="findings")
@@ -361,6 +390,162 @@ class Finding(Base):
             return json.loads(self.evidence_json or "[]")
         except json.JSONDecodeError:
             return []
+
+
+# --------------------------------------------------------------------------- #
+# Human developer review — the platform's core differentiator
+#
+# Automated scanning (Layer A) and AI suggestions (Layer B) never mark a
+# finding as confirmed. Only a real, authorized Developer acting on an
+# explicitly assigned ReviewRequest (Layer C) can do that, and every verdict
+# is attributed, timestamped and auditable.
+# --------------------------------------------------------------------------- #
+
+# Lifecycle of a human review request.
+REVIEW_STATES: tuple[str, ...] = (
+    "requested",                          # user asked for human verification
+    "assigned",                           # an admin put a Developer on it
+    "under_review",                       # the Developer is actively working it
+    "additional_info_required",           # the Developer needs more from the user
+    "completed",                          # the Developer finished and reported back
+    "cancelled",                          # withdrawn by the user
+)
+OPEN_REVIEW_STATES: tuple[str, ...] = (
+    "requested", "assigned", "under_review", "additional_info_required",
+)
+REVIEW_STATE_LABELS: dict[str, str] = {
+    "requested": "Review Requested",
+    "assigned": "Assigned",
+    "under_review": "Under Review",
+    "additional_info_required": "Additional Information Required",
+    "completed": "Completed",
+    "cancelled": "Cancelled",
+}
+
+# What a Developer may conclude about a single finding. "verified" and
+# "false_positive" are the only two that change a finding's verification_state.
+REVIEW_VERDICTS: tuple[str, ...] = (
+    "verified", "false_positive", "needs_more_info", "not_reviewed",
+)
+REVIEW_VERDICT_LABELS: dict[str, str] = {
+    "verified": "Verified",
+    "false_positive": "False Positive",
+    "needs_more_info": "Needs More Information",
+    "not_reviewed": "Not Reviewed",
+}
+
+# How a finding came to exist, and whether a human confirmed it. Automated
+# and AI output can never reach a human_* state on their own.
+HUMAN_VERIFICATION_STATES: tuple[str, ...] = (
+    "automated",                # produced by the deterministic rule engine
+    "ai_suggested",             # suggested by the user's own AI provider
+    "pending_human_review",     # included in an open review request
+    "human_verified",           # a Developer confirmed it is a real issue
+    "human_false_positive",     # a Developer determined it is not a real issue
+    "retest_required",          # a fix was applied and must be re-scanned
+)
+HUMAN_VERIFICATION_LABELS: dict[str, str] = {
+    "automated": "Detected (automated)",
+    "ai_suggested": "AI Suggested (unverified)",
+    "pending_human_review": "Pending Human Review",
+    "human_verified": "Verified by Developer",
+    "human_false_positive": "False Positive (confirmed by Developer)",
+    "retest_required": "Retest Required",
+}
+
+
+class ReviewRequest(Base):
+    """A user asking a real Developer to verify the findings of one scan."""
+
+    __tablename__ = "review_requests"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    scan_id: Mapped[str] = mapped_column(ForeignKey("scans.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    requester_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    assigned_developer_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(32), default="requested", index=True)
+    # the user's own words: what they want checked, in beginner-friendly terms
+    question: Mapped[str] = mapped_column(Text, default="")
+    # the Developer's overall conclusion when completing the review
+    developer_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    requester = relationship("User", foreign_keys=[requester_id])
+    developer = relationship("User", foreign_keys=[assigned_developer_id])
+    verifications = relationship(
+        "FindingVerification", back_populates="review_request",
+        cascade="all, delete-orphan", order_by="FindingVerification.created_at.asc()",
+    )
+    messages = relationship(
+        "ReviewMessage", back_populates="review_request",
+        cascade="all, delete-orphan", order_by="ReviewMessage.created_at.asc()",
+    )
+
+
+class FindingVerification(Base):
+    """One Developer's verdict on one finding within one review request.
+
+    The unique constraint makes a verdict per finding per review idempotent —
+    re-reviewing updates the existing record instead of stacking duplicates.
+    """
+
+    __tablename__ = "finding_verifications"
+    __table_args__ = (
+        UniqueConstraint("review_request_id", "finding_id", name="uq_verification_per_review"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    review_request_id: Mapped[str] = mapped_column(
+        ForeignKey("review_requests.id", ondelete="CASCADE"), index=True
+    )
+    finding_id: Mapped[str] = mapped_column(ForeignKey("findings.id", ondelete="CASCADE"), index=True)
+    reviewer_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    verdict: Mapped[str] = mapped_column(String(24), default="not_reviewed")
+    # the Developer's technical assessment — why this is / is not a real issue
+    notes: Mapped[str] = mapped_column(Text, default="")
+    # concrete, beginner-readable guidance on what to change
+    recommendation: Mapped[str] = mapped_column(Text, default="")
+    severity_override: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    review_request = relationship("ReviewRequest", back_populates="verifications")
+    reviewer = relationship("User", foreign_keys=[reviewer_id])
+
+
+class ReviewMessage(Base):
+    """Conversation on a review request.
+
+    ``is_internal`` notes are staff-only and are never returned to the user —
+    the same rule already applied to support tickets.
+    """
+
+    __tablename__ = "review_messages"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    review_request_id: Mapped[str] = mapped_column(
+        ForeignKey("review_requests.id", ondelete="CASCADE"), index=True
+    )
+    author_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    author_role: Mapped[str] = mapped_column(String(16), default="user")
+    body: Mapped[str] = mapped_column(Text, default="")
+    is_internal: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    review_request = relationship("ReviewRequest", back_populates="messages")
+    author = relationship("User", foreign_keys=[author_id])
 
 
 # --------------------------------------------------------------------------- #

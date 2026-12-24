@@ -50,6 +50,7 @@ from ..db import (
     SystemLog,
     SystemNotification,
     SupportTicket,
+    ReviewRequest,
     TicketMessage,
     TicketStatus,
     TICKET_CATEGORIES,
@@ -65,6 +66,7 @@ from ..db import (
 )
 from .. import ai as ai_module
 from .. import byok as byok_service
+from .. import reviews as review_service
 from .. import crypto as crypto_module
 from .. import providers as provider_registry
 from ..engine import rules as rule_registry
@@ -127,6 +129,13 @@ from .schemas import (
     StatsOut,
     TicketIn,
     TicketOut,
+    FindingVerdictIn,
+    ReviewAssignIn,
+    ReviewCompleteIn,
+    ReviewMessageIn,
+    ReviewMessageOut,
+    ReviewRequestIn,
+    ReviewRequestOut,
     TicketRespondIn,
     TicketStatusIn,
     TokenOut,
@@ -2223,6 +2232,283 @@ def developer_recent_ai_diagnostics(
             for t, email in rows
         ],
         "notice": "Sanitized diagnostics only — no API keys are ever included.",
+    }
+
+
+# ----------------------------------------------------------------------------- #
+# Human developer review (Layer C) — the core differentiator
+#
+# A user may ask a real Developer to verify the findings of their OWN scan.
+# Verification is performed exclusively by the ASSIGNED Developer on a request;
+# admins route work but never fabricate verdicts. Every verdict records who
+# made it and when, and "human verified" is never applied automatically.
+# --------------------------------------------------------------------------- #
+
+
+def _review_or_404(db: Session, review_id: str) -> ReviewRequest:
+    r = db.get(ReviewRequest, review_id)
+    if not r:
+        raise HTTPException(404, "Review request not found")
+    return r
+
+
+def _review_visible_or_404(db: Session, review_id: str, user) -> ReviewRequest:
+    r = _review_or_404(db, review_id)
+    if not review_service.may_view(r, user):
+        raise HTTPException(404, "Review request not found")
+    return r
+
+
+def _active_developers(db: Session) -> list:
+    return (
+        db.query(User)
+        .filter(User.role == UserRole.DEVELOPER, User.is_active.is_(True))
+        .order_by(User.full_name.asc())
+        .all()
+    )
+
+
+@app.post("/api/scans/{scan_id}/review-request", response_model=ReviewRequestOut,
+          status_code=201, tags=["reviews"])
+def create_review_request(
+    scan_id: str, payload: ReviewRequestIn, request: Request, db: Db,
+    user: User = require_permission("reviews.request.own"),
+):
+    """Ask a real Developer to verify the findings of YOUR scan.
+
+    The scan must belong to the caller. The review starts in the "requested"
+    state; findings are marked Pending Human Review until a Developer actually
+    judges each one.
+    """
+    scan = owned_scan(db, scan_id, user)  # ownership is the real scoping check
+    open_existing = (
+        db.query(ReviewRequest)
+        .filter(
+            ReviewRequest.scan_id == scan.id,
+            ReviewRequest.requester_id == user.id,
+            ReviewRequest.status.in_(review_service.OPEN_STATES),
+        )
+        .first()
+    )
+    if open_existing:
+        raise HTTPException(409, "An open human review already exists for this scan")
+    review = review_service.create_request(
+        db, scan=scan, requester=user, question=payload.question
+    )
+    log_action(db, actor=user, action="review.request.create",
+               details=f"human review requested for scan {scan.id}", request=request)
+    db.commit()
+    db.refresh(review)
+    return review_service.review_out(db, review)
+
+
+@app.get("/api/reviews", response_model=list[ReviewRequestOut], tags=["reviews"])
+def list_reviews(db: Db, user: CurrentUser):
+    """Reviews visible to the caller.
+
+    Users see their own requests; Developers see requests assigned to them;
+    Support/Admin see the whole queue for routing. Each caller gets exactly
+    what their role permits — nothing more.
+    """
+    rows = review_service.list_for_user(db, user)
+    return [review_service.review_out(db, r) for r in rows]
+
+
+@app.get("/api/reviews/{review_id}", tags=["reviews"])
+def review_detail(review_id: str, db: Db, user: CurrentUser):
+    """Full review thread: findings, the assigned Developer's verdicts, messages.
+
+    Source-code evidence is included ONLY for the assigned Developer (and for
+    the requester's own scan). Internal staff notes are never returned to the
+    requester.
+    """
+    r = _review_visible_or_404(db, review_id, user)
+    can_see_code = (
+        review_service.may_perform(r, user)
+        or r.requester_id == user.id
+        or user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)
+    )
+    staff_view = user.role != UserRole.USER or r.requester_id == user.id
+    verifications = review_service.verifications_for(db, r.id)
+    scan = db.get(Scan, r.scan_id)
+    findings_out = []
+    if scan:
+        for f in scan.findings:
+            findings_out.append(review_service.finding_for_review(
+                f, verifications.get(f.id), include_code=can_see_code
+            ))
+    is_requester = r.requester_id == user.id
+    return {
+        **review_service.review_out(db, r),
+        "findings": findings_out,
+        "messages": review_service.messages_for(
+            r, include_internal=(staff_view or can_see_code) and not is_requester
+        ),
+        "viewer": {
+            "can_verify": review_service.may_perform(r, user),
+            "can_message": r.status in review_service.OPEN_STATES,
+            "can_see_source": can_see_code,
+            "is_requester": is_requester,
+        },
+    }
+
+
+@app.post("/api/reviews/{review_id}/assign", response_model=ReviewRequestOut, tags=["reviews"])
+def assign_review(
+    review_id: str, payload: ReviewAssignIn, db: Db,
+    _: User = admin_permission("reviews.manage"),
+):
+    """Route a review request to an active Developer (Support / Admin).
+
+    Assignment authorizes that Developer — and only that Developer — to work
+    this review and see its source evidence.
+    """
+    r = _review_or_404(db, review_id)
+    if r.status in ("completed", "cancelled"):
+        raise HTTPException(409, "This review is closed")
+    developer = db.get(User, payload.developer_id)
+    if not developer or developer.role != UserRole.DEVELOPER or not developer.is_active:
+        raise HTTPException(400, "Selected account is not an active Developer")
+    review_service.assign(db, r, developer)
+    db.commit()
+    db.refresh(r)
+    return review_service.review_out(db, r)
+
+
+@app.get("/api/reviews/{review_id}/developers", tags=["reviews"])
+def review_developer_options(review_id: str, db: Db,
+                             _: User = admin_permission("reviews.manage")):
+    """Active Developers available for assignment (routing UI)."""
+    return [
+        {"id": d.id, "name": d.full_name, "email": d.email}
+        for d in _active_developers(db)
+    ]
+
+
+@app.post("/api/reviews/{review_id}/start", response_model=ReviewRequestOut, tags=["reviews"])
+def start_review(review_id: str, db: Db, user: CurrentUser):
+    """The assigned Developer marks the review as Under Review."""
+    r = _review_visible_or_404(db, review_id, user)
+    if not review_service.may_perform(r, user):
+        raise HTTPException(403, "Only the assigned Developer can work this review")
+    if r.status not in ("assigned", "under_review"):
+        raise HTTPException(409, f"Cannot start a review in the '{r.status}' state")
+    r.status = "under_review"
+    db.commit()
+    db.refresh(r)
+    return review_service.review_out(db, r)
+
+
+@app.post("/api/reviews/{review_id}/findings/{finding_id}/verdict", tags=["reviews"])
+def record_finding_verdict(
+    review_id: str, finding_id: str, payload: FindingVerdictIn, db: Db, user: CurrentUser
+):
+    """Record the assigned Developer's verdict on one finding.
+
+    This is the only endpoint that can put a finding into a human-verified or
+    developer-confirmed false-positive state, and only the assigned Developer
+    may call it. Verdicts are attributed and timestamped.
+    """
+    r = _review_visible_or_404(db, review_id, user)
+    if not review_service.may_perform(r, user):
+        raise HTTPException(403, "Only the assigned Developer can record verdicts")
+    if r.status in ("completed", "cancelled"):
+        raise HTTPException(409, "This review is closed")
+    finding = db.get(Finding, finding_id)
+    if not finding or finding.scan_id != r.scan_id:
+        raise HTTPException(404, "Finding not found on this review")
+    review_service.record_verdict(
+        db, review=r, finding=finding, reviewer=user,
+        verdict=payload.verdict, notes=payload.notes,
+        recommendation=payload.recommendation,
+        severity_override=payload.severity_override,
+    )
+    db.commit()
+    return {
+        "finding_id": finding_id,
+        "verdict": payload.verdict,
+        "verification_state": finding.verification_state,
+        "verification_label": review_service.verification_label(finding.verification_state),
+        "progress": review_service.verification_summary(db, r),
+    }
+
+
+@app.post("/api/reviews/{review_id}/message", response_model=ReviewMessageOut, tags=["reviews"])
+def post_review_message(review_id: str, payload: ReviewMessageIn, db: Db, user: CurrentUser):
+    """Add a message to the review conversation.
+
+    The requester and the assigned Developer converse here. Staff may mark a
+    note internal, which hides it from the requester — mirrored from support.
+    """
+    r = _review_visible_or_404(db, review_id, user)
+    if r.status in ("completed", "cancelled"):
+        raise HTTPException(409, "This review is closed")
+    is_staff = user.role != UserRole.USER
+    if not (r.requester_id == user.id or review_service.may_perform(r, user) or is_staff):
+        raise HTTPException(403, "You are not a participant in this review")
+    if payload.is_internal and not (review_service.may_perform(r, user) or is_staff):
+        raise HTTPException(403, "Only staff can mark a note internal")
+    msg = review_service.add_message(
+        db, review=r, author=user, body=payload.body,
+        is_internal=payload.is_internal and (review_service.may_perform(r, user) or is_staff),
+    )
+    db.commit()
+    return review_service.message_out(msg)
+
+
+@app.post("/api/reviews/{review_id}/request-info", response_model=ReviewRequestOut, tags=["reviews"])
+def request_additional_info(review_id: str, db: Db, user: CurrentUser):
+    """The assigned Developer needs more from the requester."""
+    r = _review_visible_or_404(db, review_id, user)
+    if not review_service.may_perform(r, user):
+        raise HTTPException(403, "Only the assigned Developer can update this review")
+    if r.status in ("completed", "cancelled"):
+        raise HTTPException(409, "This review is closed")
+    r.status = "additional_info_required"
+    db.commit()
+    db.refresh(r)
+    return review_service.review_out(db, r)
+
+
+@app.post("/api/reviews/{review_id}/complete", response_model=ReviewRequestOut, tags=["reviews"])
+def complete_review(review_id: str, payload: ReviewCompleteIn, db: Db, user: CurrentUser):
+    """Finish the review with an overall Developer summary.
+
+    Findings the Developer never judged return to "automated" so the platform
+    never implies a human checked something they did not.
+    """
+    r = _review_visible_or_404(db, review_id, user)
+    if not review_service.may_perform(r, user):
+        raise HTTPException(403, "Only the assigned Developer can complete this review")
+    if r.status in ("completed", "cancelled"):
+        raise HTTPException(409, "This review is closed")
+    review_service.complete(db, r, payload.summary)
+    db.commit()
+    db.refresh(r)
+    return review_service.review_out(db, r)
+
+
+@app.post("/api/reviews/{review_id}/cancel", response_model=ReviewRequestOut, tags=["reviews"])
+def cancel_review(review_id: str, db: Db, user: CurrentUser):
+    """The requester withdraws their review request."""
+    r = _review_visible_or_404(db, review_id, user)
+    if r.requester_id != user.id:
+        raise HTTPException(403, "Only the requester can cancel a review")
+    if r.status in ("completed", "cancelled"):
+        raise HTTPException(409, "This review is already closed")
+    review_service.cancel(db, r)
+    db.commit()
+    db.refresh(r)
+    return review_service.review_out(db, r)
+
+
+@app.get("/api/developer/review-queue", tags=["developer"])
+def developer_review_queue(db: Db, _: User = require_permission("reviews.perform")):
+    """The calling Developer's assigned review queue with live progress."""
+    rows = review_service.developer_queue(db, _)
+    return {
+        "reviews": [review_service.review_out(db, r) for r in rows],
+        "counts": review_service.queue_counts(rows),
     }
 
 

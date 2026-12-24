@@ -1,0 +1,30 @@
+# CHANGELOG
+
+All notable changes. Format based on Keep a Changelog; versions are the deployed `VERSION` in `aegis/config.py`.
+
+## [2.3.0] — 2026-12-24 (branch `arena/38483fe4-aegisreview-ai`, pending merge)
+
+### Added — Human Developer Review (the platform's core differentiator)
+
+- **Data model** (`aegis/db.py`): `ReviewRequest`, `FindingVerification` (unique per review+finding), `ReviewMessage`; `REVIEW_STATES`/`REVIEW_VERDICTS`/`HUMAN_VERIFICATION_STATES` vocabularies; `findings.verification_state` (+ `verified_by_id`, `verified_at`).
+- **Service layer** (`aegis/reviews.py`): assignment-is-the-boundary access rules (`may_view`/`may_perform`), verdict recording with attribution, completion that reverts unjudged findings to `automated`, retest tracking.
+- **API** (`aegis/api/app.py`): 12 review endpoints (see docs/DEVELOPMENT_STATUS.md). Verdicts are recordable **only** by the assigned Developer; admins route but can never fabricate verification; closed reviews reject writes with 409; unassigned Developers get 404 (existence hidden).
+- **RBAC**: new permissions `reviews.request.own` (all roles), `reviews.perform` (Developer), `reviews.manage` (Admin/Super Admin) — each enforced by real endpoints (test-enforced).
+- **SPA**: "Human reviews" view for every role; scan-detail "Human developer review" panel with request dialog; review thread with findings, verdict chips, notes/recommendation forms, conversation with internal staff notes (never returned to the requester); developer dashboard "Reviews to verify" tile + queue.
+- **Finding provenance in responses**: `verification_state`, `verification_label`, `is_human_verified`, `verified_by_id`, `verified_at` on every finding payload.
+- **Tests**: `tests/test_human_review.py` (35 tests) + RBAC updates; full suite 336 → **371**.
+- **UI harness**: `.cache/uitest/assert_reviews.js` — 36 assertions covering the complete journey (request → assign → verify → complete → verified badge), all passing against a live server.
+
+### Documentation
+
+- `docs/DEVELOPMENT_STATUS.md` (resumable requirement register), `docs/TESTING.md`, `docs/KNOWN_LIMITATIONS.md`, this file.
+
+## [2.2.0] — 2026-12-24 (merged as PR #21, deployed)
+
+- BYOK: user-owned AI provider integration — provider registry (OpenAI-compatible: openai, openrouter, groq, mistral, together, custom), Fernet-encrypted key storage with fail-closed 503, Test Connection with 6 honest statuses, AI review labelled "AI suggestion / unverified", Developer + Support AI-config dashboards, ticket category `api_configuration`.
+- Security: server-side RBAC `ai.config.own`, `ai.diagnostics.read`, `tickets.ai_support`, `tickets.assign`; keys never returned in full, never logged, never in frontend storage; SSRF-safe custom base URL validation.
+- 41 dedicated tests; suite 295 → 336.
+
+## [2.1.x] — 2026-12-23 (PRs #17–#20, deployed)
+
+- Super Admin role, 17-permission RBAC matrix, Super Admin console, admin-day-operations subset, production upgrade path tests.
