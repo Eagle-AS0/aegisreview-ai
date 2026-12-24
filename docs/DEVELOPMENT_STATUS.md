@@ -1,6 +1,7 @@
 # DEVELOPMENT STATUS — AegisReview AI
 
-**Last updated:** 2026-12-24 · **Version:** 2.3.0 **MERGED (PR #22, commit `9c39000`) and DEPLOYED — live** · https://aegisreview-ai.vercel.app/api/health reports `"version":"2.3.0"` on postgresql (migrations applied at boot; CI success on main).
+**Last updated:** 2026-12-24 (later) · **Version:** 2.3.0 **DEPLOYED** — PR #22 (human review workflow, `9c39000`) and PR #23 (report provenance, `6e14046` → main CI success) both MERGED. Live health: `"version":"2.3.0"`, postgresql, migrations applied at boot.
+Suite size now **376 passed**. Next work item: R-9 (Project Intelligence Engine), then R-10 (beginner/technical explanation modes), R-15 (review notifications).
 
 Statuses used below: `NOT_STARTED | IN_PROGRESS | IMPLEMENTED | TEST_FAILED | BLOCKED_EXTERNAL | VERIFIED_LOCAL | VERIFIED_STAGING | VERIFIED_PRODUCTION | ACCEPTED_LIMITATION`.
 `IMPLEMENTED` means the code exists and its tests pass — it is **not** the same as `VERIFIED_*`, which requires evidence from a running system (local smoke server, preview, or production).
@@ -47,7 +48,7 @@ Priority order follows the master prompt: repo health → auth/RBAC → DB → i
 |----|-------------|--------|-------------|
 | R-9 | Project Intelligence Engine — Stage 2 structure analysis (language/framework ID, entry points, dependency inventory, structure summary persisted per scan) | IN_PROGRESS | Extend `aegis/engine/` with a structure module; persist summary; surface in scan detail + reports. NOT started in code yet. |
 | R-10 | Finding explanation modes: explicit Beginner vs Technical tabs in the SPA (fields exist: why/fix_hint/fix_example; UI shows them inline) | NOT_STARTED | Add a beginner/technical toggle to the finding card |
-| R-11 | Reports distinguish automated vs human-verified findings | VERIFIED_LOCAL | `aegis/engine/exporters.py` (MD/HTML/PDF badges + "Human review results" section), `rebuild_result` threads verdict notes | TestReportsShowProvenance (6 tests) |
+| R-11 | Reports distinguish automated vs human-verified findings | VERIFIED_LOCAL + DEPLOYED (PR #23) | `aegis/engine/exporters.py` (MD/HTML/PDF badges + "Human review results" section), `rebuild_result` threads verdict notes | TestReportsShowProvenance (6 tests) |
 | R-12 | Reviewer access to project source within assigned scope only (currently review thread shows finding snippets; full project browsing not implemented) | NOT_STARTED | Decide scope: finding-level evidence is sufficient for v1 of review workspace |
 | R-13 | GitHub OAuth repository connection (least-privilege, token storage) | NOT_STARTED / partially BLOCKED_EXTERNAL (needs a GitHub OAuth app registered by the owner) | Public-URL repo fetch exists (`repofetch.py`); OAuth app creation needs owner action |
 | R-14 | Background job queue for large-project analysis (Vercel serverless constraint) | ACCEPTED_LIMITATION | Current scans run in-request with size caps (MAX_UPLOAD_MB=5, MAX_REPO_MB=25); document; revisit with a queue (e.g. Vercel Cron / external worker) |
