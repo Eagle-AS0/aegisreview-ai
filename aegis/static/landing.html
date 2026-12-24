@@ -77,7 +77,7 @@
     <a href="#engine">Engine</a>
     <a href="#detection">Detection</a>
     <a href="#workflow">Workflow</a>
-    <a href="#stats">Numbers</a>
+    <a href="#stats">Benchmarks</a>
     <a href="#faq">FAQ</a>
     <a href="/api">API</a>
     <a href="/documentation">Documentation</a>
@@ -104,11 +104,11 @@
       <span>SAST</span><i></i><span>53 rules</span><i></i><span>22 languages</span><i></i><span>SARIF 2.1.0</span>
     </p>
 
-    <h1 class="l-h1" id="hero-headline" aria-label="Find Security Weaknesses Before They Reach Production.">Find Security Weaknesses Before They Reach Production.</h1>
+    <h1 class="l-h1" id="hero-headline" aria-label="Understand Your Code. Discover Security Risks. Fix Them With Confidence.">Understand Your Code. Discover Security Risks. Fix Them With Confidence.</h1>
 
     <p class="l-sub rise-in" style="--rd:.35s">
-      Analyze your source code, discover security risks, understand their
-      impact, and get actionable remediation guidance.
+      Analyze your software projects with AI-assisted security reviews, clear
+      vulnerability explanations, and real developer guidance.
     </p>
 
     <div class="l-cta rise-in" style="--rd:.5s">
@@ -116,7 +116,9 @@
         Start Security Review
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       </a>
-      <a class="l-btn ghost xl" href="/api">Explore Developer API</a>
+      <a class="l-btn ghost xl" href="/api">Explore Developer API
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </a>
     </div>
   </div>
 
@@ -129,9 +131,12 @@
     <div class="band-eyebrow"><span>01</span><i></i><span>Detection engine</span></div>
     <div class="band-grid">
       <h2>Four tracks, one verdict.</h2>
-      <p>Every review runs the same deterministic pipeline — pattern matching,
-        taint tracing, risk scoring and reporting — so the same code always
-        produces the same report. No model guesswork in the verdict.</p>
+      <p>Every verdict is produced by a deterministic pipeline — pattern
+        matching, taint tracing, risk scoring and reporting — so the same code
+        always produces the same report. Optional AI suggestions run only on
+        your own provider key and are always labelled as unverified
+        suggestions, and human developer verification is available as a
+        separate review layer. No model guesswork enters the verdict.</p>
     </div>
   </div>
 
@@ -195,14 +200,14 @@
   </div>
 
   <ul class="detect-list" data-reveal>
-    <li><b>SQL injection</b><span>CWE-89</span><em class="crit">critical</em></li>
-    <li><b>Cross-site scripting</b><span>CWE-79</span><em class="crit">critical</em></li>
-    <li><b>Hardcoded secrets</b><span>CWE-798</span><em class="high">high</em></li>
-    <li><b>Command injection</b><span>CWE-78</span><em class="crit">critical</em></li>
-    <li><b>Server-side request forgery</b><span>CWE-918</span><em class="high">high</em></li>
-    <li><b>Path traversal</b><span>CWE-22</span><em class="high">high</em></li>
-    <li><b>Insecure deserialisation</b><span>CWE-502</span><em class="crit">critical</em></li>
-    <li><b>Weak cryptography</b><span>CWE-327</span><em class="high">high</em></li>
+    <li data-band="SQL injection" data-cwe="CWE-89"><b>SQL injection</b><span>CWE-89</span><em class="crit">critical</em></li>
+    <li data-band="Cross-site scripting" data-cwe="CWE-79"><b>Cross-site scripting</b><span>CWE-79</span><em class="crit">critical</em></li>
+    <li data-band="Hardcoded secrets" data-cwe="CWE-798"><b>Hardcoded secrets</b><span>CWE-798</span><em class="high">high</em></li>
+    <li data-band="Command injection" data-cwe="CWE-78"><b>Command injection</b><span>CWE-78</span><em class="crit">critical</em></li>
+    <li data-band="Server-side request forgery" data-cwe="CWE-918"><b>Server-side request forgery</b><span>CWE-918</span><em class="high">high</em></li>
+    <li data-band="Path traversal" data-cwe="CWE-22"><b>Path traversal</b><span>CWE-22</span><em class="high">high</em></li>
+    <li data-band="Insecure deserialisation" data-cwe="CWE-502"><b>Insecure deserialisation</b><span>CWE-502</span><em class="crit">critical</em></li>
+    <li data-band="Weak cryptography" data-cwe="CWE-327"><b>Weak cryptography</b><span>CWE-327</span><em class="high">high</em></li>
   </ul>
 </section>
 
@@ -212,9 +217,10 @@
     <div class="band-eyebrow"><span>03</span><i></i><span>Review workflow</span></div>
     <div class="band-grid">
       <h2>From upload to verdict.</h2>
-      <p>Four steps, each one backed by the server — nothing on this page is
-        simulated. Uploads are extracted safely, scanned in-process, and only
-        metadata is retained.</p>
+      <p>Four steps take every submission to an enforceable verdict: submit
+        code, run the deterministic analysis, triage the findings, then export
+        the report. Each step below runs on the server against the real engine
+        — uploads are extracted safely and scanned in-process.</p>
     </div>
   </div>
 
@@ -257,9 +263,10 @@
   <div class="band-head" data-reveal>
     <div class="band-eyebrow"><span>04</span><i></i><span>Engine, in numbers</span></div>
     <div class="band-grid">
-      <h2>Counted from the engine itself.</h2>
-      <p>These are the registry values the scanner ships with — verified
-        against the rule catalog, not marketing figures.</p>
+      <h2>The scanner's benchmarks.</h2>
+      <p>Every figure is read from the rule registry the scanner ships with —
+        the same catalog the engine runs in production. Verify them against
+        the rule catalog page; they are counted, not marketing figures.</p>
     </div>
   </div>
 
@@ -339,9 +346,9 @@
       <h2>Built for pipelines.</h2>
     </div>
     <div class="l-feat-grid">
-      <article class="l-feat"><h3>Scan any public repo by URL</h3><p>Paste a GitHub, GitLab, or Bitbucket repository URL — AegisReview shallow-clones it under strict size and time limits and reviews the code, no account connection required.</p></article>
-      <article class="l-feat"><h3>SARIF for GitHub code scanning</h3><p>Export findings as SARIF 2.1.0 and surface them natively in GitHub's security tab, alongside JSON, HTML, Markdown, and PDF reports.</p></article>
-      <article class="l-feat"><h3>Gate merges in GitHub Actions</h3><p>The dashboard's API &amp; CI view ships a ready Actions workflow: run the scan, fail the job when critical or high findings appear, and upload SARIF automatically.</p></article>
+      <article class="l-feat"><svg class="lf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M6 9v6"/><path d="M18 6a9 9 0 0 1-9 9"/><circle cx="18" cy="18" r="3"/></svg><h3>Scan any public repo by URL</h3><p>Paste a GitHub, GitLab, or Bitbucket repository URL — AegisReview shallow-clones it under strict size and time limits and reviews the code, no account connection required.</p></article>
+      <article class="l-feat"><svg class="lf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1 1 0 0 1 1.52 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg><h3>SARIF for GitHub code scanning</h3><p>Export findings as SARIF 2.1.0 and surface them natively in GitHub's security tab, alongside JSON, HTML, Markdown, and PDF reports.</p></article>
+      <article class="l-feat"><svg class="lf-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 8 6 4-6 4V8Z"/></svg><h3>Gate merges in GitHub Actions</h3><p>The dashboard's API &amp; CI view ships a ready Actions workflow: run the scan, fail the job when critical or high findings appear, and upload SARIF automatically.</p></article>
     </div>
   </section>
 
@@ -353,19 +360,19 @@
       <p>API access is a distinct product with its own keys, usage limits, and plans — Starter, Developer, Business, and Enterprise — configured per deployment. No online payment is processed on this deployment.</p>
     </div>
     <div class="x-price-grid">
-      <article class="l-feat x-price"><h3>Starter</h3><p class="x-price-val">Configured per deployment</p><p>Snippet &amp; file scans, findings with remediation, JSON/SARIF export.</p></article>
-      <article class="l-feat x-price"><h3>Developer</h3><p class="x-price-val">Configured per deployment</p><p>All report formats, API-key dashboard with usage tracking, multiple keys.</p></article>
-      <article class="l-feat x-price"><h3>Business</h3><p class="x-price-val">Configured per deployment</p><p>Team projects, admin-managed keys, audit log, higher limits.</p></article>
-      <article class="l-feat x-price"><h3>Enterprise</h3><p class="x-price-val">Custom</p><p>Deployment-specific configuration and limits. Talk to us.</p></article>
+      <article class="l-feat x-price"><h3>Starter</h3><p class="x-price-val">Custom pricing</p><p>Snippet &amp; file scans, findings with remediation, JSON/SARIF export.</p><a class="l-btn ghost x-price-cta" href="/app?mode=register">Create an account</a></article>
+      <article class="l-feat x-price"><h3>Developer</h3><p class="x-price-val">Custom pricing</p><p>All report formats, API-key dashboard with usage tracking, multiple keys.</p><a class="l-btn ghost x-price-cta" href="/app?mode=register">Create an account</a></article>
+      <article class="l-feat x-price"><h3>Business</h3><p class="x-price-val">Custom pricing</p><p>Team projects, admin-managed keys, audit log, higher limits.</p><a class="l-btn ghost x-price-cta" href="/contact">Contact sales for pricing</a></article>
+      <article class="l-feat x-price"><h3>Enterprise</h3><p class="x-price-val">Custom pricing</p><p>Deployment-specific configuration and limits. Talk to us.</p><a class="l-btn ghost x-price-cta" href="/contact">Contact sales for pricing</a></article>
     </div>
-    <p class="x-center"><a class="l-btn ghost" href="/api#pricing">See API pricing &amp; access</a></p>
+    <p class="x-center"><a class="l-btn ghost" href="/api#pricing">Compare API plans &amp; request access</a></p>
   </section>
 
 <section class="l-section" id="faq">
   <div class="band-head" data-reveal>
-    <div class="band-eyebrow"><span>05</span><i></i><span>Questions</span></div>
+    <p class="band-eyebrow">Frequently asked questions</p>
     <div class="band-grid">
-      <h2>Frequently asked.</h2>
+      <h2>Frequently asked questions.</h2>
       <p>Short answers about what the scanner does, how findings are produced
         and where your code goes. Full detail lives in the
         <a href="/security-guide">security guide</a>.</p>
@@ -447,17 +454,27 @@
     <span class="l-foot-mono">© 2026 AegisReview AI · 53 rules · 22 languages · SARIF 2.1.0</span>
   </div>
   <nav class="l-foot-links" aria-label="Footer">
-    <a href="/app">Open app</a>
-    <a href="/features">Features</a>
-    <a href="/how-it-works">How it works</a>
-    <a href="/security-guide">Security guide</a>
-    <a href="/about">About</a>
-    <a href="/contact">Contact</a>
-    <a href="/api">API</a>
-    <a href="/documentation">Documentation</a>
-    <a href="/docs">API reference</a>
-    <a href="/trust">Trust &amp; Security</a>
-    <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
+    <div class="l-foot-col">
+      <h3 class="l-foot-head">Product</h3>
+      <a href="/app">Open app</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/demo">Interactive demo</a>
+    </div>
+    <div class="l-foot-col">
+      <h3 class="l-foot-head">Developers</h3>
+      <a href="/api">API</a>
+      <a href="/documentation">Documentation</a>
+      <a href="/docs">API reference</a>
+      <a href="/security-guide">Security guide</a>
+      <a href="https://github.com/Eagle-AS0/aegisreview-ai" target="_blank" rel="noopener">GitHub</a>
+    </div>
+    <div class="l-foot-col">
+      <h3 class="l-foot-head">Company</h3>
+      <a href="/about">About</a>
+      <a href="/contact">Contact</a>
+      <a href="/trust">Trust &amp; Security</a>
+    </div>
   </nav>
 </footer>
 

@@ -827,3 +827,51 @@ body.landing a { color: inherit; }
 @media (max-width: 1080px) { .x-price-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 620px) { .x-price-grid { grid-template-columns: 1fr; } }
 .x-price-val { font-weight: 650; color: var(--text); }
+
+/* ---------------- UI-feedback: sample-output card alignment (C16) ---------------- */
+/* Align the example-finding cards: severity badge top, description bottom,
+   so cards read consistently across the row. */
+#examples .l-feat { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+#examples .l-feat h3 { margin: 0; }
+#examples .l-feat p { margin: 0; }
+
+/* ---------------- UI-feedback: pricing snapshot cards (C19) ---------------- */
+/* Buttons sit at the card's bottom edge regardless of copy length. */
+.x-price { display: flex; flex-direction: column; }
+.x-price .x-price-cta { margin-top: auto; align-self: flex-start; }
+.x-price .x-price-cta + * { margin-top: 0; }
+
+/* ---------------- UI-feedback: footer columns (C21) ---------------- */
+.l-foot-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+  gap: 22px 44px;
+  align-items: start;
+}
+.l-foot-col { display: flex; flex-direction: column; gap: 9px; }
+.l-foot-head {
+  margin: 0 0 4px;
+  font: 600 11px var(--mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+@media (max-width: 620px) {
+  .l-foot-links { grid-template-columns: 1fr 1fr; }
+  .l-foot-col:last-child { grid-column: span 2; }
+}
+
+/* ---------------- UI-feedback: chart ↔ list sync (C22) ---------------- */
+.detect-list li { transition: background var(--dur-fast, .18s), box-shadow var(--dur-fast, .18s); }
+.detect-list li.active {
+  background: color-mix(in srgb, var(--accent-bright, #818cf8) 9%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent-bright, #818cf8);
+}
+.detect-list li.active b { color: var(--accent-bright, #818cf8); }
+
+/* ---------------- UI-feedback: chart card breathing room (C23) ---------------- */
+/* Reserve space under the canvas so the caption and Hz readout no longer
+   overlap the plot, and give the card consistent internal spacing. */
+.spectrum { padding-bottom: 34px; }
+.spectrum-caption { bottom: 13px; }
+.spectrum-hz { bottom: 13px; }

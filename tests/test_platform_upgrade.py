@@ -108,7 +108,7 @@ def test_demo_and_new_pages(client):
 
     r = client.get("/")
     assert r.status_code == 200
-    assert "Find Security Weaknesses Before They Reach Production." in r.text
+    assert ("Understand Your Code. Discover Security Risks. Fix Them With Confidence." in r.text)
     assert "Explore Developer API" in r.text
     assert 'href="/demo"' in r.text
 

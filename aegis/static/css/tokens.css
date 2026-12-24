@@ -132,7 +132,10 @@ html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
   [data-reveal] { opacity: 1; transform: none; }
 }
 
-/* character-by-character hero headline (spans split by landing.js) */
+/* character-by-character hero headline (spans split by landing.js).
+   .word keeps a whole word unbreakable — wrapping happens between words
+   only, so the animated characters can never split a word across lines. */
+.word { display: inline-block; white-space: nowrap; }
 .char {
   display: inline-block;
   opacity: 0;
