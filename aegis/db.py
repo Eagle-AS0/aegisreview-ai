@@ -366,6 +366,7 @@ class Finding(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by = relationship("User", foreign_keys=[verified_by_id])
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     scan = relationship("Scan", back_populates="findings")

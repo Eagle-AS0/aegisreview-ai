@@ -50,6 +50,7 @@ from ..db import (
     SystemLog,
     SystemNotification,
     SupportTicket,
+    FindingVerification,
     ReviewRequest,
     TicketMessage,
     TicketStatus,
@@ -305,6 +306,24 @@ def rebuild_result(scan: Scan) -> ScanResult:
     """Rehydrate an engine ScanResult from a stored scan (for re-export)."""
     from ..engine.models import FileReport, Finding as EFinding, Evidence
 
+    # Developer verdict notes from THIS scan's review requests — reports show
+    # the developer's assessment next to a verified finding, attributed.
+    from sqlalchemy.orm import object_session
+    db = object_session(scan)
+    verdict_notes: dict[str, str] = {}
+    if db is not None:
+        for v in (
+            db.query(FindingVerification)
+            .join(ReviewRequest, FindingVerification.review_request_id == ReviewRequest.id)
+            .filter(
+                ReviewRequest.scan_id == scan.id,
+                FindingVerification.verdict.in_(("verified", "false_positive")),
+            )
+            .order_by(FindingVerification.updated_at.desc())
+            .all()
+        ):
+            verdict_notes.setdefault(v.finding_id, v.notes or "")
+
     files: dict[str, FileReport] = {}
     for f in scan.findings:
         fr = files.setdefault(f.file, FileReport(path=f.file, language=f.language, lines=0))
@@ -318,6 +337,10 @@ def rebuild_result(scan: Scan) -> ScanResult:
                 tags=f.tags, references=f.references,
                 evidence=[Evidence(**e) for e in f.evidence],
                 fingerprint=f.fingerprint,
+                verification_state=f.verification_state or "automated",
+                verified_by_name=(f.verified_by.full_name if f.verified_by else "") or "",
+                verified_at=f.verified_at.isoformat() if f.verified_at else "",
+                review_notes=verdict_notes.get(f.id, ""),
             )
         )
     result = ScanResult(files=list(files.values()), duration_ms=scan.duration_ms,

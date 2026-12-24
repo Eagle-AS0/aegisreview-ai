@@ -560,3 +560,83 @@ class TestLayerSeparation:
         assert row["verification_state"] == "retest_required"
         assert row["verification_label"] == "Retest Required"
         assert row["is_human_verified"] is False
+
+
+# --------------------------------------------------------------------------- #
+# reports distinguish automated output from human verification (§15)
+# --------------------------------------------------------------------------- #
+class TestReportsShowProvenance:
+    def _verified_scan(self, client, user_a, admin_h, developer):
+        scan = make_vulnerable_scan(client, user_a)
+        review = open_review(client, user_a, scan["id"])
+        dev_h, dev_id = developer
+        assign_review(client, admin_h, review["id"], dev_id)
+        detail = client.get(f"/api/reviews/{review['id']}", headers=dev_h).json()
+        fid = detail["findings"][0]["id"]
+        r = client.post(
+            f"/api/reviews/{review['id']}/findings/{fid}/verdict",
+            headers=dev_h,
+            json={"verdict": "verified", "notes": "Confirmed real.",
+                  "recommendation": "Use subprocess with an argument list."},
+        )
+        assert r.status_code == 200
+        return scan, fid
+
+    def test_html_report_carries_verified_attribution(self, client, user_a, admin_h,
+                                                      developer):
+        scan, _ = self._verified_scan(client, user_a, admin_h, developer)
+        r = client.get(f"/api/scans/{scan['id']}/export?fmt=html", headers=user_a)
+        assert r.status_code == 200, r.text
+        body = r.text if isinstance(r.text, str) else r.content.decode()
+        assert "Human review results" in body
+        assert "verified by developer" in body.lower()
+        assert "Confirmed real." in body
+
+    def test_markdown_report_labels_verdict_and_automated_rest(self, client, user_a,
+                                                               admin_h, developer):
+        scan, _ = self._verified_scan(client, user_a, admin_h, developer)
+        r = client.get(f"/api/scans/{scan['id']}/export?fmt=markdown", headers=user_a)
+        assert r.status_code == 200
+        body = r.text if isinstance(r.text, str) else r.content.decode()
+        assert "Human review results" in body
+        assert "Verified by Developer" in body
+        # the developer's assessment travels into the report
+        assert "Confirmed real." in body
+        # the closing provenance line: unverified output is never "confirmed"
+        assert "**not** confirmed issues" in body
+
+    def test_pdf_report_includes_review_section(self, client, user_a, admin_h, developer):
+        scan, _ = self._verified_scan(client, user_a, admin_h, developer)
+        r = client.get(f"/api/scans/{scan['id']}/export?fmt=pdf", headers=user_a)
+        assert r.status_code == 200
+        raw = r.content
+        assert raw[:5] == b"%PDF-"
+        text = raw.decode("latin-1", "replace")
+        assert "Human review results" in text
+
+    def test_clean_report_never_claims_security(self, client, user_a):
+        r = client.post("/api/scans/snippet", headers=user_a,
+                        json={"code": CLEAN, "filename": "clean.py", "language": "python"})
+        scan = r.json()
+        resp = client.get(f"/api/scans/{scan['id']}/export?fmt=markdown", headers=user_a)
+        body = resp.text if isinstance(resp.text, str) else resp.content.decode()
+        assert "does not mean the project is secure" in body.lower()
+
+    def test_engine_only_result_still_exports(self):
+        """Fresh engine output (no DB rows) must export — provenance defaults apply."""
+        from aegis.engine.exporters import to_html, to_markdown
+        from aegis.engine.models import Finding as EF, ScanResult, FileReport
+
+        fr = FileReport(path="x.py", language="python", lines=2)
+        fr.findings.append(EF(
+            rule_id="AEGIS-T", title="t", severity="high", confidence="high",
+            cwe="CWE-1", owasp="", file="x.py", line=1, column=1,
+            code="x", message="m", why="w", fix_hint="f",
+            vuln_example="x", fix_example="y", language="python",
+        ))
+        result = ScanResult(files=[fr], duration_ms=1, rules_evaluated=1,
+                            engine_version="test")
+        md = to_markdown(result, title="T")
+        assert "Verified" not in md
+        html = to_html(result, title="T")
+        assert "human review results" not in html.lower()

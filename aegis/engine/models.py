@@ -53,6 +53,13 @@ class Finding:
     # stable id: same rule + same code => same fingerprint, so a baseline survives edits
     fingerprint: str = ""
     redacted: bool = False
+    # Human verification provenance (Layer C). None/empty on fresh engine
+    # output; rebuild_result() copies it from stored findings so reports can
+    # distinguish automated results from developer-verified ones.
+    verification_state: str = "automated"
+    verified_by_name: str = ""
+    verified_at: str = ""
+    review_notes: str = ""
 
     @property
     def uid(self) -> str:
