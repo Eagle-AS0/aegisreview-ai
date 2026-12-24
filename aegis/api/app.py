@@ -17,7 +17,7 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -28,8 +28,10 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import (
+    AIConnectionTest,
     AIRecommendation,
     ALL_PERMISSIONS,
+    AI_TICKET_CATEGORIES,
     Finding,
     PlatformSetting,
     Project,
@@ -48,8 +50,11 @@ from ..db import (
     SystemLog,
     SystemNotification,
     SupportTicket,
+    TicketMessage,
     TicketStatus,
+    TICKET_CATEGORIES,
     User,
+    UserAIProviderConfig,
     UserRole,
     DEFAULT_PLATFORM_SETTINGS,
     get_setting,
@@ -59,6 +64,9 @@ from ..db import (
     utcnow,
 )
 from .. import ai as ai_module
+from .. import byok as byok_service
+from .. import crypto as crypto_module
+from .. import providers as provider_registry
 from ..engine import rules as rule_registry
 from ..engine.analyzer import ENGINE_VERSION, analyze_source, scan_path
 from ..engine.exporters import export as export_report
@@ -71,6 +79,7 @@ from ..security import (
     CurrentUser,
     Db,
     OptionalUser,
+    StaffUser,
     SuperAdminUser,
     SupportUser,
     access_token,
@@ -79,6 +88,7 @@ from ..security import (
     has_permission,
     refresh_token,
     admin_permission,
+    require_permission,
     verify_password,
 )
 from .schemas import (
@@ -86,7 +96,11 @@ from .schemas import (
     AdminUserUpdate,
     AIRecommendationOut,
     PlatformSettingsIn,
+    AIProviderConfigIn,
+    AIProviderTestIn,
     AIReviewIn,
+    TicketMessageIn,
+    TicketMessageOut,
     HealthScoreOut,
     LanguageIn,
     LanguageOut,
@@ -184,7 +198,8 @@ async def private_pages_noindex(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
     if path == "/app" or path.startswith("/app/") or path == "/admin" or path.startswith("/admin/") \
-            or path == "/superadmin" or path.startswith("/superadmin/") or path in (
+            or path == "/superadmin" or path.startswith("/superadmin/") \
+            or path == "/settings/ai-provider" or path.startswith("/settings/ai-provider/") or path in (
         "/docs", "/redoc", "/openapi.json"
     ):
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -461,6 +476,7 @@ def ticket_out(t: SupportTicket) -> TicketOut:
     out.creator_name = t.creator.full_name if t.creator else None
     out.creator_email = t.creator.email if t.creator else None
     out.assigned_to_name = t.assigned_to.full_name if t.assigned_to else None
+    out.developer_name = t.developer.full_name if t.developer else None
     return out
 
 
@@ -1050,8 +1066,17 @@ def _visible_ticket(db: Session, ticket_id: str, user: User) -> SupportTicket:
 
 @app.post("/api/tickets", response_model=TicketOut, status_code=201, tags=["tickets"])
 def create_ticket(payload: TicketIn, db: Db, user: CurrentUser, request: Request):
-    t = SupportTicket(creator_id=user.id, subject=payload.subject.strip(),
-                      message=payload.message.strip())
+    # BYOK workflow: a ticket can be categorised (e.g. invalid_api_key) and can
+    # carry the provider + sanitized error category the user is reporting.
+    # Free-text is sanitized so a pasted API key never reaches a ticket body.
+    t = SupportTicket(
+        creator_id=user.id,
+        subject=byok_service.sanitize(payload.subject.strip(), 255),
+        message=byok_service.sanitize(payload.message.strip(), 5000),
+        category=payload.category,
+        provider=payload.provider,
+        error_category=payload.error_category,
+    )
     db.add(t)
     db.flush()
     # PDF DFD: users/admins raise tickets → support staff are notified
@@ -1499,43 +1524,253 @@ def delete_language(language_id: str, db: Db, request: Request,
 
 
 # --------------------------------------------------------------------------- #
-# AI recommendations (PDF M10 — opt-in, consent-gated, config-required)
+# AI-assisted review — BRING YOUR OWN KEY (BYOK)
+#
+# AegisReview never sells AI API access and never spends a platform-owned key
+# on a user's behalf. Every provider call below is made with the requesting
+# user's OWN key, decrypted for the duration of the request and never returned
+# to any client. See aegis/byok.py for the key-handling invariants.
 # --------------------------------------------------------------------------- #
-_AI_HOURLY_LIMIT = 10
+_AI_HOURLY_LIMIT = settings.AI_USER_HOURLY_LIMIT
+_AI_TEST_HOURLY_LIMIT = settings.AI_TEST_HOURLY_LIMIT
 _ai_calls: dict[str, list[float]] = {}
+_ai_test_calls: dict[str, list[float]] = {}
+
+
+def _throttle(bucket: dict[str, list[float]], user_id: str, limit: int, label: str) -> None:
+    """Simple per-user hourly throttle for provider calls made with a user's key."""
+    now = time.time()
+    calls = [t for t in bucket.get(user_id, []) if now - t < 3600]
+    if len(calls) >= limit:
+        raise HTTPException(429, f"{label} limit reached ({limit}/hour). Please try again later.")
+    calls.append(now)
+    bucket[user_id] = calls
 
 
 @app.get("/api/ai/status", tags=["ai"])
-def ai_review_status():
-    """Public config status — never exposes key material."""
-    return ai_module.ai_status()
+def ai_review_status(db: Db, user: CurrentUser):
+    """AI capability status **for the signed-in user** — never exposes key material.
+
+    ``platform_enabled`` says the feature exists on this deployment.
+    ``enabled`` says whether *this user* can actually run an AI review right
+    now, i.e. they have their own usable provider configuration. AegisReview
+    never falls back to a platform-owned key, so a user without their own key
+    gets ``enabled: false`` together with the reason.
+    """
+    base = ai_module.ai_status()
+    cfg = byok_service.public_config(byok_service.get_config(db, user.id))
+    ready = bool(cfg and cfg.get("configured") and cfg.get("is_enabled"))
+    reason = None
+    if not cfg or not cfg.get("configured"):
+        reason = "no_api_key"
+    elif not cfg.get("is_enabled"):
+        reason = "configuration_disabled"
+    elif cfg.get("status") not in (None, "connected"):
+        reason = cfg.get("status")
+
+    base.update({
+        "platform_enabled": True,
+        "enabled": ready,
+        "reason": reason,
+        "configured": bool(cfg and cfg.get("configured")),
+        "provider": cfg.get("provider") if cfg else None,
+        "provider_label": cfg.get("provider_label") if cfg else None,
+        "model": cfg.get("model") if cfg else None,
+        "connection_status": cfg.get("status") if cfg else None,
+        "connection_status_label": cfg.get("status_label") if cfg else None,
+        "last_success_at": cfg.get("last_success_at") if cfg else None,
+        "setup_url": "/settings/ai-provider",
+    })
+    return base
+
+
+@app.get("/api/ai/providers", tags=["ai"])
+def ai_supported_providers():
+    """The providers this backend can genuinely connect to.
+
+    Every entry speaks the OpenAI chat-completions protocol, which is what
+    ``aegis/ai.py`` implements. No secrets, no environment values.
+    """
+    return {
+        "providers": provider_registry.public_provider_list(),
+        "mode": "bring_your_own_key",
+        "protocol": "openai-chat-completions",
+        "not_supported": [
+            {
+                "id": "anthropic",
+                "label": "Anthropic Claude (direct API)",
+                "reason": (
+                    "Anthropic's native API uses a different request and response "
+                    "shape than this backend implements. Claude models are still "
+                    "available through OpenRouter, which does speak the supported "
+                    "protocol."
+                ),
+            },
+            {
+                "id": "google",
+                "label": "Google Gemini (direct API)",
+                "reason": (
+                    "The native Gemini API uses a different protocol. Gemini models "
+                    "are still available through OpenRouter."
+                ),
+            },
+        ],
+        "encryption_available": crypto_module.encryption_available(),
+    }
+
+
+@app.get("/api/ai-provider/config", tags=["ai"])
+def get_ai_provider_config(db: Db, user: User = require_permission("ai.config.own")):
+    """The caller's OWN AI provider configuration.
+
+    Returns a masked key only. The stored key is never returned to any client,
+    and there is no endpoint anywhere that returns another user's configuration.
+    """
+    cfg = byok_service.get_config(db, user.id)
+    return {
+        "config": byok_service.public_config(cfg),
+        "encryption_available": crypto_module.encryption_available(),
+        "encryption_message": (
+            "" if crypto_module.encryption_available()
+            else crypto_module.unavailable_reason()
+        ),
+        "providers": provider_registry.public_provider_list(),
+    }
+
+
+@app.put("/api/ai-provider/config", tags=["ai"])
+def save_ai_provider_config(payload: AIProviderConfigIn, db: Db, request: Request,
+                             user: User = require_permission("ai.config.own")):
+    """Create or replace the caller's own provider configuration.
+
+    The key is validated, encrypted with Fernet and stored; the plaintext is
+    never written to the database, the log or the response.
+    """
+    try:
+        cfg = byok_service.save_config(
+            db, user,
+            provider=payload.provider,
+            api_key=payload.api_key,
+            model=payload.model,
+            custom_base_url=payload.custom_base_url,
+            is_enabled=payload.is_enabled,
+        )
+    except provider_registry.ProviderConfigError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except crypto_module.EncryptionUnavailable as exc:
+        # Refuse rather than store a plaintext key.
+        raise HTTPException(503, str(exc)) from None
+
+    log_action(
+        db, user, "ai.provider_configured",
+        f"Configured provider {cfg.provider} (model {cfg.model}); key {cfg.key_mask}",
+        request,
+    )
+    db.commit()
+    return {"config": byok_service.public_config(cfg), "saved": True}
+
+
+@app.delete("/api/ai-provider/config", status_code=204, tags=["ai"])
+def delete_ai_provider_config(db: Db, request: Request,
+                               user: User = require_permission("ai.config.own")):
+    """Remove the caller's stored API key permanently."""
+    cfg = byok_service.get_config(db, user.id)
+    if cfg is None:
+        raise HTTPException(404, "No AI provider configuration to remove")
+    provider = cfg.provider
+    byok_service.delete_config(db, user)
+    log_action(db, user, "ai.provider_removed",
+               f"Removed AI provider configuration ({provider}) and deleted the stored key",
+               request)
+    db.commit()
+
+
+@app.post("/api/ai-provider/test", tags=["ai"])
+def test_ai_provider_connection(payload: AIProviderTestIn, db: Db, request: Request,
+                                user: User = require_permission("ai.config.own")):
+    """Really authenticate against the provider and report what happened.
+
+    "Connected" is returned only when the provider answered a real authenticated
+    request with 2xx. The key never appears in the response or the log.
+    """
+    _throttle(_ai_test_calls, user.id, _AI_TEST_HOURLY_LIMIT, "Connection test")
+
+    cfg = byok_service.get_config(db, user.id)
+    provider = (payload.provider or (cfg.provider if cfg else "") or "").strip()
+    model = (payload.model if payload.model is not None else (cfg.model if cfg else "")) or ""
+    custom_base = (
+        payload.custom_base_url if payload.custom_base_url is not None
+        else (cfg.custom_base_url if cfg else None)
+    )
+
+    if not provider:
+        raise HTTPException(400, "Select a provider before testing the connection.")
+
+    # Use the supplied key for a pre-save test, else the stored one.
+    api_key = (payload.api_key or "").strip()
+    if not api_key:
+        if cfg is None or not cfg.encrypted_api_key:
+            raise HTTPException(
+                400,
+                "No API key to test. Enter your API key, or save a configuration first.",
+            )
+        try:
+            api_key = crypto_module.decrypt_secret(cfg.encrypted_api_key)
+        except crypto_module.EncryptionUnavailable as exc:
+            raise HTTPException(503, str(exc)) from None
+
+    result = provider_registry.test_connection(provider, api_key, model, custom_base)
+
+    # Record a sanitized result (only when testing a saved configuration, or
+    # when the provider is one we recognise, so history stays meaningful).
+    if provider in provider_registry.PROVIDERS:
+        byok_service.record_test(
+            db, user, provider=provider, model=model, result=result,
+            trigger="manual", update_config=(cfg is not None),
+        )
+        log_action(
+            db, user, "ai.connection_tested",
+            f"Provider {provider} / model {model or '-'}: {result.status}",
+            request,
+        )
+        db.commit()
+
+    payload_out = result.public_dict()
+    payload_out["provider"] = provider
+    payload_out["model"] = model
+    return payload_out
+
+
+@app.get("/api/ai-provider/diagnostics", tags=["ai"])
+def own_ai_diagnostics(db: Db, user: User = require_permission("ai.config.own"),
+                       limit: int = 20):
+    """The caller's own sanitized connection-test history."""
+    return {"history": byok_service.sanitized_test_history(db, user.id, limit)}
 
 
 @app.post("/api/scans/{scan_id}/ai-review", response_model=list[AIRecommendationOut], tags=["ai"])
 def run_ai_review(scan_id: str, payload: AIReviewIn, db: Db,
                   user: CurrentUser, request: Request):
+    """AI-assisted review using the caller's OWN provider key.
+
+    There is no platform-key fallback: without a personal configuration the
+    request fails with a clear 503 and rule-based scanning is unaffected.
+    """
     scan = accessible_scan(db, scan_id, user)
 
     # consent is validated before configuration so the contract is testable
     if not payload.consent:
         raise HTTPException(
             400,
-            "Explicit consent is required: scan-derived data would be sent to the AI provider.",
-        )
-    if not settings.ai_configured:
-        raise HTTPException(
-            503,
-            "AI analysis is not configured on this server. "
-            "Set AI_ENABLED=true and AI_API_KEY (see .env.example).",
+            "Explicit consent is required: scan-derived data would be sent to your AI provider.",
         )
 
-    # cost control: same pattern as the repository-scan throttle
-    now = time.time()
-    calls = [t for t in _ai_calls.get(user.id, []) if now - t < 3600]
-    if len(calls) >= _AI_HOURLY_LIMIT:
-        raise HTTPException(429, f"AI review limit reached ({_AI_HOURLY_LIMIT}/hour).")
-    calls.append(now)
-    _ai_calls[user.id] = calls
+    _throttle(_ai_calls, user.id, _AI_HOURLY_LIMIT, "AI review")
+
+    try:
+        credentials = byok_service.credentials_for_user(db, user)
+    except ai_module.AIUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
 
     findings = [FindingOut.from_orm_finding(f).model_dump() for f in scan.findings]
     scan_meta = {
@@ -1544,10 +1779,23 @@ def run_ai_review(scan_id: str, payload: AIReviewIn, db: Db,
         "n_medium": scan.n_medium, "n_low": scan.n_low, "n_info": scan.n_info,
     }
     try:
-        recs = ai_module.review(scan_meta, findings, consent=True)
+        recs = ai_module.review(scan_meta, findings, consent=True, credentials=credentials)
     except ai_module.AIUnavailable as exc:
         raise HTTPException(503, str(exc)) from None
     except ai_module.AIError as exc:
+        category = getattr(exc, "category", provider_registry.CONFIGURATION_ERROR)
+        # Keep the user's configuration status truthful and give staff a
+        # sanitized record to troubleshoot from. The key is never involved.
+        if credentials.provider in provider_registry.PROVIDERS:
+            byok_service.record_test(
+                db, user, provider=credentials.provider, model=credentials.model,
+                result=provider_registry.ConnectionResult(
+                    status=category, message="", error_category=category,
+                    http_status=getattr(exc, "http_status", None),
+                ),
+                trigger="review",
+            )
+            db.commit()
         raise HTTPException(502, str(exc)) from None
 
     for r in recs:
@@ -1555,11 +1803,15 @@ def run_ai_review(scan_id: str, payload: AIReviewIn, db: Db,
             AIRecommendation(
                 scan_id=scan.id, user_id=user.id, title=r["title"],
                 message=r["message"], severity=r["severity"],
-                file=r["file"], line=r["line"], source="ai",
+                file=r["file"], line=r["line"],
+                fix_example=r.get("fix_example") or None,
+                source="ai", verified=False,
+                provider=credentials.provider, model=credentials.model,
             )
         )
     log_action(db, user, "ai.review",
-               f"AI review for {scan.target}: {len(recs)} recommendations", request)
+               f"AI review for {scan.target} via {credentials.provider}/"
+               f"{credentials.model}: {len(recs)} suggestions", request)
     db.commit()
     rows = (
         db.query(AIRecommendation)
@@ -1580,6 +1832,398 @@ def list_ai_recommendations(scan_id: str, db: Db, user: CurrentUser):
         .all()
     )
     return [AIRecommendationOut.model_validate(r) for r in rows]
+
+
+# --------------------------------------------------------------------------- #
+# BYOK support workflow — Developer and Support dashboards
+#
+# Both roles help users with AI configuration problems. The information they
+# can reach is SANITIZED BY CONSTRUCTION: provider id, model, connection
+# status and an error category. There is no route anywhere in this file that
+# returns a user's API key, encrypted or otherwise — not even to the Super
+# Admin. `ai.diagnostics.read` grants the sanitized view, nothing more.
+# --------------------------------------------------------------------------- #
+def _sanitized_user_ai_summary(db: Session, target: User) -> dict:
+    """What staff may see about a user's AI configuration. Never key material."""
+    cfg = byok_service.get_config(db, target.id)
+    history = byok_service.sanitized_test_history(db, target.id, 5)
+    if cfg is None:
+        return {
+            "configured": False,
+            "provider": None,
+            "provider_label": None,
+            "model": None,
+            "status": None,
+            "status_label": "Not configured",
+            "error_category": None,
+            "last_tested_at": None,
+            "last_success_at": None,
+            "recent_tests": history,
+        }
+    spec = provider_registry.PROVIDERS.get(cfg.provider)
+    return {
+        "configured": True,
+        "provider": cfg.provider,
+        "provider_label": spec.label if spec else cfg.provider,
+        "model": cfg.model,
+        # NOTE: key_mask/key_tail are deliberately omitted here. Staff do not
+        # need any part of the key, and "never see the key" is easier to
+        # guarantee when no fragment of it is ever sent to them.
+        "status": cfg.last_test_status,
+        "status_label": provider_registry.STATUS_LABELS.get(
+            cfg.last_test_status or "", "Not tested"
+        ),
+        "error_category": cfg.last_error_category,
+        "last_tested_at": cfg.last_tested_at.isoformat() if cfg.last_tested_at else None,
+        "last_success_at": cfg.last_success_at.isoformat() if cfg.last_success_at else None,
+        "recent_tests": history,
+    }
+
+
+def _ticket_staff_view(db: Session, t: SupportTicket) -> dict:
+    out = ticket_out(t).model_dump()
+    out["category_label"] = TICKET_CATEGORIES.get(t.category, t.category)
+    out["is_ai_issue"] = t.category in AI_TICKET_CATEGORIES
+    out["developer_name"] = t.developer.full_name if t.developer else None
+    out["message_count"] = (
+        db.query(func.count(TicketMessage.id))
+        .filter(TicketMessage.ticket_id == t.id).scalar() or 0
+    )
+    return out
+
+
+def _assert_staff_may_see_ticket(user: User, t: SupportTicket) -> None:
+    """Support/admin see the queue; a Developer sees only tickets assigned to them."""
+    if user.role in (UserRole.SUPPORT, UserRole.ADMIN, UserRole.SUPER_ADMIN):
+        return
+    if user.role == UserRole.DEVELOPER:
+        if t.developer_id == user.id or t.assigned_to_id == user.id:
+            return
+        raise HTTPException(404, "Ticket not found")
+    raise HTTPException(403, "Support staff privileges required")
+
+
+@app.get("/api/support/ai-tickets", tags=["support"])
+def support_ai_ticket_queue(
+    db: Db,
+    _: User = require_permission("tickets.ai_support"),
+    category: str | None = None,
+    status: str | None = None,
+    limit: int = 100,
+):
+    """Configuration/problem ticket queue for the Support dashboard."""
+    q = db.query(SupportTicket)
+    if category:
+        q = q.filter(SupportTicket.category == category)
+    if status:
+        q = q.filter(SupportTicket.status == TicketStatus(status))
+    rows = q.order_by(SupportTicket.created_at.desc()).limit(max(1, min(limit, 200))).all()
+    items = [_ticket_staff_view(db, t) for t in rows]
+    counts: dict[str, int] = {}
+    for t in rows:
+        counts[t.category] = counts.get(t.category, 0) + 1
+    return {
+        "tickets": items,
+        "counts": counts,
+        "categories": TICKET_CATEGORIES,
+        "ai_categories": list(AI_TICKET_CATEGORIES),
+    }
+
+
+@app.get("/api/support/ai-tickets/{ticket_id}", tags=["support"])
+def support_ai_ticket_detail(
+    ticket_id: str, db: Db, user: User = require_permission("tickets.ai_support")
+):
+    """One ticket plus the requester's SANITIZED AI configuration summary."""
+    t = db.get(SupportTicket, ticket_id)
+    if t is None:
+        raise HTTPException(404, "Ticket not found")
+    _assert_staff_may_see_ticket(user, t)
+
+    messages = (
+        db.query(TicketMessage)
+        .filter(TicketMessage.ticket_id == t.id)
+        .order_by(TicketMessage.created_at.asc())
+        .all()
+    )
+    staff = user.role in (UserRole.SUPPORT, UserRole.DEVELOPER, UserRole.ADMIN, UserRole.SUPER_ADMIN)
+    requester = db.get(User, t.creator_id)
+    return {
+        "ticket": _ticket_staff_view(db, t),
+        "messages": [
+            TicketMessageOut(
+                id=m.id, ticket_id=m.ticket_id, author_id=m.author_id,
+                author_role=m.author_role,
+                author_name=(m.author.full_name if m.author else None),
+                body=m.body, is_internal=m.is_internal, created_at=m.created_at,
+            ).model_dump()
+            for m in messages if staff or not m.is_internal
+        ],
+        "requester_ai_config": (
+            _sanitized_user_ai_summary(db, requester) if requester else None
+        ),
+        # Derived purely from the sanitized status/error category — contains no
+        # key material — so Support can guide the user without escalating.
+        "troubleshooting": _troubleshooting_advice(
+            requester and byok_service.get_config(db, requester.id)
+        ),
+        "diagnostics_notice": (
+            "Sanitized diagnostic information only. A user's API key is never "
+            "visible to Support, Developers or administrators."
+        ),
+    }
+
+
+@app.post("/api/support/ai-tickets/{ticket_id}/message", tags=["support"])
+def support_reply_ticket(
+    ticket_id: str, payload: TicketMessageIn, db: Db, request: Request,
+    user: User = require_permission("tickets.ai_support"),
+):
+    """Reply on a ticket thread. Internal notes are hidden from the requester."""
+    t = db.get(SupportTicket, ticket_id)
+    if t is None:
+        raise HTTPException(404, "Ticket not found")
+    _assert_staff_may_see_ticket(user, t)
+    if t.status == TicketStatus.CLOSED:
+        raise HTTPException(409, "This ticket is closed")
+
+    body = byok_service.sanitize(payload.body, 5000)
+    msg = TicketMessage(
+        ticket_id=t.id, author_id=user.id, author_role=user.role.value,
+        body=body, is_internal=bool(payload.is_internal),
+    )
+    db.add(msg)
+    if not payload.is_internal:
+        t.response = body
+        if t.status == TicketStatus.OPEN:
+            t.status = TicketStatus.RESPONDED
+        notify(db, t.creator_id, "Support replied to your ticket",
+               f"'{t.subject}' — open the ticket to read the reply")
+    log_action(db, user, "ticket.message",
+               f"{'Internal note' if payload.is_internal else 'Reply'} on '{t.subject}'",
+               request)
+    db.commit()
+    db.refresh(t)
+    return _ticket_staff_view(db, t)
+
+
+@app.post("/api/support/ai-tickets/{ticket_id}/assign-developer", tags=["support"])
+def assign_ticket_developer(
+    ticket_id: str, payload: dict, db: Db, request: Request,
+    user: User = require_permission("tickets.assign"),
+):
+    """Escalate a ticket to a Developer for technical investigation."""
+    t = db.get(SupportTicket, ticket_id)
+    if t is None:
+        raise HTTPException(404, "Ticket not found")
+    dev_id = (payload or {}).get("developer_id")
+    dev = db.get(User, dev_id) if dev_id else None
+    if dev is None or dev.role != UserRole.DEVELOPER or not dev.is_active:
+        raise HTTPException(400, "Assign to an active developer account")
+    t.developer_id = dev.id
+    t.assigned_to_id = t.assigned_to_id or user.id
+    if t.status != TicketStatus.FORWARDED:
+        t.status = TicketStatus.FORWARDED
+    notify(db, dev.id, "Ticket assigned to you", f"'{t.subject}' needs technical investigation")
+    log_action(db, user, "ticket.developer_assigned",
+               f"Assigned developer {dev.email} to '{t.subject}'", request)
+    db.commit()
+    db.refresh(t)
+    return _ticket_staff_view(db, t)
+
+
+@app.get("/api/support/developers", tags=["support"])
+def list_developers_for_assignment(db: Db, _: User = require_permission("tickets.assign")):
+    """Active developers a ticket can be escalated to (id + name only)."""
+    rows = (
+        db.query(User)
+        .filter(User.role == UserRole.DEVELOPER, User.is_active.is_(True))
+        .order_by(User.full_name.asc())
+        .all()
+    )
+    return [{"id": u.id, "full_name": u.full_name, "email": u.email} for u in rows]
+
+
+@app.post("/api/support/ai-tickets/{ticket_id}/resolve", tags=["support"])
+def resolve_ticket(
+    ticket_id: str, payload: dict, db: Db, request: Request,
+    user: User = require_permission("tickets.ai_support"),
+):
+    """Record resolution notes and close a configuration issue."""
+    t = db.get(SupportTicket, ticket_id)
+    if t is None:
+        raise HTTPException(404, "Ticket not found")
+    _assert_staff_may_see_ticket(user, t)
+    notes = byok_service.sanitize((payload or {}).get("resolution_notes") or "", 5000)
+    if not notes.strip():
+        raise HTTPException(400, "Resolution notes are required to resolve a ticket.")
+    t.resolution_notes = notes
+    t.status = TicketStatus.CLOSED
+    t.resolved_at = datetime.now(timezone.utc)
+    notify(db, t.creator_id, "Your ticket was resolved", f"'{t.subject}' — {notes[:200]}")
+    log_action(db, user, "ticket.resolved", f"Resolved '{t.subject}'", request)
+    db.commit()
+    db.refresh(t)
+    return _ticket_staff_view(db, t)
+
+
+# --------------------------------------------------------------------------- #
+# Developer assistance dashboard (BYOK configuration support)
+# --------------------------------------------------------------------------- #
+@app.get("/api/developer/ai-support", tags=["developer"])
+def developer_ai_support_queue(db: Db, user: User = require_permission("tickets.ai_support")):
+    """Assigned configuration-support requests for the Developer dashboard."""
+    q = db.query(SupportTicket).filter(
+        (SupportTicket.developer_id == user.id)
+        | (SupportTicket.assigned_to_id == user.id)
+    )
+    rows = q.order_by(SupportTicket.created_at.desc()).limit(200).all()
+    tickets = [_ticket_staff_view(db, t) for t in rows]
+    open_rows = [t for t in rows if t.status != TicketStatus.CLOSED]
+    return {
+        "tickets": tickets,
+        "counts": {
+            "total": len(rows),
+            "open": len(open_rows),
+            "ai_configuration": len([t for t in rows if t.category in AI_TICKET_CATEGORIES]),
+            "closed": len(rows) - len(open_rows),
+        },
+        "categories": TICKET_CATEGORIES,
+        "diagnostics_notice": (
+            "You can see sanitized diagnostic information — provider, model, status "
+            "and error category. Users' API keys are never visible to Developers."
+        ),
+    }
+
+
+@app.get("/api/developer/ai-support/{ticket_id}", tags=["developer"])
+def developer_ai_support_detail(
+    ticket_id: str, db: Db, user: User = require_permission("tickets.ai_support")
+):
+    """One assigned request with sanitized configuration diagnostics."""
+    t = db.get(SupportTicket, ticket_id)
+    if t is None:
+        raise HTTPException(404, "Ticket not found")
+    _assert_staff_may_see_ticket(user, t)
+    requester = db.get(User, t.creator_id)
+    messages = (
+        db.query(TicketMessage)
+        .filter(TicketMessage.ticket_id == t.id)
+        .order_by(TicketMessage.created_at.asc())
+        .all()
+    )
+    return {
+        "ticket": _ticket_staff_view(db, t),
+        "requester": (
+            {"id": requester.id, "full_name": requester.full_name,
+             "email": requester.email} if requester else None
+        ),
+        "requester_ai_config": (
+            _sanitized_user_ai_summary(db, requester) if requester else None
+        ),
+        "messages": [
+            TicketMessageOut(
+                id=m.id, ticket_id=m.ticket_id, author_id=m.author_id,
+                author_role=m.author_role,
+                author_name=(m.author.full_name if m.author else None),
+                body=m.body, is_internal=m.is_internal, created_at=m.created_at,
+            ).model_dump()
+            for m in messages
+        ],
+        "troubleshooting": _troubleshooting_advice(
+            requester and byok_service.get_config(db, requester.id)
+        ),
+        "diagnostics_notice": (
+            "Sanitized diagnostics only. The user's API key cannot be retrieved "
+            "from this or any other endpoint."
+        ),
+    }
+
+
+def _troubleshooting_advice(cfg) -> list[str]:
+    """Static, non-secret guidance keyed off the sanitized error category."""
+    if cfg is None:
+        return [
+            "The user has not configured an AI provider yet. Ask them to open "
+            "Settings → AI Provider, choose a provider and paste their own API key.",
+            "Rule-based scanning works without any AI key, so they are not blocked.",
+        ]
+    cat = cfg.last_error_category
+    advice = {
+        "invalid_api_key": [
+            "The provider rejected the key (HTTP 401). Ask the user to generate a "
+            "fresh key in their provider console and replace it in Settings → AI Provider.",
+            "Check for trailing whitespace or a partially copied key.",
+        ],
+        "insufficient_permissions": [
+            "The key authenticated but lacks access (HTTP 403), or the provider "
+            "account has no credit (HTTP 402). Ask the user to check their provider "
+            "billing and model access.",
+        ],
+        "model_not_available": [
+            "The key is valid but the selected model is not enabled on the user's "
+            "provider account. Ask them to pick a model their key can use.",
+        ],
+        "provider_unavailable": [
+            "The provider could not be reached. This is usually a provider outage or "
+            "a network restriction on the user's endpoint. Ask them to retry later.",
+        ],
+        "configuration_error": [
+            "The configuration itself is invalid. For a custom endpoint, confirm the "
+            "base URL is public HTTPS and ends in the version path (usually /v1).",
+        ],
+    }.get(cat or "", [])
+    if not advice and cfg.last_test_status == provider_registry.CONNECTED:
+        advice = [
+            "The last connection test succeeded. If reviews still fail, ask the user "
+            "for the exact error message shown in their dashboard.",
+        ]
+    return advice or [
+        "No connection test has been recorded yet. Ask the user to press "
+        "'Test connection' in Settings → AI Provider and report the status shown.",
+    ]
+
+
+@app.get("/api/developer/ai-diagnostics", tags=["developer"])
+def developer_recent_ai_diagnostics(
+    db: Db, _: User = require_permission("ai.diagnostics.read"), limit: int = 50
+):
+    """Recent SANITIZED connection failures across the platform, for triage.
+
+    Provider, model and error category only — no user is identified by key
+    material and no key is present in the response.
+    """
+    rows = (
+        db.query(AIConnectionTest, User.email)
+        .join(User, AIConnectionTest.user_id == User.id)
+        .order_by(AIConnectionTest.created_at.desc())
+        .limit(max(1, min(limit, 200)))
+        .all()
+    )
+    return {
+        "diagnostics": [
+            {
+                "id": t.id,
+                "user_email": email,
+                "provider": t.provider,
+                "provider_label": (
+                    provider_registry.PROVIDERS[t.provider].label
+                    if t.provider in provider_registry.PROVIDERS else t.provider
+                ),
+                "model": t.model,
+                "status": t.status,
+                "status_label": provider_registry.STATUS_LABELS.get(t.status, t.status),
+                "error_category": t.error_category,
+                "http_status": t.http_status,
+                "latency_ms": t.latency_ms,
+                "model_available": t.model_available,
+                "trigger": t.trigger,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+            }
+            for t, email in rows
+        ],
+        "notice": "Sanitized diagnostics only — no API keys are ever included.",
+    }
 
 
 # ----------------------------------------------------------------------------- #
@@ -2366,6 +3010,13 @@ if STATIC_DIR.exists():
     @app.get("/app/{page:path}", response_class=HTMLResponse, include_in_schema=False)
     def app_shell_page(page: str):
         """Deep links for the role dashboards (/app/admin, /app/developer, …)."""
+        return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+    @app.get("/settings/ai-provider", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/settings/ai-provider/{page:path}", response_class=HTMLResponse, include_in_schema=False)
+    def ai_provider_settings_page(page: str = ""):
+        """AI Provider Configuration (BYOK) — the SPA renders it and every
+        /api/ai-provider/* call is scoped server-side to the signed-in user."""
         return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 
     @app.get("/superadmin", response_class=HTMLResponse, include_in_schema=False)

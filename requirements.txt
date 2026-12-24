@@ -5,6 +5,10 @@ sqlalchemy==2.0.36
 pydantic[email]==2.10.4
 pydantic-settings==2.7.0
 python-jose[cryptography]==3.5.0
+# BYOK: user AI provider keys are encrypted at rest with Fernet (aegis/crypto.py).
+# Pinned explicitly rather than relying on python-jose's transitive dependency,
+# so key storage can never break if that extra changes.
+cryptography==51.0.1
 httpx==0.28.1
 bcrypt==4.2.1
 python-multipart==0.0.34

@@ -188,6 +188,19 @@ def support_user(user: User = Depends(current_user)) -> User:
     return user
 
 
+def staff_user(user: User = Depends(current_user)) -> User:
+    """Support, Developer or an admin tier — the people who work tickets.
+
+    A plain USER never passes this gate. Passing it still does **not** grant
+    access to any user's AI API key: no such capability exists in the platform.
+    """
+    if user.role not in (
+        UserRole.SUPPORT, UserRole.DEVELOPER, UserRole.ADMIN, UserRole.SUPER_ADMIN
+    ):
+        raise HTTPException(status_code=403, detail="Support staff privileges required")
+    return user
+
+
 def any_role(*roles: UserRole):
     """Dependency factory: current user must hold one of ``roles`` (admin tiers always allowed)."""
 
@@ -204,3 +217,4 @@ OptionalUser = Annotated[User | None, Depends(optional_user)]
 AdminUser = Annotated[User, Depends(admin_user)]
 SuperAdminUser = Annotated[User, Depends(super_admin_user)]
 SupportUser = Annotated[User, Depends(support_user)]
+StaffUser = Annotated[User, Depends(staff_user)]

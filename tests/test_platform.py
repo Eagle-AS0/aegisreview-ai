@@ -12,6 +12,8 @@ import io
 import json
 import zipfile
 
+import json
+
 import pytest
 
 VULN = 'import os\nfrom flask import request\nos.system("ls " + request.args["d"])\n'
@@ -394,11 +396,38 @@ def test_upload_records_project_file_metadata(client, auth):
 # --------------------------------------------------------------------------- #
 # AI recommendations (M10)
 # --------------------------------------------------------------------------- #
-def test_ai_status_reports_unconfigured(client):
-    """TC-24 · AI configuration · GET /api/ai/status · enabled flag only, no secrets."""
-    body = client.get("/api/ai/status").json()
-    assert set(body) == {"enabled", "model", "base_url", "consent_required"}
+def test_ai_status_reports_byok_model(client, auth):
+    """TC-24 · AI configuration · GET /api/ai/status · BYOK mode, no secrets.
+
+    v2.2.0 switched AI review to bring-your-own-key: the platform never calls a
+    model with a server-owned key, and the status says so explicitly. The
+    endpoint is authenticated and answers *for the signed-in user*: without
+    their own key, ``enabled`` is false with a machine-readable reason.
+    """
+    # authentication is required — the answer is scoped to one user
+    assert client.get("/api/ai/status").status_code == 401
+
+    body = client.get("/api/ai/status", headers=auth).json()
+    assert body["mode"] == "bring_your_own_key"
+    assert body["user_key_required"] is True
+    assert body["platform_key_used_for_user_reviews"] is False
     assert body["consent_required"] is True
+    # the feature exists, but THIS user has no key of their own yet
+    assert body["platform_enabled"] is True
+    assert body["enabled"] is False
+    assert body["configured"] is False
+    assert body["reason"] == "no_api_key"
+    assert body["setup_url"] == "/settings/ai-provider"
+    # never leaks key material or server configuration values
+    assert body["model"] is None and body["base_url"] is None
+    assert "sk-" not in json.dumps(body)
+    assert set(body) == {
+        "mode", "enabled", "user_key_required", "platform_key_configured",
+        "platform_key_used_for_user_reviews", "model", "base_url",
+        "consent_required", "providers", "platform_enabled", "reason",
+        "configured", "provider", "provider_label", "connection_status",
+        "connection_status_label", "last_success_at", "setup_url",
+    }
 
 
 def test_ai_review_requires_consent_then_configuration(client, auth):
@@ -412,7 +441,10 @@ def test_ai_review_requires_consent_then_configuration(client, auth):
     r = client.post(f"/api/scans/{scan['id']}/ai-review", json={"consent": True},
                     headers=auth)
     assert r.status_code == 503
-    assert "AI_ENABLED" in r.json()["detail"] or "configured" in r.json()["detail"]
+    detail = r.json()["detail"]
+    assert "AI provider" in detail and "Settings" in detail
+    # the platform key is never used as a fallback for a user without one
+    assert "AI_ENABLED" not in detail
 
 
 def test_ai_review_happy_path_with_provider_double(client, auth, monkeypatch):
@@ -438,9 +470,13 @@ def test_ai_review_happy_path_with_provider_double(client, auth, monkeypatch):
             }).encode()
 
     monkeypatch.setattr(ai_mod, "urlopen", lambda *a, **k: _Resp())
-    monkeypatch.setattr(ai_mod.settings, "AI_ENABLED", True, raising=False)
-    monkeypatch.setattr(ai_mod.settings, "AI_API_KEY", "sk-test-not-a-real-key",
-                        raising=False)
+    # BYOK: the caller configures their OWN provider key. The platform key is
+    # deliberately left unset — a platform-owned key must never be spent here.
+    saved = client.put("/api/ai-provider/config", headers=auth, json={
+        "provider": "openai", "api_key": "sk-user-own-key-not-real-0001",
+        "model": "gpt-4o-mini", "is_enabled": True,
+    })
+    assert saved.status_code == 200, saved.text
 
     r = client.post(f"/api/scans/{scan['id']}/ai-review", json={"consent": True},
                     headers=auth)
@@ -485,10 +521,11 @@ def test_ai_payload_redacts_secrets(monkeypatch):
         return _Resp()
 
     monkeypatch.setattr("aegis.ai.urlopen", fake_urlopen)
-    from aegis.ai import review, settings as ai_settings
+    from aegis.ai import ProviderCredentials, review
 
-    monkeypatch.setattr(ai_settings, "AI_ENABLED", True, raising=False)
-    monkeypatch.setattr(ai_settings, "AI_API_KEY", "sk-test", raising=False)
+    # BYOK: the user's own credentials are passed in explicitly.
+    creds = ProviderCredentials(provider="openai", api_key="sk-user-own-key-0002",
+                                model="gpt-4o-mini", base_url="https://api.openai.com/v1")
     out = review(
         {"target": "t", "score": 10, "grade": "F", "verdict": "x",
          "n_critical": 1, "n_high": 0, "n_medium": 0, "n_low": 0},
@@ -500,6 +537,7 @@ def test_ai_payload_redacts_secrets(monkeypatch):
           "rule_id": "AEGIS-SQLI-001", "cwe": "CWE-89", "why": "sqli",
           "tags": [], "code": 'password = "hunter2hunter2"'}],
         consent=True,
+        credentials=creds,
     )
     assert out
     assert "sk_live_SUPERSECRET" not in captured["body"]

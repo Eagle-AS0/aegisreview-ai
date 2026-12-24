@@ -173,10 +173,34 @@ const AegisAPI = (() => {
     /* project health (PDF M11) */
     projectHealth: (projectId) => raw(`/projects/${projectId}/health`),
 
-    /* AI recommendations (PDF M10) */
+    /* AI recommendations (PDF M10) — bring your own key */
     aiStatus: () => raw('/ai/status'),
+    aiProviders: () => raw('/ai/providers'),
     aiReview: (scanId, consent) => raw(`/scans/${scanId}/ai-review`, { method: 'POST', body: JSON.stringify({ consent }) }),
     recommendations: (scanId) => raw(`/scans/${scanId}/recommendations`),
+
+    /* AI provider configuration — the key is sent once over HTTPS, stored
+       encrypted server-side and never returned. Nothing is kept in the browser. */
+    aiConfig: () => raw('/ai-provider/config'),
+    saveAiConfig: (payload) => raw('/ai-provider/config', { method: 'PUT', body: JSON.stringify(payload) }),
+    deleteAiConfig: () => raw('/ai-provider/config', { method: 'DELETE' }),
+    testAiConfig: (payload) => raw('/ai-provider/test', { method: 'POST', body: JSON.stringify(payload || {}) }),
+    aiDiagnostics: (limit = 20) => raw(`/ai-provider/diagnostics?limit=${limit}`),
+
+    /* BYOK support workflow — sanitized diagnostics only, never API keys */
+    supportAiTickets: (params = '') => raw(`/support/ai-tickets${params}`),
+    supportAiTicket: (id) => raw(`/support/ai-tickets/${id}`),
+    supportReplyTicket: (id, body, isInternal) =>
+      raw(`/support/ai-tickets/${id}/message`, { method: 'POST', body: JSON.stringify({ body, is_internal: !!isInternal }) }),
+    supportAssignDeveloper: (id, developerId) =>
+      raw(`/support/ai-tickets/${id}/assign-developer`, { method: 'POST', body: JSON.stringify({ developer_id: developerId }) }),
+    supportResolveTicket: (id, notes) =>
+      raw(`/support/ai-tickets/${id}/resolve`, { method: 'POST', body: JSON.stringify({ resolution_notes: notes }) }),
+    supportDevelopers: () => raw('/support/developers'),
+    developerAiSupport: () => raw('/developer/ai-support'),
+    developerAiSupportDetail: (id) => raw(`/developer/ai-support/${id}`),
+    developerAiDiagnostics: (limit = 50) => raw(`/developer/ai-diagnostics?limit=${limit}`),
+    createCategorizedTicket: (payload) => raw('/tickets', { method: 'POST', body: JSON.stringify(payload) }),
 
     /* admin console (PDF M2) */
     adminOverview: () => raw('/admin/overview'),

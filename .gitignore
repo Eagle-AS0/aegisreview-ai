@@ -14,3 +14,5 @@ build/
 reports/
 .aegis_secret
 ui_evidence*/
+.cache/
+.arena/

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str = "AegisReview"
     API_PREFIX: str = "/api"
-    VERSION: str = "2.1.0"
+    VERSION: str = "2.2.0"
 
     # Resolved after instantiation: explicit DATABASE_URL env → POSTGRES_URL
     # (Vercel Supabase integration) → absolute-path sqlite fallback. The
@@ -101,10 +101,26 @@ class Settings(BaseSettings):
         return bool(self.SMTP_HOST and self.SMTP_FROM)
 
     # ------------------------------------------------------------------ #
-    # AI recommendations (PDF module M10). Disabled by default: without an
-    # API key the deterministic engine is the only analysis path, and the
-    # /api/scans/{id}/ai-review endpoint answers 503 with a clear message.
-    # Source code leaves the server only when a user explicitly consents.
+    # AI-assisted reviews — BRING YOUR OWN KEY (BYOK).
+    #
+    # AegisReview does not sell AI API access and does not call a
+    # platform-owned provider key on a user's behalf. Each user stores their
+    # OWN provider API key (encrypted at rest) in Settings → AI Provider,
+    # and AI-assisted reviews are made with that key only. Usage and cost
+    # belong to the user's own provider account.
+    #
+    # AI_TIMEOUT_SECONDS / AI_MAX_FINDINGS are operational limits that apply
+    # to every provider call.
+    #
+    # USER_KEY_ENCRYPTION_KEY protects stored user keys at rest. Generate with:
+    #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    # If unset, a key is derived from SECRET_KEY via HKDF. If neither is set,
+    # key storage is refused outright — plaintext keys are never written.
+    #
+    # DEPRECATED: AI_ENABLED / AI_API_KEY / AI_BASE_URL / AI_MODEL used to
+    # hold a single platform-owned key. They no longer enable AI reviews for
+    # users (that would spend the platform's account). They are read only so
+    # existing deployments can be told clearly that the behaviour changed.
     # ------------------------------------------------------------------ #
     AI_ENABLED: bool = False
     AI_API_KEY: str = ""
@@ -113,8 +129,14 @@ class Settings(BaseSettings):
     AI_TIMEOUT_SECONDS: int = 30
     AI_MAX_FINDINGS: int = 25  # cap on recommendations accepted per review
 
+    USER_KEY_ENCRYPTION_KEY: str = ""
+    # Per-user guard rails for BYOK provider calls.
+    AI_USER_HOURLY_LIMIT: int = 10        # AI reviews per user per hour
+    AI_TEST_HOURLY_LIMIT: int = 30        # connection tests per user per hour
+
     @property
     def ai_configured(self) -> bool:
+        """DEPRECATED platform-key check — kept for honest status reporting only."""
         return bool(self.AI_ENABLED and self.AI_API_KEY and self.AI_MODEL)
 
     @property

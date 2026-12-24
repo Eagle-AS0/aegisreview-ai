@@ -223,6 +223,13 @@ class StatsOut(BaseModel):
 class TicketIn(BaseModel):
     subject: str = Field(min_length=3, max_length=255)
     message: str = Field(min_length=1, max_length=5000)
+    # optional BYOK workflow fields (default to a plain general request)
+    category: Literal[
+        "api_configuration", "invalid_api_key", "provider_connection",
+        "model_configuration", "ai_review_failure", "account", "general",
+    ] = "general"
+    provider: str | None = Field(default=None, max_length=32)
+    error_category: str | None = Field(default=None, max_length=32)
 
 
 class TicketStatusIn(BaseModel):
@@ -245,8 +252,26 @@ class TicketOut(BaseModel):
     creator_name: str | None = None
     creator_email: str | None = None
     assigned_to_name: str | None = None
+    developer_id: str | None = None
+    developer_name: str | None = None
+    category: str = "general"
+    error_category: str | None = None
+    provider: str | None = None
+    resolution_notes: str | None = None
     created_at: datetime
     updated_at: datetime | None = None
+
+
+class TicketMessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    ticket_id: str
+    author_id: str | None = None
+    author_role: str
+    author_name: str | None = None
+    body: str
+    is_internal: bool = False
+    created_at: datetime
 
 
 # ---------------------------------------------------------------- notifications (PDF M14)
@@ -322,7 +347,59 @@ class AIRecommendationOut(BaseModel):
     file: str
     line: int
     source: str
+    provider: str | None = None
+    model: str | None = None
+    fix_example: str | None = None
+    # False for every AI suggestion: only the deterministic engine verifies.
+    verified: bool = False
     created_at: datetime
+
+
+# ------------------------------------------- AI provider configuration (BYOK)
+class AIProviderConfigIn(BaseModel):
+    """Save/replace the caller's OWN AI provider configuration.
+
+    ``api_key`` is write-only: it is accepted here, encrypted server-side and
+    never returned by any endpoint. Omit it to keep the stored key while
+    changing the model or provider.
+    """
+
+    provider: str = Field(min_length=1, max_length=32)
+    api_key: str | None = Field(default=None, max_length=400)
+    model: str = Field(default="", max_length=128)
+    custom_base_url: str | None = Field(default=None, max_length=512)
+    is_enabled: bool = True
+
+
+class AIProviderTestIn(BaseModel):
+    """Test a provider connection.
+
+    ``api_key`` is optional: when omitted, the caller's stored key is used, so
+    a saved configuration can be re-tested without re-entering the secret.
+    """
+
+    provider: str | None = Field(default=None, max_length=32)
+    api_key: str | None = Field(default=None, max_length=400)
+    model: str | None = Field(default=None, max_length=128)
+    custom_base_url: str | None = Field(default=None, max_length=512)
+
+
+class TicketMessageIn(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
+    is_internal: bool = False
+
+
+class TicketCategoryIn(BaseModel):
+    """Ticket creation extended for the BYOK support workflow."""
+
+    subject: str = Field(min_length=3, max_length=255)
+    message: str = Field(min_length=1, max_length=5000)
+    category: Literal[
+        "api_configuration", "invalid_api_key", "provider_connection",
+        "model_configuration", "ai_review_failure", "account", "general",
+    ] = "general"
+    provider: str | None = Field(default=None, max_length=32)
+    error_category: str | None = Field(default=None, max_length=32)
 
 # ---------------------------------------------------------------- api keys (v1)
 
