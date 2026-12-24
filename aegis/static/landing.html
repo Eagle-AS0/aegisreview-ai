@@ -131,12 +131,12 @@
     <div class="band-eyebrow"><span>01</span><i></i><span>Detection engine</span></div>
     <div class="band-grid">
       <h2>Four tracks, one verdict.</h2>
-      <p>Every verdict is produced by a deterministic pipeline — pattern
-        matching, taint tracing, risk scoring and reporting — so the same code
-        always produces the same report. Optional AI suggestions run only on
-        your own provider key and are always labelled as unverified
-        suggestions, and human developer verification is available as a
-        separate review layer. No model guesswork enters the verdict.</p>
+      <p>Every review runs the same deterministic pipeline: pattern matching,
+        taint tracing, risk scoring, and reporting. The same code always
+        produces the same predictable, zero-hallucination report. Optional AI
+        suggestions run only on your own provider key and are always labelled
+        as unverified suggestions, and human developer verification is
+        available as a separate review layer.</p>
     </div>
   </div>
 
@@ -189,7 +189,7 @@
       <p>The selected band is traced end-to-end before it is reported. SQL
         injection, XSS, hardcoded secrets, command injection, SSRF, path
         traversal, insecure deserialisation and weak cryptography are each
-        confirmed against the actual data flow — not pattern-matched alone.</p>
+        confirmed against the actual data flow, not pattern-matched alone.</p>
     </div>
   </div>
 
@@ -217,10 +217,8 @@
     <div class="band-eyebrow"><span>03</span><i></i><span>Review workflow</span></div>
     <div class="band-grid">
       <h2>From upload to verdict.</h2>
-      <p>Four steps take every submission to an enforceable verdict: submit
-        code, run the deterministic analysis, triage the findings, then export
-        the report. Each step below runs on the server against the real engine
-        — uploads are extracted safely and scanned in-process.</p>
+      <p>Four steps running live on the server. Uploads are extracted safely,
+        scanned in-process, and only scan metadata and findings are retained.</p>
     </div>
   </div>
 
@@ -261,12 +259,11 @@
 <!-- ==================== 04 · STATISTICS ==================== -->
 <section class="l-section" id="stats">
   <div class="band-head" data-reveal>
-    <div class="band-eyebrow"><span>04</span><i></i><span>Engine, in numbers</span></div>
+    <p class="band-eyebrow">Engine, in numbers</p>
     <div class="band-grid">
-      <h2>The scanner's benchmarks.</h2>
-      <p>Every figure is read from the rule registry the scanner ships with —
-        the same catalog the engine runs in production. Verify them against
-        the rule catalog page; they are counted, not marketing figures.</p>
+      <h2>Verified scanner capabilities.</h2>
+      <p>These registry values ship directly with the scanner and are verified
+        against our active rule catalog.</p>
     </div>
   </div>
 
@@ -357,15 +354,15 @@
     <div class="band-head" data-reveal>
       <p class="band-eyebrow">Pricing</p>
       <h2>Separate plans for the<br>Developer API.</h2>
-      <p>API access is a distinct product with its own keys, usage limits, and plans — Starter, Developer, Business, and Enterprise — configured per deployment. No online payment is processed on this deployment.</p>
+      <p>API access is billed separately with dedicated keys and usage limits across four plans: Starter, Developer, Business, and Enterprise. Contact our team to activate an API plan.</p>
     </div>
     <div class="x-price-grid">
       <article class="l-feat x-price"><h3>Starter</h3><p class="x-price-val">Custom pricing</p><p>Snippet &amp; file scans, findings with remediation, JSON/SARIF export.</p><a class="l-btn ghost x-price-cta" href="/app?mode=register">Create an account</a></article>
       <article class="l-feat x-price"><h3>Developer</h3><p class="x-price-val">Custom pricing</p><p>All report formats, API-key dashboard with usage tracking, multiple keys.</p><a class="l-btn ghost x-price-cta" href="/app?mode=register">Create an account</a></article>
       <article class="l-feat x-price"><h3>Business</h3><p class="x-price-val">Custom pricing</p><p>Team projects, admin-managed keys, audit log, higher limits.</p><a class="l-btn ghost x-price-cta" href="/contact">Contact sales for pricing</a></article>
-      <article class="l-feat x-price"><h3>Enterprise</h3><p class="x-price-val">Custom pricing</p><p>Deployment-specific configuration and limits. Talk to us.</p><a class="l-btn ghost x-price-cta" href="/contact">Contact sales for pricing</a></article>
+      <article class="l-feat x-price"><h3>Enterprise</h3><p class="x-price-val">Custom pricing</p><p>Deployment-specific configuration and limits. Contact sales to get started.</p><a class="l-btn ghost x-price-cta" href="/contact">Contact sales for pricing</a></article>
     </div>
-    <p class="x-center"><a class="l-btn ghost" href="/api#pricing">Compare API plans &amp; request access</a></p>
+    <p class="x-center"><a class="l-btn ghost" href="/api#pricing">View API pricing and plans</a></p>
   </section>
 
 <section class="l-section" id="faq">
@@ -373,9 +370,9 @@
     <p class="band-eyebrow">Frequently asked questions</p>
     <div class="band-grid">
       <h2>Frequently asked questions.</h2>
-      <p>Short answers about what the scanner does, how findings are produced
-        and where your code goes. Full detail lives in the
-        <a href="/security-guide">security guide</a>.</p>
+      <p>Short answers about what the scanner does, how findings are produced,
+        and where your code goes. Read our
+        <a href="/security-guide">security guide</a> for full details.</p>
     </div>
   </div>
 

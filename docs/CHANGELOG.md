@@ -27,6 +27,13 @@ All notable changes. Format based on Keep a Changelog; versions are the deployed
 
 - `docs/DEVELOPMENT_STATUS.md` (resumable requirement register), `docs/TESTING.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, `docs/KNOWN_LIMITATIONS.md`, this file.
 
+### 16-change UI feedback round (same release, PR #25)
+
+- Landing copy revisions: heading "Verified scanner capabilities.", registry description, four-step description ("Four steps running live on the server…", retention clause matched to the FAQ's "metadata and findings" wording), FAQ intro, pricing intro (activation path), Enterprise callout ("Contact sales to get started"), em dash → comma in the detection band, pricing CTA → "View API pricing and plans".
+- Engine explanation adopts "predictable, zero-hallucination report" phrasing; the AI-own-key/unverified and human-review-layer sentences are retained.
+- Stats band's decorative "04" index removed (duplicated the Report step number; renumbering would break the 01–03 sequence).
+- Hero secondary CTA: translucent white fill (rgba(255,255,255,0.08)) + crisper 1px light border.
+
 ## [2.2.0] — 2026-12-24 (merged as PR #21, deployed)
 
 - BYOK: user-owned AI provider integration — provider registry (OpenAI-compatible: openai, openrouter, groq, mistral, together, custom), Fernet-encrypted key storage with fail-closed 503, Test Connection with 6 honest statuses, AI review labelled "AI suggestion / unverified", Developer + Support AI-config dashboards, ticket category `api_configuration`.
