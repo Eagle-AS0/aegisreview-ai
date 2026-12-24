@@ -26,6 +26,7 @@
     reports: ['Reports', 'Generated report history and downloads'],
     tickets: ['Support tickets', 'Raise a request or — for support staff — work the queue'],
     reviews: ['Human reviews', 'Real developer verification of scan findings — requested, assigned, completed'],
+    chat: ['Project chat', 'Message the developer assigned to your project — history and unread indicators'],
     notifications: ['Notifications', 'Analysis results and ticket updates'],
     admin: ['Admin console', 'Users, roles, projects, activity, reports and platform statistics'],
     profile: ['My profile', 'Update your name, phone and bio'],
@@ -45,6 +46,8 @@
   const ICONS = {
     grid: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
     scan: '<path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3"/><circle cx="12" cy="12" r="3.2"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M9 11h6M9 14h4"/>',
+    send: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
     alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
     folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>',
     ticket: '<path d="M4 5h16v6a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4V5z"/><path d="M12 8v8" stroke-dasharray="2 3"/>',
@@ -94,6 +97,7 @@
         item('reports', 'Reports', 'file'),
         item('tickets', 'Support tickets', 'ticket'),
         item('reviews', 'Human reviews', 'shield'),
+        item('chat', 'Project chat', 'chat'),
       ] },
       { group: 'AI', items: [item('aiprovider', 'AI Provider', 'bolt')] },
       { group: 'Reference', items: [
@@ -111,6 +115,7 @@
         item('tickets', 'Assigned tickets', 'ticket'),
         item('aisupport', 'AI config support', 'plug'),
         item('reviews', 'Review queue', 'shield'),
+        item('chat', 'Project chat', 'chat'),
       ] },
       { group: 'AI', items: [item('aiprovider', 'AI Provider', 'bolt')] },
       { group: 'Reference', items: [
@@ -259,6 +264,7 @@ def restore():
       else if (state.view === 'projects') await renderProjects(host);
       else if (state.view === 'tickets') await renderTickets(host);
       else if (state.view === 'reviews') await renderReviews(host);
+      else if (state.view === 'chat') await renderChat(host);
       else if (state.view === 'notifications') await renderNotifications(host);
       else if (state.view === 'admin') await renderAdmin(host);
       else if (state.view === 'profile') await renderProfile(host);
@@ -312,6 +318,16 @@ def restore():
         el.style.display = 'none';
       }
     } catch { /* bell is best-effort */ }
+    try {
+      const chatU = await AegisAPI.chatUnread();
+      const nav = document.querySelector('[data-view="chat"]');
+      if (!nav) return;
+      let b = nav.querySelector('.nav-badge');
+      if (chatU.total_unread > 0) {
+        if (!b) { b = document.createElement('span'); b.className = 'nav-badge badge'; b.style.setProperty('--sc', 'var(--accent)'); nav.appendChild(b); }
+        b.textContent = chatU.total_unread > 9 ? '9+' : String(chatU.total_unread);
+      } else if (b) b.remove();
+    } catch { /* chat badge is best-effort */ }
   }
 
   /* ------------------------------------------------------------------ *
@@ -682,6 +698,110 @@ def restore():
    * records verdicts; admins route work. Automated and AI output can never
    * mark itself verified — only a developer verdict can.
    * ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------ *
+   * Project chat — user <-> assigned developer (master prompt §7).
+   * Persisted server-side; unread indicators from /api/chat/unread;
+   * participants only (owner / assigned developer / platform admin).
+   * ------------------------------------------------------------------ */
+  async function renderChat(host) {
+    const role = roleOf();
+    let unread = { projects: [], total_unread: 0 };
+    try { unread = await AegisAPI.chatUnread(); }
+    catch (e) { host.innerHTML = `<div class="view">${UI.empty('Chat unavailable', e.message)}</div>`; return; }
+    const projects = unread.projects || [];
+    if (state.chatProject == null || !projects.some(p => p.project_id === state.chatProject)) {
+      state.chatProject = projects.length ? projects[0].project_id : null;
+    }
+
+    const intro = role === 'developer'
+      ? 'Conversations on projects assigned to you. Messages from users arrive here; verdicts stay on the review threads.'
+      : 'Ask the developer assigned to your project about findings and fixes. Chat is project-scoped — only you and your assigned developer can read it.';
+
+    host.innerHTML = `<div class="view">
+      <div class="grid g-3">
+        ${statTile('Conversations', projects.length, role === 'developer' ? 'assigned projects' : 'your projects', 'chat')}
+        ${statTile('Unread messages', unread.total_unread, 'awaiting you', 'bell', unread.total_unread ? 'var(--accent)' : null)}
+        ${statTile('Participants', 2, 'you + assigned developer', 'shield')}
+      </div>
+      <div class="grid mt-16" style="grid-template-columns:280px 1fr;gap:16px;align-items:start" id="chat-grid">
+        <div class="panel">
+          <div class="panel-head"><h3>Conversations</h3><span class="sub">${projects.length}</span></div>
+          <div class="panel-body flush">
+            ${projects.length ? projects.map(p => `
+              <div class="list-row" data-chat-project="${p.project_id}" style="cursor:pointer">
+                <div class="lr-main">
+                  <div class="lr-title">${UI.esc(p.project_name)}</div>
+                  <div class="lr-meta hint">${p.unread ? p.unread + ' unread' : 'up to date'}</div>
+                </div>
+                ${p.unread ? `<span class="badge" style="--sc:var(--accent)">${p.unread}</span>` : ''}
+              </div>`).join('') : UI.empty('No conversations yet', intro)}
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3 id="chat-title">Select a conversation</h3>
+            <span class="sub" id="chat-state"></span></div>
+          <div class="panel-body flush" id="chat-thread" style="min-height:220px">${UI.skeletonRows(4)}</div>
+          <div class="panel-body" id="chat-composer"></div>
+        </div>
+      </div>
+      <div class="hint mt-8">${UI.esc(intro)}</div>
+    </div>`;
+
+    const grid = host.querySelector('#chat-grid');
+    if (window.matchMedia('(max-width: 860px)').matches) {
+      grid.style.gridTemplateColumns = '1fr';
+    }
+
+    const loadThread = async () => {
+      const pid = state.chatProject;
+      if (!pid) { host.querySelector('#chat-thread').innerHTML = UI.empty('No conversation selected', intro); return; }
+      const meta = projects.find(p => p.project_id === pid);
+      host.querySelector('#chat-title').textContent = meta ? meta.project_name : 'Conversation';
+      const stateEl = host.querySelector('#chat-state');
+      stateEl.textContent = 'loading…';
+      try {
+        const data = await AegisAPI.projectMessages(pid);
+        const thread = host.querySelector('#chat-thread');
+        thread.innerHTML = data.messages.length ? data.messages.map(m => `
+          <div class="list-row" style="cursor:default;align-items:flex-start">
+            <div class="lr-main">
+              <div class="lr-title" style="font-size:12.5px">${UI.esc(m.sender_name || m.sender_role)}
+                <span class="badge" style="--sc:var(--text-mute)">${m.sender_role === 'developer' ? 'Developer' : m.sender_role === 'user' ? 'Project owner' : 'Staff'}</span>
+                ${m.read_at ? '' : '<span class="badge" style="--sc:var(--accent)">unread</span>'}</div>
+              <div class="lr-meta">${UI.esc(m.body)}</div>
+              <div class="lr-meta hint">${UI.timeAgo(m.created_at)}</div>
+            </div>
+          </div>`).join('') : UI.empty('No messages yet', 'Say hello — the conversation stays on this project');
+        stateEl.textContent = `${data.messages.length} messages`;
+        const composer = host.querySelector('#chat-composer');
+        composer.innerHTML = `
+          <label class="field"><span>Message</span>
+            <textarea id="chat-msg" rows="2" placeholder="Write a message…"></textarea></label>
+          <div class="row mt-8"><button class="btn btn-primary btn-sm" id="chat-send">Send</button></div>`;
+        composer.querySelector('#chat-send').addEventListener('click', async () => {
+          const body = (composer.querySelector('#chat-msg').value || '').trim();
+          if (!body) { UI.toast('Write a message first', 'err'); return; }
+          const btn = composer.querySelector('#chat-send');
+          btn.disabled = true;
+          try {
+            await AegisAPI.sendProjectMessage(pid, body);
+            UI.toast('Message sent', 'ok');
+            loadThread();
+          } catch (e) { UI.toast(e.message, 'err'); btn.disabled = false; }
+        });
+      } catch (e) {
+        host.querySelector('#chat-thread').innerHTML = UI.empty('Could not load conversation', e.message);
+        stateEl.textContent = '';
+      }
+    };
+
+    host.querySelectorAll('[data-chat-project]').forEach(el =>
+      el.addEventListener('click', () => { state.chatProject = el.dataset.chatProject; loadThread(); }));
+    if (state.chatProject) loadThread();
+    else host.querySelector('#chat-thread').innerHTML = UI.empty('No conversations yet', intro);
+    refreshBell();
+  }
+
   const REVIEW_TONE = {
     requested: 'var(--accent)',
     assigned: 'var(--accent)',
@@ -810,6 +930,7 @@ def restore():
           <div class="fh-meta">
             <span class="fh-loc">${UI.esc(f.file)}:${f.line}</span>
             <span class="mono">${UI.esc(f.rule_id)}</span>
+            ${f.source_label === 'Dependency analysis' ? '<span class="badge" style="--sc:var(--text-mute)">Dependency analysis</span>' : '<span class="hint">Static scanner</span>'}
           </div>
         </div>
       </div>
@@ -852,8 +973,19 @@ def restore():
     if (viewer.can_verify && open) {
       if (d.status === 'assigned') devActions.push('<button class="btn btn-sm" id="rv-start">Start review</button>');
       if (d.status === 'under_review') devActions.push('<button class="btn btn-sm" id="rv-info">Request more info</button>');
-      devActions.push('<button class="btn btn-sm btn-primary" id="rv-complete">Complete review</button>');
+      if (['under_review', 'additional_info_required', 'reopened'].includes(d.status))
+        devActions.push('<button class="btn btn-sm" id="rv-fix-suggested">Fix Suggested</button>');
+      if (['fix_submitted', 'reopened'].includes(d.status))
+        devActions.push('<button class="btn btn-sm" id="rv-verify">Start verification</button>');
+      if (['fix_submitted', 'verification_in_progress'].includes(d.status)) {
+        devActions.push('<button class="btn btn-sm btn-primary" id="rv-resolve">Resolve</button>');
+        devActions.push('<button class="btn btn-sm btn-ghost" id="rv-reopen">Reopen</button>');
+      }
+      if (!['fix_suggested', 'fix_submitted', 'verification_in_progress'].includes(d.status))
+        devActions.push('<button class="btn btn-sm btn-primary" id="rv-complete">Complete review</button>');
     }
+    if (viewer.is_requester && open && ['fix_suggested', 'additional_info_required'].includes(d.status))
+      devActions.push('<button class="btn btn-sm btn-primary" id="rv-fix-submitted">I submitted the fix</button>');
     const adminActions = [];
     if (!viewer.is_requester && (roleOf() === 'admin' || roleOf() === 'support') && open && !d.assigned_developer_id) {
       adminActions.push(`<select id="rv-dev" class="input" style="max-width:220px"><option value="">Select developer…</option></select>
@@ -943,6 +1075,31 @@ def restore():
       if (el) el.addEventListener('click', fn);
     };
     wire('#rv-start', async () => { try { await AegisAPI.startReview(d.id); UI.toast('Review started', 'ok'); refresh(); } catch (e) { UI.toast(e.message, 'err'); } });
+    wire('#rv-fix-suggested', async () => {
+      const note = await UI.ask({ title: 'Fix suggested', label: 'What should the user change?', confirm: 'Mark Fix Suggested' });
+      if (note === null) return;
+      try { await AegisAPI.setReviewStatus(d.id, 'fix_suggested', note); UI.toast('Marked Fix Suggested', 'ok'); refresh(); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    });
+    wire('#rv-fix-submitted', async () => {
+      const note = await UI.ask({ title: 'Fix submitted', label: 'What did you change?', confirm: 'Submit fix' });
+      if (note === null) return;
+      try { await AegisAPI.setReviewStatus(d.id, 'fix_submitted', note); UI.toast('Fix submitted — the developer will verify', 'ok'); refresh(); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    });
+    wire('#rv-verify', async () => { try { await AegisAPI.setReviewStatus(d.id, 'verification_in_progress'); UI.toast('Verification in progress', 'ok'); refresh(); } catch (e) { UI.toast(e.message, 'err'); } });
+    wire('#rv-resolve', async () => {
+      const summary = await UI.ask({ title: 'Resolve review', label: 'Verification result for the user', confirm: 'Resolve' });
+      if (summary === null) return;
+      try { await AegisAPI.setReviewStatus(d.id, 'resolved', summary); UI.toast('Review resolved', 'ok'); refresh(); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    });
+    wire('#rv-reopen', async () => {
+      const note = await UI.ask({ title: 'Reopen review', label: 'Why is the fix not accepted?', confirm: 'Reopen' });
+      if (note === null) return;
+      try { await AegisAPI.setReviewStatus(d.id, 'reopened', note); UI.toast('Review reopened', 'ok'); refresh(); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    });
     wire('#rv-info', async () => { try { await AegisAPI.requestReviewInfo(d.id); UI.toast('Marked — additional information required', 'ok'); refresh(); } catch (e) { UI.toast(e.message, 'err'); } });
     wire('#rv-complete', async () => {
       const summary = await UI.ask({ title: 'Complete review', label: 'Overall summary for the user',
@@ -1066,6 +1223,7 @@ def restore():
             <span class="fh-loc">${UI.esc(f.file)}:${f.line}</span>
             <span class="mono">${UI.esc(f.rule_id)}</span>
             <span>${UI.esc(f.cwe)}</span>
+            ${f.source_label === 'Dependency analysis' ? '<span class="badge" style="--sc:var(--text-mute)">Dependency analysis</span>' : '<span class="hint">Static scanner</span>'}
             <span class="hint">${UI.esc(({ high: 'Confirmed · high confidence', medium: 'Likely · medium confidence', low: 'Heuristic · low confidence' }[f.confidence]) || (f.confidence + ' confidence'))}</span>
             ${f.verification_state && f.verification_state !== 'automated'
               ? `<span class="badge" style="--sc:${f.verification_state === 'human_verified' ? 'var(--good)' : 'var(--text-mute)'}">${UI.esc(f.verification_label)}</span>` : ''}
@@ -2078,10 +2236,41 @@ def restore():
               </select>
               <button class="btn" id="t-set-status">Update status</button>
             </div>` : ''}
-          ${!isSupport ? `<div class="hint mt-16">Support staff will respond — you will get a notification.</div>` : ''}
+          ${!isSupport && t.status !== 'closed' ? `
+            <div class="sep"></div>
+            <div class="field"><label for="t-user-reply">Reply to support</label>
+              <textarea id="t-user-reply" style="min-height:80px" maxlength="5000"
+                placeholder="Add details or answer the support team's questions…"></textarea></div>
+            <div class="row mt-16 wrap" style="gap:8px">
+              <button class="btn btn-primary" id="t-send-reply">${UI.icon('send', 14)} Send reply</button>
+              <button class="btn" id="t-user-close">${UI.icon('check', 14)} Close ticket (resolved)</button>
+            </div>
+            <div class="hint mt-8">Closing tells support your issue is resolved. Support keeps the full history.</div>`
+            : !isSupport ? `<div class="hint mt-16">Support staff will respond — you will get a notification.</div>` : ''}
         </div>
       </div>`;
     box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    const sendReplyBtn = box.querySelector('#t-send-reply');
+    if (sendReplyBtn) sendReplyBtn.addEventListener('click', async () => {
+      const body = box.querySelector('#t-user-reply').value.trim();
+      if (!body) return UI.toast('Write a reply first', 'err');
+      try {
+        await AegisAPI.ticketUserMessage(t.id, body);
+        UI.toast('Reply sent to support', 'ok');
+        renderTickets(host);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+    const userCloseBtn = box.querySelector('#t-user-close');
+    if (userCloseBtn) userCloseBtn.addEventListener('click', async () => {
+      const note = box.querySelector('#t-user-reply').value.trim();
+      try {
+        if (note) await AegisAPI.ticketUserMessage(t.id, note);
+        await AegisAPI.closeOwnTicket(t.id);
+        UI.toast('Ticket closed — marked as resolved', 'ok');
+        renderTickets(host);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
 
     const respondBtn = box.querySelector('#t-respond');
     if (respondBtn) respondBtn.addEventListener('click', async () => {

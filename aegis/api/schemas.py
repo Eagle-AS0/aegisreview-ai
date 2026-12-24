@@ -124,6 +124,12 @@ class FindingOut(BaseModel):
     # Human-verification provenance (Layer C). "automated" findings come from
     # the deterministic engine; only a real Developer verdict can ever set a
     # human_* state. AI output is always "ai_suggested" — never "verified".
+    # Where the finding came from, derived from the rule id: AEGIS-DEPS-* is
+    # the dependency analyser; everything else is the static rule scanner.
+    # AI-assisted output is never a Finding row — it lives in ai_recommendations
+    # and is always rendered as a separate, labelled "AI suggestion" panel.
+    source: str = "static"
+    source_label: str = "Static scanner"
     verification_state: str = "automated"
     verification_label: str = "Detected (automated)"
     is_human_verified: bool = False
@@ -137,6 +143,11 @@ class FindingOut(BaseModel):
         out.references = f.references
         out.evidence = f.evidence
         from ..reviews import verification_label
+        # dependency-analyser findings carry the AEGIS-DEPS-* rule id; very old
+        # rows may still store the unprefixed DEPS-* form, accept both.
+        if f.rule_id.startswith("AEGIS-DEPS") or f.rule_id.startswith("DEPS-"):
+            out.source = "dependency"
+            out.source_label = "Dependency analysis"
         out.verification_state = f.verification_state or "automated"
         out.verification_label = verification_label(out.verification_state)
         out.is_human_verified = out.verification_state == "human_verified"
@@ -464,6 +475,16 @@ class FindingVerdictIn(BaseModel):
 
 
 class ReviewCompleteIn(BaseModel):
+    summary: str = Field(default="", max_length=8000)
+
+
+class ReviewStatusIn(BaseModel):
+    """Target status for a review, with optional note/summary (role-checked)."""
+    status: Literal[
+        "under_review", "additional_info_required", "fix_suggested",
+        "fix_submitted", "verification_in_progress", "resolved", "reopened",
+    ]
+    note: str = Field(default="", max_length=4000)
     summary: str = Field(default="", max_length=8000)
 
 

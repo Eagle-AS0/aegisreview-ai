@@ -96,3 +96,13 @@ GET  /api/developer/review-queue              (reviews.perform)
 
 Finding responses (scan detail, findings list, review thread) now carry
 `verification_state`, `verification_label`, `is_human_verified`, `verified_by_id`, `verified_at`.
+
+## 2026-12-24 — Complete functional audit round (v2.4.0)
+
+- 118-check all-role API probe; 2 real defects found (no GET /api/projects/{id}; ticket creators could not reply/close) — both fixed and re-verified.
+- Dependency findings canonicalized to AEGIS-DEPS-001/002 (were DEPS-001/002); finding payloads now carry source/source_label (static | dependency; AI stays a labelled unverified panel).
+- New: ProjectMessage table + project chat routes + SPA chat view with unread badges; ticket creator reply/close routes + UI.
+- Review fix-verification loop: fix_suggested / fix_submitted / verification_in_progress / resolved / reopened with server-side REVIEW_TRANSITIONS (409 invalid / 403 wrong-role).
+- Docs: COMPLETE_APPLICATION_AUDIT, INTERNAL_SERVER_ERROR_FIXES, AI_PROVIDER_AND_MODEL_WORKFLOW, USER_WORKFLOW, DEVELOPER_WORKFLOW, ROLE_PERMISSION_MATRIX, CHAT_SYSTEM, QA_TEST_REPORT, KNOWN_ISSUES; README updated (v2.4.0).
+- Verification: pytest 376 passed; API smoke (chat/tickets/transitions/sources) all PASS; jsdom feature harness 27/27; ui23 + console harnesses re-verified.
+- Flagged (not invented): "PR" for Support is undefined anywhere in the repo — recorded in KNOWN_ISSUES.md.

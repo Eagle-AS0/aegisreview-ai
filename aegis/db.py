@@ -404,23 +404,58 @@ class Finding(Base):
 
 # Lifecycle of a human review request.
 REVIEW_STATES: tuple[str, ...] = (
-    "requested",                          # user asked for human verification
-    "assigned",                           # an admin put a Developer on it
-    "under_review",                       # the Developer is actively working it
-    "additional_info_required",           # the Developer needs more from the user
-    "completed",                          # the Developer finished and reported back
-    "cancelled",                          # withdrawn by the user
+    "requested",                  # user asked for human verification
+    "assigned",                   # an admin put a Developer on it
+    "under_review",               # the Developer is actively working it
+    "additional_info_required",   # the Developer needs more from the user
+    "fix_suggested",              # the Developer recommended a fix
+    "fix_submitted",              # the user applied the fix and reported back
+    "verification_in_progress",   # the Developer is verifying the submitted fix
+    "resolved",                   # the Developer verified the fix worked
+    "reopened",                   # verification failed — back to the Developer
+    "completed",                  # the review finished without a fix loop
+    "cancelled",                  # withdrawn by the user
 )
 OPEN_REVIEW_STATES: tuple[str, ...] = (
     "requested", "assigned", "under_review", "additional_info_required",
+    "fix_suggested", "fix_submitted", "verification_in_progress", "reopened",
 )
 REVIEW_STATE_LABELS: dict[str, str] = {
     "requested": "Review Requested",
     "assigned": "Assigned",
     "under_review": "Under Review",
     "additional_info_required": "Additional Information Required",
+    "fix_suggested": "Fix Suggested",
+    "fix_submitted": "Fix Submitted",
+    "verification_in_progress": "Verification in Progress",
+    "resolved": "Resolved",
+    "reopened": "Reopened",
     "completed": "Completed",
     "cancelled": "Cancelled",
+}
+
+# Allowed review-status transitions, enforced server-side. Terminal states
+# (completed, cancelled, resolved) leave only via the explicit reopen path.
+REVIEW_TRANSITIONS: dict[str, tuple[str, ...]] = {
+    "requested": ("assigned", "under_review", "cancelled"),
+    "assigned": ("under_review", "additional_info_required", "fix_suggested",
+                 "cancelled"),
+    "under_review": ("additional_info_required", "fix_suggested",
+                     "verification_in_progress", "completed", "cancelled"),
+    "additional_info_required": ("under_review", "fix_suggested", "fix_submitted",
+                                 "cancelled"),
+    "fix_suggested": ("fix_submitted", "under_review", "verification_in_progress",
+                      "completed", "cancelled"),
+    "fix_submitted": ("verification_in_progress", "resolved", "reopened",
+                      "fix_suggested"),
+    "verification_in_progress": ("resolved", "reopened", "fix_suggested",
+                                 "completed"),
+    "reopened": ("fix_suggested", "verification_in_progress", "resolved",
+                 "under_review", "cancelled"),
+    # terminal — no exits except completed->resolved handled below
+    "completed": (),
+    "cancelled": (),
+    "resolved": (),
 }
 
 # What a Developer may conclude about a single finding. "verified" and
@@ -547,6 +582,34 @@ class ReviewMessage(Base):
 
     review_request = relationship("ReviewRequest", back_populates="messages")
     author = relationship("User", foreign_keys=[author_id])
+
+
+class ProjectMessage(Base):
+    """One message in a project's user <-> assigned-developer conversation.
+
+    The chat is strictly project-scoped: only the project owner, the Developer
+    assigned to that project, and platform administrators may read it. A
+    message is "read" when a participant other than its author fetches the
+    thread (read_at stamped then), which drives unread indicators without any
+    client-side bookkeeping.
+    """
+
+    __tablename__ = "project_messages"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    sender_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    sender_role: Mapped[str] = mapped_column(String(16), default="user")
+    body: Mapped[str] = mapped_column(Text, default="")
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    sender = relationship("User", foreign_keys=[sender_id])
+    project = relationship("Project", foreign_keys=[project_id])
 
 
 # --------------------------------------------------------------------------- #

@@ -51,7 +51,10 @@ from ..db import (
     SystemNotification,
     SupportTicket,
     FindingVerification,
+    ProjectMessage,
     ReviewRequest,
+    REVIEW_TRANSITIONS,
+    new_id,
     TicketMessage,
     TicketStatus,
     TICKET_CATEGORIES,
@@ -137,6 +140,7 @@ from .schemas import (
     ReviewMessageOut,
     ReviewRequestIn,
     ReviewRequestOut,
+    ReviewStatusIn,
     TicketRespondIn,
     TicketStatusIn,
     TokenOut,
@@ -2533,6 +2537,267 @@ def developer_review_queue(db: Db, _: User = require_permission("reviews.perform
         "reviews": [review_service.review_out(db, r) for r in rows],
         "counts": review_service.queue_counts(rows),
     }
+
+
+
+
+# ----------------------------------------------------------------------------- #
+# Project-scoped chat (user <-> assigned developer) — master prompt §7
+#
+# Messages persist in project_messages; only the project owner, the Developer
+# assigned to the project, and platform administrators may read or write.
+# Fetching the thread stamps read_at on the viewer's received messages, which
+# is what the unread indicators elsewhere in the app are computed from.
+# ----------------------------------------------------------------------------- #
+def _chat_participants(db: Session, project: Project) -> tuple:
+    """(owner, assigned developer) for a project — either may be None."""
+    owner = db.get(User, project.owner_id)
+    dev = db.get(User, project.assigned_to_id) if project.assigned_to_id else None
+    return owner, dev
+
+
+def _chat_unread_for(db: Session, project_id: str, viewer: User) -> int:
+    q = (
+        db.query(func.count(ProjectMessage.id))
+        .filter(
+            ProjectMessage.project_id == project_id,
+            ProjectMessage.read_at.is_(None),
+            ProjectMessage.sender_id != viewer.id,
+        )
+    )
+    if viewer.role == UserRole.DEVELOPER:
+        pass  # assigned dev sees messages from the owner and staff alike
+    return q.scalar() or 0
+
+
+def _may_chat(db: Session, project: Project, user: User) -> bool:
+    if project.owner_id == user.id:
+        return True
+    if project.assigned_to_id == user.id:
+        return True
+    return user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN)
+
+
+@app.get("/api/projects/{project_id}", tags=["projects"])
+def project_detail(project_id: str, db: Db, user: CurrentUser):
+    """One project with its latest scan and chat unread count.
+
+    Visible to the owner, the assigned Developer, and platform admins.
+    """
+    p = db.get(Project, project_id)
+    if not p or not _may_chat(db, p, user):
+        raise HTTPException(404, "Project not found")
+    owner, dev = _chat_participants(db, p)
+    latest = p.latest_scan
+    return {
+        "id": p.id,
+        "name": p.name,
+        "slug": p.slug,
+        "description": p.description,
+        "language": p.language,
+        "owner_id": p.owner_id,
+        "owner_name": owner.full_name if owner else None,
+        "assigned_to_id": p.assigned_to_id,
+        "developer_name": dev.full_name if dev else None,
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+        "latest_scan": {
+            "id": latest.id, "score": latest.score, "grade": latest.grade,
+            "verdict": latest.verdict, "created_at": latest.created_at.isoformat(),
+        } if latest else None,
+        "unread_messages": _chat_unread_for(db, p.id, user),
+    }
+
+
+@app.get("/api/projects/{project_id}/messages", tags=["chat"])
+def project_messages(project_id: str, db: Db, user: CurrentUser):
+    """The project's chat thread. Reading the thread marks received messages read."""
+    p = db.get(Project, project_id)
+    if not p or not _may_chat(db, p, user):
+        raise HTTPException(404, "Project not found")
+    now = utcnow()
+    rows = (
+        db.query(ProjectMessage)
+        .filter(ProjectMessage.project_id == p.id)
+        .order_by(ProjectMessage.created_at.asc())
+        .limit(500)
+        .all()
+    )
+    # mark everything the viewer did NOT write as read
+    changed = False
+    for m in rows:
+        if m.sender_id != user.id and m.read_at is None:
+            m.read_at = now
+            changed = True
+    if changed:
+        db.commit()
+    return {
+        "project_id": p.id,
+        "project_name": p.name,
+        "messages": [
+            {
+                "id": m.id,
+                "sender_id": m.sender_id,
+                "sender_name": m.sender.full_name if m.sender else None,
+                "sender_role": m.sender_role,
+                "body": m.body,
+                "read_at": m.read_at.isoformat() if m.read_at else None,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+            }
+            for m in rows
+        ],
+    }
+
+
+@app.post("/api/projects/{project_id}/messages", status_code=201, tags=["chat"])
+def send_project_message(project_id: str, payload: ReviewMessageIn, db: Db, user: CurrentUser):
+    """Post to the project chat. Owner, assigned Developer, or admin."""
+    p = db.get(Project, project_id)
+    if not p or not _may_chat(db, p, user):
+        raise HTTPException(404, "Project not found")
+    body = (payload.body or "").strip()
+    if not body:
+        raise HTTPException(422, "Message body must not be empty")
+    msg = ProjectMessage(
+        id=new_id(),
+        project_id=p.id,
+        sender_id=user.id,
+        sender_role=user.role.value if hasattr(user.role, "value") else str(user.role),
+        body=body[:4000],
+    )
+    db.add(msg)
+    db.commit()
+    return {
+        "id": msg.id,
+        "sender_id": msg.sender_id,
+        "sender_name": user.full_name,
+        "sender_role": msg.sender_role,
+        "body": msg.body,
+        "read_at": None,
+        "created_at": msg.created_at.isoformat() if msg.created_at else None,
+    }
+
+
+@app.get("/api/chat/unread", tags=["chat"])
+def chat_unread(db: Db, user: CurrentUser):
+    """Unread chat counts for every project the caller participates in."""
+    if user.role == UserRole.DEVELOPER:
+        projects = (
+            db.query(Project)
+            .filter(Project.assigned_to_id == user.id)
+            .all()
+        )
+    elif user.role in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+        projects = db.query(Project).all()
+    else:
+        projects = db.query(Project).filter(Project.owner_id == user.id).all()
+    out = []
+    for p in projects:
+        n = _chat_unread_for(db, p.id, user)
+        out.append({"project_id": p.id, "project_name": p.name, "unread": n})
+    out.sort(key=lambda x: -x["unread"])
+    return {"projects": out, "total_unread": sum(x["unread"] for x in out)}
+
+
+@app.post("/api/tickets/{ticket_id}/messages", status_code=201, tags=["tickets"])
+def ticket_user_message(ticket_id: str, payload: TicketMessageIn, db: Db, user: CurrentUser):
+    """The ticket CREATOR replies to their own ticket (master prompt §10 step 9)."""
+    t = db.get(SupportTicket, ticket_id)
+    if not t:
+        raise HTTPException(404, "Ticket not found")
+    if t.creator_id != user.id:
+        raise HTTPException(404, "Ticket not found")  # existence hidden from others
+    if t.status == TicketStatus.CLOSED:
+        raise HTTPException(409, "This ticket is closed")
+    body = (payload.body or "").strip()
+    if not body:
+        raise HTTPException(422, "Message body must not be empty")
+    msg = TicketMessage(
+        ticket_id=t.id,
+        author_id=user.id,
+        author_role=user.role.value if hasattr(user.role, "value") else str(user.role),
+        body=body[:4000],
+        is_internal=False,
+    )
+    db.add(msg)
+    if t.status == TicketStatus.RESPONDED:
+        t.status = TicketStatus.OPEN  # back in the support queue
+    db.commit()
+    return {
+        "id": msg.id, "author_id": msg.author_id, "author_role": msg.author_role,
+        "body": msg.body, "is_internal": False,
+        "created_at": msg.created_at.isoformat() if msg.created_at else None,
+    }
+
+
+@app.post("/api/tickets/{ticket_id}/close", response_model=TicketOut, tags=["tickets"])
+def ticket_user_close(ticket_id: str, db: Db, user: CurrentUser, request: Request):
+    """The ticket CREATOR closes (confirms resolution of) their own ticket."""
+    t = db.get(SupportTicket, ticket_id)
+    if not t:
+        raise HTTPException(404, "Ticket not found")
+    if t.creator_id != user.id:
+        raise HTTPException(404, "Ticket not found")
+    if t.status == TicketStatus.CLOSED:
+        raise HTTPException(409, "This ticket is already closed")
+    t.status = TicketStatus.CLOSED
+    log_action(db, actor=user, action="ticket.close",
+               details=f"creator closed ticket {t.id}", request=request)
+    db.commit()
+    db.refresh(t)
+    return t
+
+
+@app.post("/api/reviews/{review_id}/status", response_model=ReviewRequestOut, tags=["reviews"])
+def set_review_status(review_id: str, payload: ReviewStatusIn, db: Db, user: CurrentUser):
+    """Move a review through the fix-verification loop with server-side
+    transition rules (master prompt §6 suggested statuses).
+
+    The ASSIGNED Developer drives fix_suggested / verification_in_progress /
+    resolved / reopened; the requester may only mark fix_submitted. Resolving
+    records the developer's summary and reverts any findings nobody judged.
+    """
+    r = _review_visible_or_404(db, review_id, user)
+    target = payload.status
+    allowed_next = REVIEW_TRANSITIONS.get(r.status, ())
+    if target not in allowed_next:
+        raise HTTPException(
+            409, f"Cannot move a review from '{r.status}' to '{target}'")
+    is_dev = review_service.may_perform(r, user)
+    is_requester = r.requester_id == user.id
+    dev_targets = {"fix_suggested", "verification_in_progress", "resolved",
+                   "reopened", "under_review", "additional_info_required"}
+    if target == "fix_submitted":
+        if not is_requester:
+            raise HTTPException(403, "Only the requester can submit a fix")
+    elif target in dev_targets or target == "completed":
+        if not is_dev:
+            raise HTTPException(403, "Only the assigned Developer can set this status")
+    else:
+        raise HTTPException(403, "You cannot set this status")
+    if target == "resolved":
+        review_service.complete(db, r, payload.summary or "")
+        r.status = "resolved"
+        r.completed_at = utcnow()
+    elif target == "fix_submitted":
+        r.status = "fix_submitted"
+        if payload.note:
+            review_service.add_message(db, review=r, author=user, body=payload.note,
+                                       is_internal=False)
+    elif target == "reopened":
+        r.status = "reopened"
+        if payload.note:
+            review_service.add_message(db, review=r, author=user, body=payload.note,
+                                       is_internal=False)
+    elif target == "fix_suggested":
+        r.status = "fix_suggested"
+        if payload.note:
+            review_service.add_message(db, review=r, author=user, body=payload.note,
+                                       is_internal=True)
+    else:
+        r.status = target
+    db.commit()
+    db.refresh(r)
+    return review_service.review_out(db, r)
 
 
 # ----------------------------------------------------------------------------- #

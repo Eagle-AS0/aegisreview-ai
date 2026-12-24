@@ -8,12 +8,20 @@ console.
 
 - **Live app:** https://aegisreview-ai.vercel.app
 - **Landing page:** https://aegisreview-ai.vercel.app/ · **Dashboard:** `/app`
-- **License:** MIT · **Version:** 2.0.0
+- **License:** MIT · **Version:** 2.4.0
 
 Same input always produces the same report. No LLM is required for scanning —
 the deterministic engine runs offline, which is what makes it safe to wire into
 a pipeline. AI review is an *optional*, consent-based extra that reports `503`
 honestly when no provider key is configured.
+
+Every finding is labelled with where it came from — **Static scanner** or
+**Dependency analysis** — AI suggestions always render as
+**“AI suggestion · unverified”** until a real Developer verifies them, and the
+fix-verification loop (Fix Suggested → Fix Submitted → Verification in
+Progress → Resolved/Reopened) is enforced server-side. Project-scoped chat
+connects a project owner with their assigned Developer; ticket creators can
+reply to and close their own tickets.
 
 ---
 
@@ -36,6 +44,15 @@ this repository:
 | [10 — Dashboards guide](docs/10-dashboards-guide.md) | How to use each of the four role workspaces |
 | [11 — Authentication setup](docs/11-auth-setup.md) | Password, Google/GitHub/Microsoft/Apple sign-in, e-mail reset & verification, env vars, redirect URIs, test results |
 | [12 — Redesign, auth flow & operations](docs/12-redesign-auth-and-operations.md) | Audit findings, clean login/signup design, remember-me storage, PDF reports, deployment & remaining configuration |
+| [COMPLETE_APPLICATION_AUDIT](docs/COMPLETE_APPLICATION_AUDIT.md) | Full functional audit: 118-check API probe, defects found & fixed, by-design behaviours |
+| [INTERNAL_SERVER_ERROR_FIXES](docs/INTERNAL_SERVER_ERROR_FIXES.md) | Every error-path fix with root cause and the observed before/after responses |
+| [AI_PROVIDER_AND_MODEL_WORKFLOW](docs/AI_PROVIDER_AND_MODEL_WORKFLOW.md) | BYOK configuration, connection test, fail-closed AI review, transparency fields |
+| [USER_WORKFLOW](docs/USER_WORKFLOW.md) | End-to-end user journey: scans, findings, review loop, chat, tickets |
+| [DEVELOPER_WORKFLOW](docs/DEVELOPER_WORKFLOW.md) | Assignment gate, review queue, fix-verification status loop, verdicts |
+| [ROLE_PERMISSION_MATRIX](docs/ROLE_PERMISSION_MATRIX.md) | Capability × role matrix, server-side enforcement, flagged ambiguities |
+| [CHAT_SYSTEM](docs/CHAT_SYSTEM.md) | Project chat design: participants, unread mechanics, persistence, guarantees |
+| [QA_TEST_REPORT](docs/QA_TEST_REPORT.md) | Executed test matrix (A–E levels, security) with statuses and evidence |
+| [KNOWN_ISSUES](docs/KNOWN_ISSUES.md) | Open items, deployment-side configuration, flagged clarifications |
 
 Project reports from earlier phases:
 [FINAL_REPORT.md](docs/FINAL_REPORT.md) ·
@@ -71,8 +88,8 @@ directly with the wrong role returns `403`.
 | Role | Home route | Workspace |
 |---|---|---|
 | **Admin** | `/app/admin` | Platform overview, users & roles, projects (incl. assignment), reports, activity, tickets, rule catalog |
-| **User** | `/app/overview` | Upload projects, start scans, findings, scan history, reports, tickets |
-| **Developer** | `/app/developer` | Assigned projects, findings on those projects, remediation guidance, triage |
+| **User** | `/app/overview` | Upload projects, start scans, findings, scan history, reports, tickets, project chat, review loop |
+| **Developer** | `/app/developer` | Assigned projects, review queue with fix-verification loop, findings on those projects, remediation guidance, triage, project chat |
 | **Support** | `/app/support` | Ticket queue, conversations with users/developers, status updates, notifications |
 
 ---
@@ -101,7 +118,7 @@ and support. Local development uses a zero-config SQLite file (`aegis.db`); set
 ## Testing
 
 ```bash
-python -m pytest            # 226 backend/API tests (engine, auth, RBAC, reports incl. PDF, SEO)
+python -m pytest            # 376 backend/API tests (engine, auth, RBAC, reports incl. PDF, SEO)
 SEED_DEMO=true BASE_URL=http://127.0.0.1:8000 python deploy/e2e.py   # end-to-end checks against a
                                                        # seeded local instance (uploads, ZIP scan,
                                                        # reports, tickets, RBAC, password reset)

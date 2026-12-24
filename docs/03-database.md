@@ -48,6 +48,7 @@ system_logs                    (admin activity trail)
 | `findings` | id, scan_id → scans, rule_id, severity, title, file, line, trace | Data-flow trace stored as JSON |
 | `reports` | id, scan_id → scans, user_id → users, format (html/md/json/sarif) | Generated export artifacts |
 | `support_tickets` | id, opened_by_id → users, assignee_id → users, status, subject, body, thread (JSON) | status ∈ open/responded/forwarded/closed |
+| `project_messages` | id, project_id → projects(id) CASCADE, sender_id → users(id) SET NULL, sender_role, body ≤4000, read_at, created_at | project-scoped user ↔ assigned-developer chat (v2.4.0) |
 | `system_notifications` | id, user_id → users, kind, payload, read_at | Per-user bell feed |
 | `system_logs` | id, actor_id → users, action, detail (JSON), created_at | Admin "System activity" feed |
 | `project_files` | id, project_id → files index from ZIP/repo uploads | |
