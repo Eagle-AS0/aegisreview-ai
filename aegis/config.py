@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str = "AegisReview"
     API_PREFIX: str = "/api"
-    VERSION: str = "2.2.0"
+    VERSION: str = "2.3.0"
 
     # Resolved after instantiation: explicit DATABASE_URL env → POSTGRES_URL
     # (Vercel Supabase integration) → absolute-path sqlite fallback. The

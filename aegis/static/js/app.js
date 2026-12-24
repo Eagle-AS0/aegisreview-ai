@@ -25,6 +25,7 @@
     projects: ['Projects', 'Group scans by application'],
     reports: ['Reports', 'Generated report history and downloads'],
     tickets: ['Support tickets', 'Raise a request or — for support staff — work the queue'],
+    reviews: ['Human reviews', 'Real developer verification of scan findings — requested, assigned, completed'],
     notifications: ['Notifications', 'Analysis results and ticket updates'],
     admin: ['Admin console', 'Users, roles, projects, activity, reports and platform statistics'],
     profile: ['My profile', 'Update your name, phone and bio'],
@@ -74,6 +75,7 @@
         item('projects', 'Projects', 'folder'),
         item('tickets', 'Tickets', 'ticket'),
         item('aisupport', 'AI config tickets', 'plug'),
+        item('reviews', 'Human reviews', 'shield'),
       ] },
       { group: 'AI', items: [item('aiprovider', 'AI Provider', 'bolt')] },
       { group: 'Reference', items: [
@@ -91,6 +93,7 @@
         item('projects', 'Projects', 'folder'),
         item('reports', 'Reports', 'file'),
         item('tickets', 'Support tickets', 'ticket'),
+        item('reviews', 'Human reviews', 'shield'),
       ] },
       { group: 'AI', items: [item('aiprovider', 'AI Provider', 'bolt')] },
       { group: 'Reference', items: [
@@ -107,6 +110,7 @@
         item('findings', 'Findings', 'alert'),
         item('tickets', 'Assigned tickets', 'ticket'),
         item('aisupport', 'AI config support', 'plug'),
+        item('reviews', 'Review queue', 'shield'),
       ] },
       { group: 'AI', items: [item('aiprovider', 'AI Provider', 'bolt')] },
       { group: 'Reference', items: [
@@ -121,6 +125,7 @@
         item('support', 'Ticket desk', 'desk'),
         item('tickets', 'All tickets', 'ticket'),
         item('aisupport', 'AI config tickets', 'plug'),
+        item('reviews', 'Human reviews', 'shield'),
         item('notifications', 'Notifications', 'bell'),
       ] },
       { group: 'AI', items: [item('aiprovider', 'AI Provider', 'bolt')] },
@@ -236,6 +241,7 @@ def restore():
       return;
     }
     if (seg.startsWith('scan/')) { openScan(seg.slice(5)); return; }
+    if (seg.startsWith('review/')) { openReview(seg.slice(7)); return; }
     const viewId = UNSLUG[seg] || homeView(roleOf());
     go(viewId, { push });
   }
@@ -252,6 +258,7 @@ def restore():
       else if (state.view === 'findings') await renderFindings(host);
       else if (state.view === 'projects') await renderProjects(host);
       else if (state.view === 'tickets') await renderTickets(host);
+      else if (state.view === 'reviews') await renderReviews(host);
       else if (state.view === 'notifications') await renderNotifications(host);
       else if (state.view === 'admin') await renderAdmin(host);
       else if (state.view === 'profile') await renderProfile(host);
@@ -668,6 +675,369 @@ def restore():
     }
   }
 
+
+  /* ------------------------------------------------------------------ *
+   * Human developer review (Layer C)
+   * Users request verification of their own scans; the ASSIGNED Developer
+   * records verdicts; admins route work. Automated and AI output can never
+   * mark itself verified — only a developer verdict can.
+   * ------------------------------------------------------------------ */
+  const REVIEW_TONE = {
+    requested: 'var(--accent)',
+    assigned: 'var(--accent)',
+    under_review: 'var(--warning)',
+    additional_info_required: 'var(--warning)',
+    completed: 'var(--good)',
+    cancelled: 'var(--text-mute)',
+  };
+  const VERDICT_TONE = {
+    verified: 'var(--good)',
+    false_positive: 'var(--text-mute)',
+    needs_more_info: 'var(--warning)',
+    not_reviewed: 'var(--text-mute)',
+  };
+
+  function reviewCard(r, opts = {}) {
+    const tone = REVIEW_TONE[r.status] || 'var(--text-mute)';
+    const prog = r.progress && r.progress.findings_total
+      ? `<span class="hint">${r.progress.reviewed}/${r.progress.findings_total} findings judged · ` +
+        `${r.progress.verified} verified · ${r.progress.false_positive} false positives</span>`
+      : '';
+    return `<div class="list-row" data-review="${r.id}" style="cursor:pointer;align-items:flex-start">
+      <i class="sev-dot" style="background:${tone};flex:none;margin-top:7px"></i>
+      <div class="lr-main">
+        <div class="lr-title">${UI.esc(r.project_name || r.scan_target || 'Scan')}
+          <span class="badge" style="--sc:${tone}">${UI.esc(r.status_label || r.status)}</span>
+          ${r.scan_score != null ? UI.scoreChip(r.scan_score, r.scan_grade) : ''}</div>
+        <div class="lr-meta">${UI.esc(r.question || 'No question provided')}</div>
+        <div class="lr-meta hint">
+          ${r.developer_name ? `Developer: ${UI.esc(r.developer_name)} · ` : ''}${UI.timeAgo(r.created_at)}
+          ${prog ? ' · ' : ''}</div>${prog}
+      </div>
+      <span class="chev">${UI.icon('chev', 14)}</span>
+    </div>`;
+  }
+
+  async function renderReviews(host) {
+    const role = roleOf();
+    const reviews = await AegisAPI.reviews();
+    const isStaff = role === 'admin' || role === 'support';
+    const isDev = role === 'developer';
+    const intro = isDev
+      ? 'Reviews assigned to you. Only you can record verdicts on them — being a Developer does not grant sight of anyone else\u2019s code.'
+      : isStaff
+        ? 'All review requests across the platform. Assign an active Developer to route work; verification itself stays with that Developer.'
+        : 'Ask a real developer to verify the findings of one of your scans. Open a scan result and choose \u201cRequest human review\u201d.';
+
+    const open = reviews.filter(r => r.is_open);
+    const counts = {
+      open: open.length,
+      completed: reviews.filter(r => r.status === 'completed').length,
+      verified: reviews.reduce((n, r) => n + ((r.progress && r.progress.verified) || 0), 0),
+    };
+
+    host.innerHTML = `<div class="view">
+      <div class="grid g-3">
+        ${statTile('Open reviews', counts.open, isDev ? 'assigned to you' : 'in flight', 'shield')}
+        ${statTile('Completed', counts.completed, 'developer finished', 'check', counts.completed ? 'var(--good)' : null)}
+        ${statTile('Findings verified', counts.verified, 'confirmed by a developer', 'alert', counts.verified ? 'var(--good)' : null)}
+      </div>
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>${UI.icon('shield', 15)} Review requests</h3>
+          <span class="sub">${reviews.length} total</span></div>
+        <div class="panel-body flush">
+          ${reviews.length ? reviews.map(r => reviewCard(r)).join('')
+            : UI.empty('No human reviews yet', intro)}
+        </div>
+      </div>
+      <div class="hint mt-8">${UI.esc(intro)}</div>
+    </div>`;
+
+    host.querySelectorAll('[data-review]').forEach(el =>
+      el.addEventListener('click', () => openReview(el.dataset.review)));
+  }
+
+  async function openReview(id) {
+    state.view = 'review-detail';
+    document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+    $('#page-title').textContent = 'Human review';
+    $('#page-sub').textContent = 'Loading…';
+    const path = `/app/review/${id}`;
+    if (location.pathname !== path) history.pushState(null, '', path);
+    const host = view();
+    host.innerHTML = `<div class="view">${UI.skeletonRows(6)}</div>`;
+    try {
+      const data = await AegisAPI.review(id);
+      renderReviewDetail(host, data);
+    } catch (e) {
+      host.innerHTML = `<div class="view">${UI.empty('Review not found', e.message)}</div>`;
+    }
+  }
+
+  function verdictForm(f) {
+    const v = f.verdict || 'not_reviewed';
+    return `<div class="verdict-box" data-verdict-box="${f.id}">
+      <div class="section-label">Your verdict</div>
+      <div class="row wrap" style="gap:6px">
+        <button class="chip ${v === 'verified' ? 'on' : ''}" data-set-verdict="verified">Verified</button>
+        <button class="chip ${v === 'false_positive' ? 'on' : ''}" data-set-verdict="false_positive">False positive</button>
+        <button class="chip ${v === 'needs_more_info' ? 'on' : ''}" data-set-verdict="needs_more_info">Needs more info</button>
+      </div>
+      <label class="field mt-8"><span>Technical assessment — why this is / is not a real issue</span>
+        <textarea data-v-notes rows="2" placeholder="Root cause, reachability, exploitability…">${UI.esc(f.review_notes || '')}</textarea></label>
+      <label class="field mt-8"><span>Recommendation for the user (beginner-friendly)</span>
+        <textarea data-v-rec rows="2" placeholder="What to change, and how to check the fix…">${UI.esc(f.review_recommendation || '')}</textarea></label>
+      <div class="row mt-8" style="gap:8px">
+        <button class="btn btn-primary btn-sm" data-save-verdict="${f.id}">Save verdict</button>
+        <span class="hint" data-reviewed-at>${f.reviewed_at ? 'Recorded ' + UI.timeAgo(f.reviewed_at) + (f.reviewed_by_name ? ' by ' + UI.esc(f.reviewed_by_name) : '') : ''}</span>
+      </div>
+    </div>`;
+  }
+
+  function reviewFindingRow(f, viewer) {
+    const tone = VERDICT_TONE[f.verdict] || 'var(--text-mute)';
+    const vBadge = f.verdict && f.verdict !== 'not_reviewed'
+      ? `<span class="badge" style="--sc:${tone}">${UI.esc(f.verdict_label)}</span>` : '';
+    const code = f.code != null
+      ? `<div class="code-block"><div class="code-line hit"><span class="ln">${f.line}</span><span class="lc">${UI.esc(f.code)}</span></div></div>`
+      : '';
+    return `<div class="finding sev-${f.severity}" data-finding="${f.id}">
+      <div class="finding-head">
+        <span class="chev">${UI.icon('chev', 14)}</span>
+        <div class="fh-main">
+          <div class="fh-title">${UI.esc(f.title)} ${UI.sevBadge(f.severity)} ${vBadge}
+            <span class="badge" style="--sc:var(--text-mute)">${UI.esc(f.verification_label)}</span></div>
+          <div class="fh-meta">
+            <span class="fh-loc">${UI.esc(f.file)}:${f.line}</span>
+            <span class="mono">${UI.esc(f.rule_id)}</span>
+          </div>
+        </div>
+      </div>
+      <div class="finding-body">
+        ${code}
+        <div class="section-label">Why it matters</div>
+        <div class="prose">${UI.rich(f.why)}</div>
+        <div class="section-label">How to fix it</div>
+        <div class="prose">${UI.rich(f.fix_hint)}</div>
+        ${viewer.can_verify ? verdictForm(f) : (f.review_notes
+          ? `<div class="section-label">Developer assessment</div><div class="prose">${UI.rich(f.review_notes)}</div>
+             ${f.review_recommendation ? `<div class="section-label">Recommendation</div><div class="prose">${UI.rich(f.review_recommendation)}</div>` : ''}`
+          : '')}
+      </div>
+    </div>`;
+  }
+
+  function messageRow(m) {
+    const who = m.author_name || m.author_role;
+    const roleTag = m.author_role === 'developer' ? 'Developer'
+      : m.author_role === 'user' ? 'Requester' : 'Staff';
+    return `<div class="list-row" style="cursor:default;align-items:flex-start">
+      <div class="lr-main">
+        <div class="lr-title" style="font-size:12.5px">${UI.esc(who)}
+          <span class="badge" style="--sc:var(--text-mute)">${roleTag}</span>
+          ${m.is_internal ? '<span class="badge" style="--sc:var(--warning)">internal note</span>' : ''}</div>
+        <div class="lr-meta">${UI.esc(m.body)}</div>
+        <div class="lr-meta hint">${UI.timeAgo(m.created_at)}</div>
+      </div>
+    </div>`;
+  }
+
+  function renderReviewDetail(host, d) {
+    const tone = REVIEW_TONE[d.status] || 'var(--text-mute)';
+    const viewer = d.viewer || {};
+    const open = d.is_open;
+    const prog = d.progress || { findings_total: 0, reviewed: 0, verified: 0, false_positive: 0 };
+
+    const devActions = [];
+    if (viewer.can_verify && open) {
+      if (d.status === 'assigned') devActions.push('<button class="btn btn-sm" id="rv-start">Start review</button>');
+      if (d.status === 'under_review') devActions.push('<button class="btn btn-sm" id="rv-info">Request more info</button>');
+      devActions.push('<button class="btn btn-sm btn-primary" id="rv-complete">Complete review</button>');
+    }
+    const adminActions = [];
+    if (!viewer.is_requester && (roleOf() === 'admin' || roleOf() === 'support') && open && !d.assigned_developer_id) {
+      adminActions.push(`<select id="rv-dev" class="input" style="max-width:220px"><option value="">Select developer…</option></select>
+        <button class="btn btn-sm" id="rv-assign" disabled>Assign</button>`);
+    }
+    const requesterActions = viewer.is_requester && open
+      ? '<button class="btn btn-sm btn-ghost" id="rv-cancel">Cancel request</button>' : '';
+
+    host.innerHTML = `<div class="view">
+      <div class="row between wrap" style="margin-bottom:16px">
+        <button class="btn btn-sm btn-ghost" id="back">${UI.icon('chev', 13)} Back</button>
+        <div class="row wrap" style="gap:7px">${devActions.join('')}${adminActions.join('')}${requesterActions}</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h3>${UI.icon('shield', 15)} ${UI.esc(d.project_name || d.scan_target || 'Scan')}</h3>
+          <span class="badge" style="--sc:${tone}">${UI.esc(d.status_label)}</span></div>
+        <div class="panel-body">
+          <div class="prose">${d.question ? UI.rich(d.question) : '<span class="hint">No question provided.</span>'}</div>
+          <div class="grid g-3 mt-16">
+            ${statTile('Findings', prog.findings_total, 'in this scan', 'list')}
+            ${statTile('Judged', prog.reviewed, 'by the developer', 'check', prog.reviewed ? 'var(--accent)' : null)}
+            ${statTile('Verified', prog.verified, prog.false_positive + ' false positive' + (prog.false_positive === 1 ? '' : 's'), 'alert', prog.verified ? 'var(--good)' : null)}
+          </div>
+          <div class="hint mt-8">Scan target: ${UI.esc(d.scan_target || '—')}
+            ${d.developer_name ? ` · Developer: ${UI.esc(d.developer_name)}` : ' · Not yet assigned'}</div>
+          ${d.developer_summary ? `<div class="section-label mt-16">Developer summary</div><div class="prose">${UI.rich(d.developer_summary)}</div>` : ''}
+        </div>
+      </div>
+
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>Findings under review</h3>
+          <span class="sub">${viewer.can_verify ? 'record a verdict for each' : 'verdicts appear as the developer records them'}</span></div>
+        <div class="panel-body flush">
+          ${(d.findings || []).length ? d.findings.map(f => reviewFindingRow(f, viewer)).join('')
+            : UI.empty('No findings on this scan', 'Nothing to verify — the scan was clean')}
+        </div>
+      </div>
+
+      <div class="panel mt-16">
+        <div class="panel-head"><h3>Conversation</h3>
+          <span class="sub">${(d.messages || []).length} messages</span></div>
+        <div class="panel-body flush" id="rv-messages">
+          ${(d.messages || []).length ? d.messages.map(messageRow).join('')
+            : UI.empty('No messages yet', viewer.is_requester ? 'Ask the developer a question about this review' : 'Start the conversation with the requester')}
+        </div>
+        ${open ? `<div class="panel-body">
+          <label class="field"><span>Message ${viewer.is_requester ? 'the developer' : 'the requester'}</span>
+            <textarea id="rv-msg" rows="2" placeholder="Write a message…"></textarea></label>
+          ${viewer.can_verify || roleOf() === 'admin' || roleOf() === 'support'
+            ? '<label class="hint mt-8" style="display:flex;gap:7px;align-items:center;cursor:pointer"><input type="checkbox" id="rv-internal"> Internal note — hidden from the requester</label>' : ''}
+          <div class="row mt-8"><button class="btn btn-primary btn-sm" id="rv-send">Send</button></div>
+        </div>` : ''}
+      </div>
+    </div>`;
+
+    $('#back').addEventListener('click', () => go(state.lastList || 'reviews'));
+    host.querySelectorAll('.finding-head').forEach(head =>
+      head.addEventListener('click', () => head.parentElement.classList.toggle('open')));
+
+    const refresh = () => openReview(d.id);
+
+    /* verdict chips within each finding */
+    host.querySelectorAll('[data-verdict-box]').forEach(box => {
+      box.querySelectorAll('[data-set-verdict]').forEach(chip =>
+        chip.addEventListener('click', () => {
+          box.querySelectorAll('[data-set-verdict]').forEach(c => c.classList.toggle('on', c === chip));
+        }));
+      const save = box.querySelector('[data-save-verdict]');
+      if (save) save.addEventListener('click', async () => {
+        const verdict = box.querySelector('[data-set-verdict].on')?.dataset.setVerdict;
+        if (!verdict) { UI.toast('Choose a verdict first', 'err'); return; }
+        try {
+          await AegisAPI.recordVerdict(d.id, save.dataset.saveVerdict, {
+            verdict,
+            notes: box.querySelector('[data-v-notes]')?.value || '',
+            recommendation: box.querySelector('[data-v-rec]')?.value || '',
+          });
+          UI.toast('Verdict recorded — attributed to you', 'ok');
+          refresh();
+        } catch (e) { UI.toast(e.message, 'err'); }
+      });
+    });
+
+    const wire = (id, fn) => {
+      const el = host.querySelector(id);
+      if (el) el.addEventListener('click', fn);
+    };
+    wire('#rv-start', async () => { try { await AegisAPI.startReview(d.id); UI.toast('Review started', 'ok'); refresh(); } catch (e) { UI.toast(e.message, 'err'); } });
+    wire('#rv-info', async () => { try { await AegisAPI.requestReviewInfo(d.id); UI.toast('Marked — additional information required', 'ok'); refresh(); } catch (e) { UI.toast(e.message, 'err'); } });
+    wire('#rv-complete', async () => {
+      const summary = await UI.ask({ title: 'Complete review', label: 'Overall summary for the user',
+        placeholder: 'What did you verify, what did you conclude?', confirm: 'Complete' });
+      if (summary === null) return;
+      try { await AegisAPI.completeReview(d.id, summary); UI.toast('Review completed', 'ok'); refresh(); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    });
+    wire('#rv-cancel', async () => {
+      const ok = await UI.ask({ title: 'Cancel this review request?', label: 'Type "cancel" to confirm', confirm: 'Cancel request' });
+      if (ok === null) return;
+      try { await AegisAPI.cancelReview(d.id); UI.toast('Review cancelled', 'ok'); go('reviews'); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    });
+
+    const devSel = host.querySelector('#rv-dev');
+    const assignBtn = host.querySelector('#rv-assign');
+    if (devSel && assignBtn) {
+      AegisAPI.reviewDevelopers(d.id).then(rows => {
+        devSel.innerHTML = '<option value="">Select developer…</option>' +
+          rows.map(x => `<option value="${UI.esc(x.id)}">${UI.esc(x.name)} — ${UI.esc(x.email)}</option>`).join('');
+      }).catch(() => {});
+      devSel.addEventListener('change', () => { assignBtn.disabled = !devSel.value; });
+      assignBtn.addEventListener('click', async () => {
+        if (!devSel.value) return;
+        try { await AegisAPI.assignReview(d.id, devSel.value); UI.toast('Developer assigned', 'ok'); refresh(); }
+        catch (e) { UI.toast(e.message, 'err'); }
+      });
+    }
+
+    wire('#rv-send', async () => {
+      const body = (host.querySelector('#rv-msg')?.value || '').trim();
+      if (!body) { UI.toast('Write a message first', 'err'); return; }
+      const isInternal = host.querySelector('#rv-internal')?.checked || false;
+      try { await AegisAPI.reviewMessage(d.id, body, isInternal); UI.toast('Message sent', 'ok'); refresh(); }
+      catch (e) { UI.toast(e.message, 'err'); }
+    });
+  }
+
+  /* Human review panel on a scan result: request real developer verification,
+     or follow the review that already exists for this scan. */
+  async function initReviewPanel(host, scan) {
+    const body = host.querySelector('#review-body');
+    const stateEl = host.querySelector('#review-state');
+    if (!body || !stateEl) return;
+    let existing = null;
+    try {
+      const mine = await AegisAPI.reviews();
+      existing = (mine || []).find(r => r.scan_id === scan.id)
+        || null;
+    } catch (_) { /* signed-out demo scans have no review list */ }
+    const open = existing && existing.is_open;
+    stateEl.textContent = open
+      ? `review ${existing.status_label.toLowerCase()}`
+      : existing ? 'a completed review exists for this scan'
+      : 'no review requested yet';
+
+    if (existing) {
+      body.innerHTML = `
+        <div class="prose">${existing.question ? UI.rich(existing.question) : '<span class="hint">No question was recorded for this review.</span>'}</div>
+        <div class="row mt-8" style="gap:10px;align-items:center">
+          <span class="badge" style="--sc:${REVIEW_TONE[existing.status] || 'var(--text-mute)'}">${UI.esc(existing.status_label)}</span>
+          ${existing.developer_name ? `<span class="hint">Developer: ${UI.esc(existing.developer_name)}</span>` : ''}
+          ${existing.progress ? `<span class="hint">${existing.progress.reviewed}/${existing.progress.findings_total} findings judged</span>` : ''}
+        </div>
+        <div class="row mt-8"><button class="btn btn-sm" id="open-review">Open review thread</button></div>`;
+      body.querySelector('#open-review').addEventListener('click', () => openReview(existing.id));
+      return;
+    }
+
+    body.innerHTML = `
+      <div class="prose">Automated rules and AI suggestions can be wrong. A real developer on the
+        AegisReview team will examine the evidence, confirm what is genuine, mark false
+        positives, and explain the fix in plain language. Verdicts are recorded under the
+        developer's name — nothing is auto-labelled as verified.</div>
+      <div class="row mt-8 wrap" style="gap:10px;align-items:center">
+        <button class="btn btn-primary btn-sm" id="ask-review">${UI.icon('shield', 13)} Request human review</button>
+        <span class="hint" id="review-hint">free while in beta</span>
+      </div>`;
+    body.querySelector('#ask-review').addEventListener('click', async () => {
+      const question = await UI.ask({
+        title: 'Request human review',
+        label: 'What would you like the developer to check?',
+        placeholder: 'e.g. Is the command injection in run.py real? I tried exploiting it locally and failed.',
+        confirm: 'Send request',
+      });
+      if (question === null) return;
+      try {
+        const review = await AegisAPI.requestReview(scan.id, question);
+        UI.toast('Review requested — a developer will be assigned', 'ok');
+        openReview(review.id);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+  }
+
   function findingRow(f) {
     const trace = f.evidence && f.evidence.length > 1 ? `
       <div class="trace">
@@ -697,6 +1067,8 @@ def restore():
             <span class="mono">${UI.esc(f.rule_id)}</span>
             <span>${UI.esc(f.cwe)}</span>
             <span class="hint">${UI.esc(({ high: 'Confirmed · high confidence', medium: 'Likely · medium confidence', low: 'Heuristic · low confidence' }[f.confidence]) || (f.confidence + ' confidence'))}</span>
+            ${f.verification_state && f.verification_state !== 'automated'
+              ? `<span class="badge" style="--sc:${f.verification_state === 'human_verified' ? 'var(--good)' : 'var(--text-mute)'}">${UI.esc(f.verification_label)}</span>` : ''}
             ${f.status !== 'open' ? `<span class="badge" style="--sc:var(--good)">${UI.esc(f.status)}</span>` : ''}
           </div>
         </div>
@@ -806,6 +1178,14 @@ def restore():
         </div>
       </div>
 
+      <div class="panel mt-16" id="review-panel">
+        <div class="panel-head"><h3>${UI.icon('shield', 15)} Human developer review</h3>
+          <span class="sub" id="review-state">checking…</span></div>
+        <div class="panel-body">
+          <div id="review-body">${UI.skeletonRows(2)}</div>
+        </div>
+      </div>
+
       <div class="panel mt-16" id="ai-panel">
         <div class="panel-head"><h3>${UI.icon('bolt', 15)} AI recommendations</h3>
           <span class="sub" id="ai-config">checking configuration…</span></div>
@@ -863,6 +1243,7 @@ def restore():
     }));
 
     initAiPanel(host, scan);
+    initReviewPanel(host, scan);
   }
 
   /* ------------------------------------------------------------------ *
@@ -2089,6 +2470,10 @@ def restore():
     // Sanitized diagnostics only — a user's API key is never returned.
     const aiSupport = await AegisAPI.developerAiSupport()
       .catch(() => ({ tickets: [], counts: {} }));
+    // Human review queue: verification requests assigned to THIS developer.
+    const reviewQueue = await AegisAPI.reviewQueue()
+      .catch(() => ({ reviews: [], counts: {} }));
+    const myReviews = (reviewQueue.reviews || []).filter(r => r.is_open);
     const assignedIds = new Set(projects.filter(p => p.assigned_to_id === me.id).map(p => p.id));
     const assignedScans = scans.filter(s => assignedIds.has(s.project_id));
     const details = await Promise.all(
@@ -2109,6 +2494,27 @@ def restore():
         ${statTile('Critical & high', severe.length, 'open · fix first', 'alert', severe.length ? 'var(--critical)' : 'var(--good)')}
         ${statTile('Open findings', findings.length, 'across assignments', 'chart')}
         ${statTile('Assigned tickets', openTickets.length, 'forwarded to you', 'ticket', openTickets.length ? 'var(--medium)' : null)}
+        ${statTile('Reviews to verify', myReviews.length, 'assigned to you', 'shield', myReviews.length ? 'var(--accent)' : null)}
+      </div>
+
+      <div class="panel mt-16">
+        <div class="panel-head">
+          <h3>${UI.icon('shield', 15)} Human reviews awaiting your verification</h3>
+          <span class="sub">${reviewQueue.counts?.open ?? 0} open · ${reviewQueue.counts?.total ?? 0} assigned to you</span>
+        </div>
+        <div class="panel-body">
+          <div class="hint" style="margin-bottom:10px">
+            These users asked a real developer to check their scan findings. Verdicts are
+            recorded under your name — the platform never labels anything
+            “verified” without a developer assessment.
+          </div>
+          <div class="panel-body flush" style="margin:0 -16px">
+            ${myReviews.length ? myReviews.slice(0, 5).map(r => reviewCard(r)).join('')
+              : UI.empty('No reviews assigned to you', 'Administrators route new requests to you here')}
+          </div>
+          <div class="row mt-16"><button class="btn btn-ghost btn-sm" data-goto-reviews>
+            ${UI.icon('shield', 13)} Open review queue</button></div>
+        </div>
       </div>
 
       <div class="panel mt-16">
@@ -2199,6 +2605,8 @@ def restore():
     });
     host.querySelectorAll('[data-dev-ticket]').forEach(el =>
       el.addEventListener('click', () => go('tickets')));
+    host.querySelectorAll('[data-goto-reviews]').forEach(el =>
+      el.addEventListener('click', () => go('reviews')));
     wireAiSupportLinks(host);
   }
 

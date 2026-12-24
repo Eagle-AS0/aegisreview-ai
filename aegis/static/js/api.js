@@ -187,6 +187,26 @@ const AegisAPI = (() => {
     testAiConfig: (payload) => raw('/ai-provider/test', { method: 'POST', body: JSON.stringify(payload || {}) }),
     aiDiagnostics: (limit = 20) => raw(`/ai-provider/diagnostics?limit=${limit}`),
 
+    /* Human developer review (Layer C) — request verification of YOUR scan,
+       converse with the assigned Developer, record verdicts (assigned only) */
+    requestReview: (scanId, question) =>
+      raw(`/scans/${scanId}/review-request`, { method: 'POST', body: JSON.stringify({ question }) }),
+    reviews: () => raw('/reviews'),
+    review: (id) => raw(`/reviews/${id}`),
+    assignReview: (id, developerId) =>
+      raw(`/reviews/${id}/assign`, { method: 'POST', body: JSON.stringify({ developer_id: developerId }) }),
+    reviewDevelopers: (id) => raw(`/reviews/${id}/developers`),
+    startReview: (id) => raw(`/reviews/${id}/start`, { method: 'POST' }),
+    recordVerdict: (reviewId, findingId, payload) =>
+      raw(`/reviews/${reviewId}/findings/${findingId}/verdict`, { method: 'POST', body: JSON.stringify(payload) }),
+    reviewMessage: (id, body, isInternal) =>
+      raw(`/reviews/${id}/message`, { method: 'POST', body: JSON.stringify({ body, is_internal: !!isInternal }) }),
+    requestReviewInfo: (id) => raw(`/reviews/${id}/request-info`, { method: 'POST' }),
+    completeReview: (id, summary) =>
+      raw(`/reviews/${id}/complete`, { method: 'POST', body: JSON.stringify({ summary }) }),
+    cancelReview: (id) => raw(`/reviews/${id}/cancel`, { method: 'POST' }),
+    reviewQueue: () => raw('/developer/review-queue'),
+
     /* BYOK support workflow — sanitized diagnostics only, never API keys */
     supportAiTickets: (params = '') => raw(`/support/ai-tickets${params}`),
     supportAiTicket: (id) => raw(`/support/ai-tickets/${id}`),
