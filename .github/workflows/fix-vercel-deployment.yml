@@ -89,7 +89,11 @@ jobs:
               echo "::notice title=team_projects::$tid -> $NAMES"
             done
           fi
-          PROJECT_ID=$(jq -r '.projects[] | select(.name=="aegisreview-ai" or .name | test("aegis")) | .id' /tmp/projects.json | head -1)
+          # personal listing first, then any team listing files (the in-step
+          # GITHUB_ENV write means $SCOPE is empty during this step, so the
+          # team-scope results live in /tmp/projects_<teamId>.json)
+          PROJECT_ID=$(jq -r '.projects[] | select(.name=="aegisreview-ai" or .name | test("aegis")) | .id' /tmp/projects.json 2>/dev/null | head -1)
+          [ -z "$PROJECT_ID" ] && PROJECT_ID=$(jq -r '.projects[] | select(.name=="aegisreview-ai" or .name | test("aegis")) | .id' /tmp/projects_*.json 2>/dev/null | head -1)
           if [ -z "$PROJECT_ID" ]; then
             echo "::notice title=read_scope::Token cannot READ the project (0 visible). Continuing deploy-only with the project NAME; env-var audit is skipped."
             echo "RESOLVED=false" >> "$GITHUB_ENV"
