@@ -35,11 +35,11 @@ variable "eviction" {
 }
 
 resource "upstash_redis_database" "this" {
-  name          = var.name
-  region        = var.region
-  port          = var.port
-  eviction      = var.eviction
-  tls           = true
+  name     = var.name
+  region   = var.region
+  port     = var.port
+  eviction = var.eviction
+  tls      = true
 }
 
 output "redis_url" {
