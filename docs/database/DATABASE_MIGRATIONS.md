@@ -24,23 +24,31 @@ keeps the manifest honest on every CI run.
 
 | # | File | Contents |
 |---|---|---|
-| 01 | `20261225000001_aegis_core_identity.sql` | `userrole` enum guard, `aegis_touch_updated_at()` function, users repair (13 §16/§17 columns + `created_at NOT NULL` + role index), `user_identities`, `developer_requests`, `password_reset_tokens`, `oauth_codes` with FKs/uniques/indexes + updated_at trigger |
-| 02 | `20261225000002_aegis_projects_and_scans.sql` | `scanstatus` enum; `projects`, `scans`, `findings` (+3 CHECK domains), `project_files`, `reports`, `project_health_scores`, `scan_jobs` |
-| 03 | `20261225000003_aegis_collaboration.sql` | `review_requests`, `finding_verifications` (+verdict CHECK, per-review uniqueness), `review_messages`, `project_messages` + triggers |
-| 04 | `20261225000004_aegis_support_and_platform.sql` | `ticketstatus` enum; `support_tickets` (+category CHECK, trigger), `ticket_messages`, `system_notifications`, `system_logs`, `supported_languages`, `api_keys`, `api_request_log` |
-| 05 | `20261225000005_aegis_ai_byok.sql` | `user_ai_provider_configs` (trigger), `ai_connection_tests`, `ai_recommendations` (+source/severity CHECKs) |
-| 06 | `20261225000006_aegis_rbac_seed_refresh.sql` | replaces the stale 40-row hand-seeded permission matrix with the canonical **66 rows generated from `ROLE_PERMISSIONS` in code** |
-| 07 | `20261225000007_aegis_rls.sql` | RLS enabled on all 28 tables + legacy `admins`; `CREATE` revoked from REST roles on schema `public` |
-| 08 | `20261225000008_aegis_storage.sql` | 4 private buckets with size/MIME limits + 4 owner-scoped `storage.objects` policies |
-| 09 | `20261225000009_aegis_type_alignment.sql` | repair: 40 FK columns → exact `VARCHAR(32)` (SQLAlchemy 2.0 type propagation), found by parity checking |
-| 10 | `20261225000010_aegis_index_names.sql` | repair: 6 indexes renamed to the model-generated names + missing `ix_ticket_messages_created_at` |
+| 01 | `20261223190519_rbac_role_permissions_and_super_admin.sql` | legacy (dashboard era, 2026-12-23): fresh-install prerequisites (`userrole` enum, `users`, `admins` — created before migrations existed, guarded + idempotent) + `role_permissions` (40-row seed) + `platform_settings` |
+| 02 | `20261223190545_rls_policies_users_rbac.sql` | legacy (2026-12-23): `aegis_is_admin()` (SECURITY DEFINER), dormant JWT-email SELECT policies on `users`/`role_permissions`/`platform_settings`, REST-role privilege revokes |
+| 03 | `20261225135122_aegis_core_identity.sql` | `userrole` enum guard, `aegis_touch_updated_at()` function, users repair (13 §16/§17 columns + `created_at NOT NULL` + role index), `user_identities`, `developer_requests`, `password_reset_tokens`, `oauth_codes` with FKs/uniques/indexes + updated_at trigger |
+| 04 | `20261225135145_aegis_projects_and_scans.sql` | `scanstatus` enum; `projects`, `scans`, `findings` (+3 CHECK domains), `project_files`, `reports`, `project_health_scores`, `scan_jobs` |
+| 05 | `20261225135158_aegis_collaboration.sql` | `review_requests`, `finding_verifications` (+verdict CHECK, per-review uniqueness), `review_messages`, `project_messages` + triggers |
+| 06 | `20261225135226_aegis_support_and_platform.sql` | `ticketstatus` enum; `support_tickets` (+category CHECK, trigger), `ticket_messages`, `system_notifications`, `system_logs`, `supported_languages`, `api_keys`, `api_request_log` |
+| 07 | `20261225135238_aegis_ai_byok.sql` | `user_ai_provider_configs` (trigger), `ai_connection_tests`, `ai_recommendations` (+source/severity CHECKs) |
+| 08 | `20261225135300_aegis_rbac_seed_refresh.sql` | replaces the stale 40-row hand-seeded permission matrix with the canonical **66 rows generated from `ROLE_PERMISSIONS` in code** |
+| 09 | `20261225135309_aegis_rls.sql` | RLS enabled on all 28 tables + legacy `admins`; `CREATE` revoked from REST roles on schema `public` |
+| 10 | `20261225135334_aegis_storage.sql` | 4 private buckets with size/MIME limits + 4 owner-scoped `storage.objects` policies |
+| 11 | `20261225135942_aegis_type_alignment.sql` | repair: 37 FK columns → exact `VARCHAR(32)` (SQLAlchemy 2.0 type propagation), found by parity checking |
+| 12 | `20261225140246_aegis_index_names.sql` | repair: 6 indexes renamed to the model-generated names + missing `ix_ticket_messages_created_at` |
 
-Pre-existing (kept, legacy): `20261223190519_rbac_role_permissions_and_super_admin`,
-`20261223190545_rls_policies_users_rbac` — these hand-built the original 4-table
-mirror (see `DATABASE_AUDIT.md` §3). Their `users`/`admins`/seed content was
-repaired or superseded by migrations 01 and 06 above; nothing was dropped.
+**Version alignment (2026-12-25):** every file's version prefix equals the
+version recorded on the live project (`supabase_migrations.schema_migrations`),
+so local and remote migration histories match 1:1 and the Supabase↔GitHub
+integration / `supabase db push` reports no drift. Originally the 10 `aegis_*`
+files carried authoring-time numbers (applied via the Management API, which
+assigns its own timestamps); they were renamed to the server-assigned versions,
+and the two dashboard-era legacy migrations — which existed only on the server
+— were recreated as files verbatim from their recorded statements. The live
+project skips all 12 on push (version-matched); on a **fresh** project the
+files run in this order and converge to the same end state.
 
-Applied history on the live project (server-assigned versions):
+Applied history on the live project (identical to the local file names):
 
 ```
 20261223190519 rbac_role_permissions_and_super_admin   (legacy)

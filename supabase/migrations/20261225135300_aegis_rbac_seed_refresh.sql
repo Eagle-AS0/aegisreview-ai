@@ -1,5 +1,5 @@
 -- =========================================================================== --
--- AegisReview — migration 20261225000006: RBAC permission-matrix refresh
+-- AegisReview — migration 20261225135300: RBAC permission-matrix refresh
 --
 -- role_permissions is a *mirror* of the authoritative matrix in code
 -- (aegis/db.py::ROLE_PERMISSIONS). The application never consults this table

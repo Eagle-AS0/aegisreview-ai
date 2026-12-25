@@ -1,5 +1,5 @@
 -- =========================================================================== --
--- AegisReview — migration 20261225000007: Row Level Security on every table
+-- AegisReview — migration 20261225135309: Row Level Security on every table
 --
 -- Posture (three enforced layers — see docs/database/RLS_SECURITY.md):
 --
@@ -15,7 +15,7 @@
 --   only their own projects", "developers only assigned projects", … nothing
 --   is exposed through that surface at all).
 --
---   Layer 3 — Supabase Storage policies (migration 20261225000008) keep every
+--   Layer 3 — Supabase Storage policies (migration 20261225135334) keep every
 --   bucket private with owner-scoped access.
 --
 -- We deliberately do NOT use FORCE ROW LEVEL SECURITY: the application server
