@@ -10,7 +10,8 @@ variable "upstash_api_key" {
   description = "Upstash cloud API key."
 }
 
-variable "redis_region" {
-  type    = string
-  default = "eu-central1"
+variable "redis_platform" {
+  description = "Upstash cloud provider for Redis (aws / gcp)."
+  type        = string
+  default     = "aws"
 }

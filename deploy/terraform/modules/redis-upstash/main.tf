@@ -1,11 +1,15 @@
 # Upstash Redis — the job queue + rate-limit store for AegisReview AI.
 # Provisioned as managed infrastructure; the app connects with REDIS_URL.
+#
+# Schema matches the current upstash/upstash provider
+# (upstash_redis_database): database_name / platform / tls / eviction are
+# the supported arguments; region is deprecated in favour of platform.
 terraform {
   required_providers {
     upstash = {
-      source = "upstash/upstash"
-      # CI validates against whatever the registry currently serves; the first
-      # real apply pins exact versions in the (never-committed) lock file.
+      # CI validates against whatever the registry currently serves; the
+      # first real apply pins exact versions in the never-committed lock file.
+      source  = "upstash/upstash"
       version = ">= 1.0"
     }
   }
@@ -16,16 +20,10 @@ variable "name" {
   type        = string
 }
 
-variable "region" {
-  description = "Upstash region slug, close to the deployment (e.g. eu-central1, us-east1)."
+variable "platform" {
+  description = "Cloud provider of the database: `aws` or `gcp` (Upstash global regions)."
   type        = string
-  default     = "eu-central1"
-}
-
-variable "port" {
-  description = "REST vs TCP: Upstash exposes both; the app uses TCP with redis-py."
-  type        = number
-  default     = 6379
+  default     = "aws"
 }
 
 variable "eviction" {
@@ -35,16 +33,15 @@ variable "eviction" {
 }
 
 resource "upstash_redis_database" "this" {
-  name     = var.name
-  region   = var.region
-  port     = var.port
-  eviction = var.eviction
-  tls      = true
+  database_name = var.name
+  platform      = var.platform
+  tls           = true
+  eviction      = var.eviction
 }
 
 output "redis_url" {
   description = "Connection URL for REDIS_URL (rediss:// TLS). Secret material arrives via the Upstash provider; still inject through a secret store, not plaintext tfvars."
-  value       = "rediss://default:${upstash_redis_database.this.password}@${upstash_redis_database.this.endpoint}:${upstash_redis_database.this.port}"
+  value       = "rediss://default:${upstash_redis_database.this.password}@${upstash_redis_database.this.endpoint}"
   sensitive   = true
 }
 

@@ -35,9 +35,9 @@ provider "upstash" {
 }
 
 module "redis" {
-  source = "../../modules/redis-upstash"
-  name   = "aegisreview-redis-dev"
-  region = var.redis_region
+  source   = "../../modules/redis-upstash"
+  name     = "aegisreview-redis-dev"
+  platform = var.redis_platform
 }
 
 module "vercel" {
