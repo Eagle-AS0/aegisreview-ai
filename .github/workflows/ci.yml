@@ -182,16 +182,16 @@ jobs:
             }
       - name: Run container (SQLite, inline mode) and poll its own HEALTHCHECK
         run: |
-          docker run -d --name aegis -p 8000:8000 \
+          docker run -d --name aegis -p 8300:8000 \
             -e SECRET_KEY=ci-docker-secret \
             -e DATABASE_URL=sqlite:////data/ci.db \
             -v aegis-data:/data \
-            aegisreview:ci || { docker logs aegis 2>&1 | tail -8 | cut -c1-260 | sed 's/^/::error::docker-run: /'; docker ps -a | sed 's/^/::error::ps: /'; exit 1; }
+            aegisreview:ci 2>/tmp/run.err || { cat /tmp/run.err | tail -8 | cut -c1-260 | sed 's/^/::error::docker-run: /'; exit 1; }
           for i in $(seq 1 45); do
             if curl -sf http://localhost:8000/api/health > /dev/null; then echo "healthy after ${i}s"; break; fi
             sleep 1
           done
-          curl -sf http://localhost:8000/api/health | tee /tmp/health.json || { docker logs aegis 2>&1 | tail -12 | cut -c1-260 | sed 's/^/::error::boot-log: /'; exit 1; }
+          curl -sf http://localhost:8300/api/health | tee /tmp/health.json || { docker logs aegis 2>&1 | tail -12 | cut -c1-260 | sed 's/^/::error::boot-log: /'; exit 1; }
           grep -q '"status":"ok"' /tmp/health.json
       - name: Non-root + image size sanity
         run: |
@@ -199,7 +199,7 @@ jobs:
           docker image ls aegisreview:ci --format '{{.Size}}'
       - name: Scan a file inside the container (engine works end-to-end)
         run: |
-          curl -sf -X POST http://localhost:8000/api/v1/scans/snippet \
+          curl -sf -X POST http://localhost:8300/api/v1/scans/snippet \
             -H 'Content-Type: application/json' \
             -d '{"code":"import os\ndef run(i):\n    os.system(i)\n","filename":"x.py"}' | tee /tmp/scan.json
           grep -q '"findings"' /tmp/scan.json
