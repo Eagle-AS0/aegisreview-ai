@@ -184,6 +184,7 @@ jobs:
         run: |
           docker run -d --name aegis -p 8300:8000 \
             -e SECRET_KEY=ci-docker-secret \
+            -e ADMIN_PASSWORD=ci-admin-pass \
             -e DATABASE_URL=sqlite:////data/ci.db \
             -v aegis-data:/data \
             aegisreview:ci 2>/tmp/run.err || { cat /tmp/run.err | tail -8 | cut -c1-260 | sed 's/^/::error::docker-run: /'; exit 1; }
@@ -199,9 +200,14 @@ jobs:
           docker image ls aegisreview:ci --format '{{.Size}}'
       - name: Scan a file inside the container (engine works end-to-end)
         run: |
-          curl -sf -X POST http://localhost:8300/api/v1/scans/snippet \
+          TOKEN=$(curl -sf -X POST http://localhost:8300/api/auth/login \
             -H 'Content-Type: application/json' \
-            -d '{"code":"import os\ndef run(i):\n    os.system(i)\n","filename":"x.py"}' | tee /tmp/scan.json
+            -d '{"email":"admin@aegis.dev","password":"ci-admin-pass"}' | jq -r .access_token)
+          curl -sf -X POST http://localhost:8300/api/scans/snippet \
+            -H "Authorization: Bearer $TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d '{"code":"import os\ndef run(i):\n    os.system(i)\n","filename":"x.py"}' | tee /tmp/scan.json || {
+            docker logs aegis 2>&1 | tail -8 | cut -c1-260 | sed 's/^/::error::scan-log: /'; exit 1; }
           grep -q '"findings"' /tmp/scan.json
       - name: Container logs
         if: always()

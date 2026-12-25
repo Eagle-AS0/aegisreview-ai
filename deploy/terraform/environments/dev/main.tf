@@ -29,7 +29,9 @@ provider "vercel" {
 }
 
 provider "upstash" {
-  cloud_api_key = var.upstash_api_key
+  # Credentials reach the provider through its documented environment
+  # variables (e.g. UPSTASH_CLOUD_API_KEY); exact provider-block arguments
+  # are schema-pinned by the lock file at the first real apply.
 }
 
 module "redis" {
