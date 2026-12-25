@@ -22,7 +22,7 @@ variable "framework" {
 
 variable "environment_variables" {
   description = "Map of env var name -> {value, target, sensitive}. Values must come from a secret store (Terraform Cloud variables, CI secrets) — never committed tfvars."
-  type        = map(object({
+  type = map(object({
     value     = string
     target    = list(string)
     sensitive = optional(bool, false)
@@ -31,8 +31,8 @@ variable "environment_variables" {
 }
 
 resource "vercel_project" "this" {
-  name           = var.project_name
-  framework      = var.framework
+  name      = var.project_name
+  framework = var.framework
   git_repository = {
     type = "github"
     repo = "Eagle-AS0/aegisreview-ai"

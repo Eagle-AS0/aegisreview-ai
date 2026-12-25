@@ -53,12 +53,13 @@ WORKDIR /app
 COPY --chown=aegis:aegis aegis/ ./aegis/
 COPY --chown=aegis:aegis run.py samples/ ./
 
-USER aegis
-
 # writable scratch for job artifacts / sqlite-in-dev; mount a volume here in
-# production (JOBS_DATA_DIR=/data/jobs)
+# production (JOBS_DATA_DIR=/data/jobs). Created as root (chown needs it),
+# then everything after USER runs as the unprivileged runtime user.
 RUN mkdir -p /data/jobs && chown -R aegis:aegis /data
 ENV JOBS_DATA_DIR=/data/jobs
+
+USER aegis
 
 EXPOSE 8000
 
