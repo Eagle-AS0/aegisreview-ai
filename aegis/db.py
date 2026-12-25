@@ -1157,21 +1157,69 @@ class TicketMessage(Base):
 
 
 # --------------------------------------------------------------------------- #
-# engine / session
+# engine / session — crash-proof initialization
 # --------------------------------------------------------------------------- #
-_connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(settings.DATABASE_URL, pool_pre_ping=True, connect_args=_connect_args)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+def _build_engine(url: str):
+    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    return create_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
-if settings.DATABASE_URL.startswith("sqlite"):
-    # SQLite disables FKs by default; the new tables rely on ON DELETE CASCADE.
-    from sqlalchemy import event
 
-    @event.listens_for(engine, "connect")
-    def _sqlite_foreign_keys(dbapi_conn, _record):  # pragma: no cover
-        cursor = dbapi_conn.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
+def _fallback_database_url() -> str:
+    # Serverless filesystems expose only the temp dir as writable; locally this
+    # keeps the fallback file out of the repo directory as well.
+    import tempfile
+
+    return f"sqlite:///{tempfile.gettempdir()}/aegis-fallback.db"
+
+
+def _redact(url: str) -> str:
+    import re
+
+    # never leak credentials into health output or logs
+    return re.sub(r"(://[^:@/]+:)[^@]+@", r"\1***@", url)
+
+
+def _init_engine() -> None:
+    """Build the engine; a broken DATABASE_URL must never take the app down.
+
+    Previously a malformed or unreachable database URL raised during module
+    import (syntax error in the URL, missing driver, wrong password, host
+    unreachable), which on serverless means the function dies before serving
+    anything: 500 FUNCTION_INVOCATION_FAILED on every route. Instead we probe
+    the connection once at import and, on failure, fall back to a writable
+    SQLite database, remember the sanitized reason, and let /api/health
+    report ``database_fallback`` — degraded and honestly labelled, not dead.
+    """
+    global engine, SessionLocal
+    settings.DATABASE_URL_FAILED = False
+    settings.DATABASE_URL_ERROR = ""
+    try:
+        engine = _build_engine(settings.DATABASE_URL)
+        SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+        if not settings.DATABASE_URL.startswith("sqlite"):
+            with engine.connect() as _conn:
+                _conn.exec_driver_sql("SELECT 1")
+    except Exception as exc:  # bad URL syntax, missing driver, auth, DNS, SSL
+        settings.DATABASE_URL_FAILED = True
+        settings.DATABASE_URL_ERROR = (
+            f"{type(exc).__name__} connecting to {_redact(settings.DATABASE_URL)}: "
+            f"{str(exc)[:140]}"
+        )
+        settings.DATABASE_URL = _fallback_database_url()
+        engine = _build_engine(settings.DATABASE_URL)
+        SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    if settings.DATABASE_URL.startswith("sqlite"):
+        # SQLite disables FKs by default; the new tables rely on ON DELETE CASCADE.
+        from sqlalchemy import event
+
+        @event.listens_for(engine, "connect")
+        def _sqlite_foreign_keys(dbapi_conn, _record):  # pragma: no cover
+            cursor = dbapi_conn.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+
+_init_engine()
 
 
 def _ensure_indexes() -> None:

@@ -113,6 +113,11 @@ so the switch is an owner action:
    `database_engine: "postgresql"`, `super_admin_exists: true` (after the
    bootstrap env step), and a full registration → project → scan flow must
    persist (rows visible in the Supabase Table Editor).
+   *Safety net:* since the crash-proof boot change, a malformed or
+   unreachable `DATABASE_URL` no longer 500s the whole deployment — the app
+   falls back to a writable SQLite database and `/api/health` reports
+   `database_fallback: true` with the sanitized connection error, so a bad
+   cutover is a visible warning, not an outage.
 5. **Rollback plan**: the previous DATABASE_URL value — switching the env var
    back and redeploying restores the previous database unchanged (no
    destructive step is involved in the cutover itself).

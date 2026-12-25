@@ -488,3 +488,57 @@ def test_models_and_manifest_agree():
     ondelete = {fk["column"]: fk["ondelete"] for fk in findings["foreign_keys"]}
     assert ondelete["scan_id"] == "CASCADE"
     assert ondelete["verified_by_id"] == "SET NULL"
+
+
+# --------------------------------------------------------------------------- #
+# crash-proof engine initialization (serverless 500 FUNCTION_INVOCATION_FAILED
+# guard): a malformed or unreachable DATABASE_URL must fall back to SQLite at
+# import instead of crashing the deployment.
+# --------------------------------------------------------------------------- #
+
+def _engine_state():
+    import aegis.db as dbmod
+    from aegis.config import settings
+    return (
+        dbmod, settings,
+        dbmod.engine, dbmod.SessionLocal,
+        settings.DATABASE_URL, settings.DATABASE_URL_FAILED, settings.DATABASE_URL_ERROR,
+    )
+
+
+def test_bad_database_url_falls_back_to_sqlite():
+    dbmod, settings, eng, sess, url, failed, err = _engine_state()
+    try:
+        settings.DATABASE_URL = (
+            "postgresql+psycopg2://postgres:[YOUR-PASSWORD]@db.invalid-host.example:5432/postgres"
+        )
+        dbmod._init_engine()
+        assert settings.DATABASE_URL_FAILED is True
+        assert settings.DATABASE_URL_ERROR, "the reason must be recorded"
+        # credentials never leak into the reported reason
+        assert "[YOUR-PASSWORD]" not in settings.DATABASE_URL_ERROR
+        assert "***@" in settings.DATABASE_URL_ERROR
+        # the deployment survives: engine is a writable SQLite fallback
+        assert dbmod.engine.url.get_backend_name() == "sqlite"
+        assert "aegis-fallback" in str(dbmod.engine.url)
+        with dbmod.engine.connect() as conn:
+            conn.exec_driver_sql("SELECT 1")
+    finally:
+        dbmod.engine, dbmod.SessionLocal = eng, sess
+        settings.DATABASE_URL, settings.DATABASE_URL_FAILED, settings.DATABASE_URL_ERROR = url, failed, err
+        dbmod._init_engine()
+
+
+def test_sqlite_database_url_needs_no_fallback():
+    dbmod, settings, eng, sess, url, failed, err = _engine_state()
+    try:
+        import tempfile
+        settings.DATABASE_URL = f"sqlite:///{tempfile.gettempdir()}/aegis-test-ok.db"
+        dbmod._init_engine()
+        assert settings.DATABASE_URL_FAILED is False
+        assert settings.DATABASE_URL_ERROR == ""
+        assert dbmod.engine.url.get_backend_name() == "sqlite"
+    finally:
+        dbmod.engine, dbmod.SessionLocal = eng, sess
+        settings.DATABASE_URL, settings.DATABASE_URL_FAILED, settings.DATABASE_URL_ERROR = url, failed, err
+        dbmod._init_engine()
