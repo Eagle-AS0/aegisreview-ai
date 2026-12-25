@@ -23,9 +23,9 @@ ENV PIP_NO_CACHE_DIR=1 \
 
 WORKDIR /build
 COPY requirements.txt ./
-RUN python -m venv /install \
- && /install/bin/pip install --upgrade pip \
- && /install/bin/pip install -r requirements.txt
+RUN python -m venv /opt/venv \
+ && /opt/venv/bin/pip install --upgrade pip \
+ && /opt/venv/bin/pip install -r requirements.txt
 
 # ---- stage 2: runtime — minimal, non-root ---------------------------------
 FROM python:3.11.11-slim-bookworm AS runtime
@@ -37,7 +37,8 @@ LABEL org.opencontainers.image.title="AegisReview AI" \
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    PATH="/opt/venv/bin:$PATH"
 
 # libpq5 keeps psycopg2-binary happy on slim images; no compilers, no build
 # toolchain in the runtime layer.
@@ -48,7 +49,7 @@ RUN apt-get update \
 # non-root user (fixed uid/gid for Kubernetes runAsUser / NFS mounts)
 RUN groupadd --gid 10001 aegis && useradd --uid 10001 --gid 10001 --no-create-home aegis
 
-COPY --from=builder /install /usr/local
+COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
 COPY --chown=aegis:aegis aegis/ ./aegis/
 COPY --chown=aegis:aegis run.py samples/ ./

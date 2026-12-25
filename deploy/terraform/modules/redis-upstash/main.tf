@@ -3,7 +3,7 @@
 terraform {
   required_providers {
     upstash = {
-      source  = "upstash/upstash"
+      source = "upstash/upstash"
       # CI validates against whatever the registry currently serves; the first
       # real apply pins exact versions in the (never-committed) lock file.
       version = ">= 1.0"
