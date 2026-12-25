@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 ##############################################################################
 # AegisReview AI — production image (multi-stage, non-root, healthchecked)
 #
@@ -58,14 +57,11 @@ USER aegis
 
 # writable scratch for job artifacts / sqlite-in-dev; mount a volume here in
 # production (JOBS_DATA_DIR=/data/jobs)
-RUN mkdir -p /data/jobs && chown aegis:aegis /data/jobs
+RUN mkdir -p /data/jobs && chown -R aegis:aegis /data
 ENV JOBS_DATA_DIR=/data/jobs
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request,sys; \
-r=urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4); \
-sys.exit(0 if r.status==200 else 1)" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status==200 else 1)"]
 
 CMD ["python", "-m", "uvicorn", "aegis.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

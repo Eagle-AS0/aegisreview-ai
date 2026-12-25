@@ -27,8 +27,8 @@ module "redis" {
 }
 
 module "vercel" {
-  source       = "../../modules/vercel-project"
-  project_name = "aegisreview-ai"
+  source                = "../../modules/vercel-project"
+  project_name          = "aegisreview-ai"
   environment_variables = {
     REDIS_URL = {
       value     = module.redis.redis_url

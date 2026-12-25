@@ -93,7 +93,7 @@ jobs:
           SUPER_ADMIN_PASSWORD: "Sup3r-Str0ng-Pass!"
           JOBS_DATA_DIR: "/tmp/jobs-artifacts"
         run: |
-          python -m uvicorn aegis.api.app:app --host 127.0.0.1 --port 8123 &
+          python -m uvicorn aegis.api.app:app --host 127.0.0.1 --port 8123 2>/tmp/uvicorn.log &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8123/api/health > /dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:8123/api/health | tee /tmp/health.json
           grep -q '"redis":"ok"' /tmp/health.json
@@ -139,16 +139,24 @@ jobs:
           SUPER_ADMIN_EMAIL: "owner@ci.dev"
           SUPER_ADMIN_PASSWORD: "Sup3r-Str0ng-Pass!"
         run: |
-          python -m uvicorn aegis.api.app:app --host 127.0.0.1 --port 8123 &
+          python -m uvicorn aegis.api.app:app --host 127.0.0.1 --port 8123 2>/tmp/uvicorn.log &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8123/api/health > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8123/api/health > /dev/null || { echo "::error::app did not become healthy in 30s"; tail -30 /tmp/uvicorn.log 2>/dev/null || true; exit 1; }
       - name: Seed fixtures
         env:
           BASE: "http://127.0.0.1:8123"
-        run: python tests/ui/seed_ci.py
+        run: |
+          python tests/ui/seed_ci.py > /tmp/seed.json
+          echo "SEED_JSON=$(cat /tmp/seed.json)" >> "$GITHUB_ENV"
       - name: App E2E harness (chat, tickets, labels, RBAC surfaces)
         env:
           BASE: "http://127.0.0.1:8123"
-        run: node tests/ui/assert_app_e2e.js
+        run: |
+          node tests/ui/assert_app_e2e.js 2>&1 | tee /tmp/app_e2e.log
+          test "${PIPESTATUS[0]}" -eq 0 || {
+            grep -iE "fail|error" /tmp/app_e2e.log | head -8 | cut -c1-280 | sed 's/^/::error::app-e2e: /'
+            exit 1
+          }
       - name: Landing/UI harness (public pages)
         env:
           BASE: "http://127.0.0.1:8123"
@@ -165,7 +173,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build (multi-stage, pinned)
-        run: docker build -t aegisreview:ci .
+        run: |
+          set -o pipefail
+          (docker build --progress=plain -t aegisreview:ci . 2>&1 | tee /tmp/build.log) \
+            || {
+              grep -iE "^#[0-9]+ .*ERROR|ERROR|error:|failed to" /tmp/build.log | tail -8 | cut -c1-260 | sed 's/^/::error::docker-build: /'
+              exit 1
+            }
       - name: Run container (SQLite, inline mode) and poll its own HEALTHCHECK
         run: |
           docker run -d --name aegis -p 8000:8000 \
@@ -206,7 +220,11 @@ jobs:
         with:
           terraform_version: "1.9.8"
       - name: Format check
-        run: terraform fmt -check -recursive
+        run: |
+          if ! terraform fmt -check -recursive; then
+            terraform fmt -recursive -diff | head -40 | cut -c1-260 | sed 's/^/::error::tf-fmt: /'
+            exit 1
+          fi
       - name: Validate (init without backend; no credentials needed)
         run: |
           for env in dev staging production; do
@@ -228,7 +246,11 @@ jobs:
             https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
           tar -xf /tmp/kubeconform.tar.gz -C /tmp && chmod +x /tmp/kubeconform
       - name: Validate (strict schemas)
-        run: /tmp/kubeconform -strict -ignore-missing-schemas deploy/kubernetes/
+        run: |
+          /tmp/kubeconform -strict -ignore-missing-schemas deploy/kubernetes/ || {
+            /tmp/kubeconform -strict -ignore-missing-schemas deploy/kubernetes/ 2>&1 | head -20 | cut -c1-260 | sed 's/^/::error::kubeconform: /'
+            exit 1
+          }
 
   # -------------------------------------------------------------------------- #
   deploy-checks:

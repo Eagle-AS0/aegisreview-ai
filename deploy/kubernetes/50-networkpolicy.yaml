@@ -36,15 +36,19 @@ spec:
   podSelector: {}
   policyTypes: ["Egress"]
   egress:
-    - to:                          # DNS
+    - to:                          # DNS resolvers anywhere
+        - ipBlock:
+            cidr: 0.0.0.0/0
       ports:
         - port: 53
           protocol: UDP
         - port: 53
           protocol: TCP
     - to:                          # Redis + Postgres inside the namespace
-      podSelector: {}
+        - podSelector: {}
     - to:                          # AI providers / GitHub clones over TLS
+        - ipBlock:
+            cidr: 0.0.0.0/0
       ports:
         - port: 443
           protocol: TCP
