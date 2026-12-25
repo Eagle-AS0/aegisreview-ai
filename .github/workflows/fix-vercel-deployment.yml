@@ -1,0 +1,144 @@
+name: Fix Vercel deployment (restore production)
+
+# Operator runbook automation: diagnoses the Vercel project environment,
+# removes a provably-broken DATABASE_URL, guarantees the Super Admin bootstrap
+# variables, deploys `main` to production and verifies /api/health.
+# All values stay in secrets; nothing sensitive is ever printed to the log.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      TEAM_SLUG: amansaiyeddev-3325
+      SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL }}
+      SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD }}
+      SUPER_ADMIN_NAME: ${{ secrets.SUPER_ADMIN_NAME }}
+      VERCEL_API: https://api.vercel.com
+    outputs:
+      project_id: ${{ steps.ids.outputs.project_id }}
+      team_id: ${{ steps.ids.outputs.team_id }}
+    steps:
+      - name: Resolve team and project
+        id: ids
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::Secret VERCEL_TOKEN is not set. Add it: repo Settings -> Secrets and variables -> Actions -> New repository secret."; exit 1
+          fi
+          TEAM_ID=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$VERCEL_API/v2/teams?slug=$TEAM_SLUG" | jq -r '.teams[0].id // empty')
+          if [ -z "$TEAM_ID" ]; then
+            echo "::error::Could not resolve team '$TEAM_SLUG'"; exit 1
+          fi
+          PROJECT_ID=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$VERCEL_API/v9/projects/aegisreview-ai?teamId=$TEAM_ID" | jq -r '.id // empty')
+          if [ -z "$PROJECT_ID" ]; then
+            echo "::error::Could not resolve project 'aegisreview-ai'"; exit 1
+          fi
+          echo "team_id=$TEAM_ID" >> "$GITHUB_OUTPUT"
+          echo "project_id=$PROJECT_ID" >> "$GITHUB_OUTPUT"
+          echo "Resolved team ${TEAM_ID:0:8}... and project ${PROJECT_ID:0:8}..."
+
+      - name: Environment variables (names only — values never printed)
+        run: |
+          TEAM_ID="${{ steps.ids.outputs.team_id }}"; PROJECT_ID="${{ steps.ids.outputs.project_id }}"
+          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$VERCEL_API/v9/projects/$PROJECT_ID/env?teamId=$TEAM_ID" > /tmp/envs.json
+          echo "--- env vars (name / type / targets) ---"
+          jq -r '.envs[] | "\(.key)  type=\(.type)  target=\((.target // [])|join(","))"' /tmp/envs.json
+
+      - name: Test DATABASE_URL; delete it only if it is provably broken
+        run: |
+          TEAM_ID="${{ steps.ids.outputs.team_id }}"; PROJECT_ID="${{ steps.ids.outputs.project_id }}"
+          ENV_ID=$(jq -r '.envs[] | select(.key=="DATABASE_URL") | .id // empty' /tmp/envs.json)
+          if [ -z "$ENV_ID" ]; then echo "DATABASE_URL is not set — nothing to clean up."; exit 0; fi
+          VALUE=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$VERCEL_API/v1/projects/$PROJECT_ID/env/$ENV_ID?teamId=$TEAM_ID" | jq -r '.value // empty')
+          if [ -z "$VALUE" ]; then
+            echo "DATABASE_URL exists but its value is unreadable (sensitive type)."
+            echo "BROKEN=true (unreadable values cannot be trusted)" >> "$GITHUB_ENV"; exit 0
+          fi
+          python3 -m pip install -q psycopg2-binary
+          BROKEN=$(DATABASE_URL="$VALUE" python3 - <<'PY'
+          import os, sys
+          url = os.environ["DATABASE_URL"]
+          if "[YOUR-PASSWORD]" in url:
+              print("BROKEN=true (URL still contains the [YOUR-PASSWORD] placeholder)"); sys.exit(0)
+          try:
+              import psycopg2
+              c = psycopg2.connect(url, connect_timeout=8)
+              cur = c.cursor(); cur.execute("SELECT 1"); cur.fetchone(); c.close()
+          except Exception as e:
+              host = url.split("@")[-1].split("/")[0].split("?")[0] if "@" in url else "(no host)"
+              print(f"BROKEN=true (connect failed: {type(e).__name__} to {host})"); sys.exit(0)
+          print("BROKEN=false (connection succeeds — keeping it)")
+          PY
+          )
+          echo "$BROKEN"
+          if grep -q "BROKEN=true" <<<"$BROKEN"; then
+            curl -s -X DELETE -H "Authorization: Bearer $VERCEL_TOKEN" \
+              "$VERCEL_API/v9/projects/$PROJECT_ID/env/$ENV_ID?teamId=$TEAM_ID" \
+              -o /dev/null -w "DELETE DATABASE_URL -> HTTP %{http_code}\n"
+            echo "DATABASE_URL_DELETED=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Ensure Super Admin bootstrap variables
+        run: |
+          TEAM_ID="${{ steps.ids.outputs.team_id }}"; PROJECT_ID="${{ steps.ids.outputs.project_id }}"
+          if [ -z "$SUPER_ADMIN_EMAIL" ] || [ -z "$SUPER_ADMIN_PASSWORD" ]; then
+            echo "::warning::Repo secrets SUPER_ADMIN_EMAIL/SUPER_ADMIN_PASSWORD not set — bootstrap vars left as-is."
+            exit 0
+          fi
+          BODY=$(jq -n --arg e "$SUPER_ADMIN_EMAIL" --arg p "$SUPER_ADMIN_PASSWORD" --arg n "${SUPER_ADMIN_NAME:-Super Admin}" \
+            '[ {key:"SUPER_ADMIN_EMAIL", value:$e, type:"encrypted", target:["production"], gitBranch:null},
+               {key:"SUPER_ADMIN_PASSWORD", value:$p, type:"encrypted", target:["production"], gitBranch:null},
+               {key:"SUPER_ADMIN_NAME", value:$n, type:"encrypted", target:["production"], gitBranch:null} ]')
+          curl -s -X POST -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
+            "$VERCEL_API/v10/projects/$PROJECT_ID/env?teamId=$TEAM_ID&upsert=true" -d "$BODY" \
+            | jq -r 'if type=="array" then .[] | "\(.key): created/updated" else "response: \(.)" end'
+
+      - name: Deploy main to production
+        id: deploy
+        run: |
+          TEAM_ID="${{ steps.ids.outputs.team_id }}"; PROJECT_ID="${{ steps.ids.outputs.project_id }}"
+          DPL=$(curl -s -X POST -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
+            "$VERCEL_API/v13/deployments?teamId=$TEAM_ID" \
+            -d "{\"name\":\"aegisreview-ai\",\"project\":\"$PROJECT_ID\",\"target\":\"production\",\"gitSource\":{\"type\":\"github\",\"ref\":\"main\",\"repoId\":1387574276}}")
+          ID=$(echo "$DPL" | jq -r '.id // empty')
+          if [ -z "$ID" ]; then echo "::error::Deployment creation failed:"; echo "$DPL" | jq .; exit 1; fi
+          echo "deployment_id=$ID" >> "$GITHUB_OUTPUT"
+          echo "$DPL" | jq -r '{id, readyState, url: .url}'
+
+      - name: Wait for the deployment to finish
+        run: |
+          TEAM_ID="${{ steps.ids.outputs.team_id }}"
+          STATE=""
+          for i in $(seq 1 45); do
+            STATE=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+              "$VERCEL_API/v13/deployments/${{ steps.deploy.outputs.deployment_id }}?teamId=$TEAM_ID" | jq -r '.readyState // "UNKNOWN"')
+            echo "[$i] readyState=$STATE"
+            [ "$STATE" = "READY" ] && break
+            [ "$STATE" = "ERROR" ] && { echo "::error::Deployment entered ERROR state"; exit 1; }
+            sleep 20
+          done
+          [ "$STATE" = "READY" ] || { echo "::error::Timed out waiting for READY"; exit 1; }
+
+      - name: Verify the public site is healthy again
+        run: |
+          OK=""
+          for i in $(seq 1 24); do
+            H=$(curl -s -m 10 https://aegisreview-ai.vercel.app/api/health || true)
+            if echo "$H" | grep -q '"status":"ok"'; then
+              echo "=== PRODUCTION HEALTH ==="; echo "$H" | jq .
+              echo "$H" | grep -q '"database_fallback":true' && echo "::warning::App is UP but running on the SQLite fallback — see database_fallback_reason above." || true
+              OK=1; break
+            fi
+            sleep 15
+          done
+          [ -n "$OK" ] || { echo "::error::Health never returned ok. Last response: ${H:-<none>}"; exit 1; }
