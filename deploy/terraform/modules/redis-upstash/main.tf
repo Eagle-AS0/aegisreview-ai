@@ -1,14 +1,14 @@
 # Upstash Redis — the job queue + rate-limit store for AegisReview AI.
 # Provisioned as managed infrastructure; the app connects with REDIS_URL.
 #
-# Schema matches the current upstash/upstash provider
-# (upstash_redis_database): database_name / platform / tls / eviction are
-# the supported arguments; region is deprecated in favour of platform.
+# Schema matches the released upstash/upstash provider (v2.x,
+# upstash_redis_database): database_name and region are required, tls and
+# eviction optional; platform exists only on the unreleased main branch.
 terraform {
   required_providers {
     upstash = {
-      # CI validates against whatever the registry currently serves; the
-      # first real apply pins exact versions in the never-committed lock file.
+      # CI validates against the latest registry release; the first real
+      # apply pins the exact version in the never-committed lock file.
       source  = "upstash/upstash"
       version = ">= 1.0"
     }
@@ -20,10 +20,9 @@ variable "name" {
   type        = string
 }
 
-variable "platform" {
-  description = "Cloud provider of the database: `aws` or `gcp` (Upstash global regions)."
+variable "region" {
+  description = "Upstash region slug close to the deployment (e.g. eu-central1, us-east1)."
   type        = string
-  default     = "aws"
 }
 
 variable "eviction" {
@@ -34,14 +33,14 @@ variable "eviction" {
 
 resource "upstash_redis_database" "this" {
   database_name = var.name
-  platform      = var.platform
+  region        = var.region
   tls           = true
   eviction      = var.eviction
 }
 
 output "redis_url" {
   description = "Connection URL for REDIS_URL (rediss:// TLS). Secret material arrives via the Upstash provider; still inject through a secret store, not plaintext tfvars."
-  value       = "rediss://default:${upstash_redis_database.this.password}@${upstash_redis_database.this.endpoint}"
+  value       = "rediss://default:${upstash_redis_database.this.password}@${upstash_redis_database.this.endpoint}:${upstash_redis_database.this.port}"
   sensitive   = true
 }
 
