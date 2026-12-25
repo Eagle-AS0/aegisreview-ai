@@ -1,5 +1,5 @@
 -- =========================================================================== --
--- AegisReview — migration 20261225000002: projects, scans, findings, artifacts
+-- AegisReview — migration 20261225135145: projects, scans, findings, artifacts
 --
 -- Mirrors aegis/db.py: Project, Scan, Finding, ProjectFile, Report,
 -- ProjectHealthScore, ScanJob. Scan jobs carry the queue state (the DB — never

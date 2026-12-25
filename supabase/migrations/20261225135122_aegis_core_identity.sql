@@ -1,5 +1,5 @@
 -- =========================================================================== --
--- AegisReview — migration 20261225000001: core identity & auth tables
+-- AegisReview — migration 20261225135122: core identity & auth tables
 --
 -- Mirrors the SQLAlchemy models in aegis/db.py exactly (User, UserIdentity,
 -- DeveloperRequest, PasswordResetToken, OAuthCode) so that a database built

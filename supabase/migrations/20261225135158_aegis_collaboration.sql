@@ -1,5 +1,5 @@
 -- =========================================================================== --
--- AegisReview — migration 20261225000003: human review collaboration
+-- AegisReview — migration 20261225135158: human review collaboration
 --
 -- Mirrors aegis/db.py: ReviewRequest, FindingVerification, ReviewMessage,
 -- ProjectMessage. This is the platform's core differentiator — Layer C human

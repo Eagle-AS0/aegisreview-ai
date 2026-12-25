@@ -1,5 +1,5 @@
 -- =========================================================================== --
--- AegisReview — migration 20261225000005: AI (bring-your-own-key) integration
+-- AegisReview — migration 20261225135238: AI (bring-your-own-key) integration
 --
 -- Mirrors aegis/db.py: UserAIProviderConfig, AIConnectionTest,
 -- AIRecommendation.

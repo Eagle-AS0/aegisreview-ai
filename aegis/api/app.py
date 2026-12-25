@@ -3928,6 +3928,10 @@ def health(db: Db):
         "engine": ENGINE_VERSION,
         "rules": len(RULES),
         "database_engine": database_engine,
+        "database_fallback": bool(settings.DATABASE_URL_FAILED),
+        "database_fallback_reason": (
+            settings.DATABASE_URL_ERROR if settings.DATABASE_URL_FAILED else ""
+        ),
         "redis": redis_state,
         "background_jobs": jobs_state,
         "admin_exists": admin_exists,

@@ -1,5 +1,5 @@
 -- =========================================================================== --
--- AegisReview — migration 20261225000004: support, notifications, platform
+-- AegisReview — migration 20261225135226: support, notifications, platform
 --
 -- Mirrors aegis/db.py: SupportTicket, TicketMessage, SystemNotification,
 -- SystemLog, SupportedLanguage, ApiKey, ApiRequestLog.

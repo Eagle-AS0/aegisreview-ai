@@ -1,5 +1,5 @@
 -- =========================================================================== --
--- AegisReview — migration 20261225000010: index-name alignment
+-- AegisReview — migration 20261225140246: index-name alignment
 --
 -- Repair migration found by schema-parity checking: six indexes were created
 -- with shortened names (and ticket_messages lacked its created_at index)

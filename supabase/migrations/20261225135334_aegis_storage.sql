@@ -1,5 +1,5 @@
 -- =========================================================================== --
--- AegisReview — migration 20261225000008: private storage buckets + policies
+-- AegisReview — migration 20261225135334: private storage buckets + policies
 --
 -- Four PRIVATE buckets, created up-front so the application (or an operator)
 -- can adopt object storage without a schema change. Current application

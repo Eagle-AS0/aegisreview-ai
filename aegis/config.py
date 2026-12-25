@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     # sqlite default is absolute because serverless runtimes can change cwd
     # between import-time bootstrap and request handling.
     DATABASE_URL: str = ""
+    # Crash-proof boot flags (set by aegis.db::_init_engine): when the
+    # configured DATABASE_URL is malformed or unreachable, the app falls back
+    # to a writable SQLite database instead of crashing at import (which
+    # serverless renders as 500 FUNCTION_INVOCATION_FAILED on every route).
+    # /api/health reports database_fallback=true + the sanitized reason.
+    DATABASE_URL_FAILED: bool = False
+    DATABASE_URL_ERROR: str = ""
     SECRET_KEY: str = ""          # generated per-process if unset (dev only)
     ACCESS_TOKEN_MINUTES: int = 720
     REFRESH_TOKEN_DAYS: int = 14

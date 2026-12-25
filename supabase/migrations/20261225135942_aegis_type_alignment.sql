@@ -1,5 +1,5 @@
 -- =========================================================================== --
--- AegisReview — migration 20261225000009: FK column type alignment
+-- AegisReview — migration 20261225135942: FK column type alignment
 --
 -- Repair migration found by scripts/schema_manifest.py parity checking: 37
 -- foreign-key columns were created as unbounded VARCHAR, while the SQLAlchemy
