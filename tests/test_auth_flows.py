@@ -8,8 +8,6 @@ docs/11-auth-setup.md and verified with live credentials there.
 
 from __future__ import annotations
 
-import time
-from datetime import timedelta
 
 from fastapi.testclient import TestClient
 
@@ -17,7 +15,7 @@ from aegis.api import oauth as oauth_mod
 from aegis.api.app import app
 from aegis.config import settings
 from aegis.db import SessionLocal, User, UserIdentity
-from aegis.security import create_token, hash_password, verify_password
+from aegis.security import hash_password, verify_password
 
 client = TestClient(app)
 
@@ -147,7 +145,7 @@ def test_callback_creates_user_role_user_and_exchanges(monkeypatch):
 def test_existing_user_links_by_email_without_duplicate(monkeypatch):
     """The demo user signing in with Google under the same email must land on
     the SAME account — no second row, password login still intact."""
-    before = client.get("/api/auth/oauth/providers").status_code  # sanity
+    client.get("/api/auth/oauth/providers")  # sanity: auth surface reachable
     _run_callback(monkeypatch, identity=_fake_identity(
         sub="g-sub-demo", email="demo@aegis.dev", name="Demo User"))
 
@@ -181,10 +179,8 @@ def test_repeat_social_login_maps_to_same_user(monkeypatch):
 
 
 def test_callback_state_replay_is_rejected(monkeypatch):
-    loc = _run_callback(monkeypatch)
+    _run_callback(monkeypatch)
     # replaying the same state AFTER the cookie was cleared must fail
-    from urllib.parse import parse_qs, urlparse
-    state = parse_qs(urlparse(loc).query).get("state", ["x"])[0]
     r = client.get(
         "/api/auth/oauth/google/callback?code=abc&state=whatever",
         follow_redirects=False,

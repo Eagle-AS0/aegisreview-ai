@@ -14,3 +14,6 @@ bcrypt==4.2.1
 python-multipart==0.0.34
 psycopg2-binary==2.9.10 ; platform_system != "Darwin"
 dulwich==1.2.22
+# Redis: background scan-job queue + distributed rate limits (optional at runtime
+# — REDIS_URL unset keeps the serverless deployment fully in-process)
+redis==8.2.1

@@ -1,5 +1,4 @@
 import random
-from datetime import datetime
 
 class User:
     def __init__(self, **kwargs):

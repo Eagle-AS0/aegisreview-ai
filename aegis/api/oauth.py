@@ -331,6 +331,16 @@ def find_or_create_user(provider: str, ident: dict[str, Any]) -> User:
                 f"{PROVIDERS[provider]['label']} did not return an email address for this "
                 "account, and this account is not linked yet."
             )
+        # Auto-linking by e-mail is only safe when the PROVIDER has verified
+        # that address (every fetch_identity path enforces this; this check is
+        # defense-in-depth against future providers). An unverified provider
+        # e-mail must never attach to an existing account — that would be an
+        # account-takeover vector.
+        if not ident.get("email_verified", False):
+            raise OAuthError(
+                f"{PROVIDERS[provider]['label']} has not verified this e-mail address. "
+                "Verify it with the provider, then sign in again."
+            )
         user = db.execute(
             select(User).where(func.lower(User.email) == email)
         ).scalar_one_or_none()

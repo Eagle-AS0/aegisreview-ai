@@ -2,6 +2,23 @@
 
 All notable changes. Format based on Keep a Changelog; versions are the deployed `VERSION` in `aegis/config.py`.
 
+## [2.5.0] — 2026-12-24 (§16 infrastructure round)
+
+### Added
+- Background scan jobs (§D): Redis-backed queue with per-job claims, retries w/ backoff, dead-lettering, crash reconciliation and retention; `scan_jobs` table (DB = source of truth); `/api/scans/jobs`, `/api/jobs`, `/api/jobs/{id}`, `/api/jobs/status`; SPA queued-upload flow with progress polling; `python -m aegis.worker`.
+- Redis rate limiting (§D): login/repo/AI/v1 buckets move to atomic INCR/EXPIRE windows with in-memory fallback when Redis is absent.
+- Observability (§H): X-Request-ID middleware, structured JSON logs (`LOG_FORMAT=json`), Prometheus `/api/metrics`, DB/Redis/job health in `/api/health`.
+- Docker (§A): multi-stage non-root healthchecked image, `.dockerignore`, Docker Compose dev/integration stack (api/worker/redis/postgres).
+- Kubernetes (§B): validated manifests — namespace, configmap/secret template, API+worker deployments with probes/rolling updates, Service, Ingress, HPA, NetworkPolicy, artifact PVC.
+- Terraform (§C): reusable modules (Upstash Redis, Vercel project) + dev/staging/production roots; fmt+validate in CI; remote-state and credential rules.
+- CI/CD (§I): nine-stage pipeline — lint, tests, security/advisory scans, real-Redis jobs E2E, frontend jsdom E2E, Docker build+smoke, terraform validate, kubeconform, deploy checks.
+- OAuth tests (§E): 14 checks — CSRF, cancellation, linking/dedup, anti-takeover (unverified e-mail refused), role safety (never elevated by profile claims), single-use exchange.
+- RBAC matrix test (§F): 12 capability×role assertions via real HTTP — CI fails if code and matrix diverge.
+- System design docs (§G): 8 documents + 10 Mermaid diagrams; operations guides (DOCKER, REDIS_ARCHITECTURE, OAUTH_CONFIGURATION, ENVIRONMENT_VARIABLES, CICD, KUBERNETES, TERRAFORM, INFRASTRUCTURE status).
+
+### Fixed
+- Unused variable flagged in engine evidence builder (`analyzer.py`) and two stale test locals (ruff F-errors now gated in CI).
+
 ## [2.4.0] — 2026-12-24 (complete functional audit round)
 
 ### Fixed

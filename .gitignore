@@ -16,3 +16,18 @@ reports/
 ui_evidence*/
 .cache/
 .arena/
+
+# Terraform state & credential hygiene (docs/terraform/README.md)
+*.tfstate
+*.tfstate.*
+*.auto.tfvars
+deploy/terraform/.terraform/
+deploy/terraform/.terraform.lock.hcl
+.terraform/
+crash.log
+
+# Node (jsdom test harness installed locally, versions pinned in CI)
+node_modules/
+
+# Local runtime artifacts
+job_artifacts/

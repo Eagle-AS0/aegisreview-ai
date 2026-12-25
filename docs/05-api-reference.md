@@ -56,6 +56,10 @@ Legend — **Access**: who may call it (server-enforced).
 | `GET /api/projects/{id}/messages` | owner / assigned Developer / platform admin (others 404) | Project chat thread; stamps `read_at` on received messages |
 | `POST /api/projects/{id}/messages` | same participants | Post to project chat (empty body → 422) |
 | `GET /api/chat/unread` | role-scoped | Unread chat counts per project + total |
+| `GET /api/jobs/status` | public | Whether background jobs are enabled + queue depths |
+| `POST /api/scans/jobs` | auth (409 unless queued mode) | Upload ZIP → queued scan job (202) |
+| `GET /api/jobs` / `GET /api/jobs/{id}` | owner / admin (strangers 404) | Job status incl. attempts, error, heartbeat age |
+| `GET /api/metrics` | admin | Prometheus text format (HTTP/job counters + latency) |
 | `POST /api/reviews/{id}/status` | role-checked per status | Fix-loop statuses; invalid transition → 409, wrong role → 403 |
 | `GET /api/projects` | auth | List visible projects (developer: assigned only) |
 | `PATCH /api/projects/{id}` | **admin only** | Update name **or assign** (`assigned_to_id`, `null` to unassign) |

@@ -419,7 +419,7 @@ def _find_taint_evidence(
             m = _ASSIGN.match(line)
             if not m:
                 continue
-            var, rhs = m.group(1), m.group(2)
+            var = m.group(1)  # rhs unused: only the assigned var reaching the sink matters
             # the tainted value must actually reach the sink
             if not re.search(rf"\b{re.escape(var)}\b", sink_raw):
                 continue

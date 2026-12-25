@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import hashlib
 from functools import lru_cache
 import json
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -41,9 +42,9 @@ from ..db import (
     ApiKey,
     ApiRequestLog,
     Report,
-    RolePermission,
     ROLE_PERMISSIONS,
     Scan,
+    ScanJob,
     ScanStatus,
     SessionLocal,
     SupportedLanguage,
@@ -59,10 +60,8 @@ from ..db import (
     TicketStatus,
     TICKET_CATEGORIES,
     User,
-    UserAIProviderConfig,
     UserRole,
     DEFAULT_PLATFORM_SETTINGS,
-    get_setting,
     init_db,
     permissions_for_role,
     set_setting,
@@ -71,6 +70,10 @@ from ..db import (
 from .. import ai as ai_module
 from .. import byok as byok_service
 from .. import reviews as review_service
+from .. import ratelimit as rl
+from .. import redis_client as redis_client_module
+from .. import jobs as jobs_queue
+from .. import metrics as app_metrics
 from .. import crypto as crypto_module
 from .. import providers as provider_registry
 from ..engine import rules as rule_registry
@@ -85,7 +88,6 @@ from ..security import (
     CurrentUser,
     Db,
     OptionalUser,
-    StaffUser,
     SuperAdminUser,
     SupportUser,
     access_token,
@@ -172,8 +174,32 @@ def bootstrap() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     bootstrap()
+    if settings.LOG_FORMAT == "json":
+        import json as _json
+
+        class _JsonFormatter(logging.Formatter):
+            def format(self, record: logging.LogRecord) -> str:
+                payload = {
+                    "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(record.created)),
+                    "level": record.levelname,
+                    "logger": record.name,
+                    "message": record.getMessage(),
+                }
+                if record.exc_info:
+                    payload["exc"] = self.formatException(record.exc_info)
+                return _json.dumps(payload)
+
+        handler = logging.StreamHandler()
+        handler.setFormatter(_JsonFormatter())
+        logging.getLogger().handlers = [handler]
+        for name in ("aegis.api", "uvicorn.access", "uvicorn.error", "aegis.jobs", "aegis.redis"):
+            lg = logging.getLogger(name)
+            lg.handlers = [handler]
+            lg.propagate = False
     yield
 
+
+logger = logging.getLogger("aegis.api")
 
 app = FastAPI(
     title=f"{settings.PROJECT_NAME} API",
@@ -201,6 +227,39 @@ from .oauth import router as oauth_router  # noqa: E402
 
 app.include_router(oauth_router)
 app.include_router(auth_email_router)
+
+
+@app.middleware("http")
+async def observability(request: Request, call_next):
+    """Request-ID + structured access log + latency metrics.
+
+    Every response carries X-Request-ID (inbound value echoed, else a fresh
+    id) so a user-reported problem maps to exactly one log line. The log line
+    contains method, route template, status and duration — never URLs with
+    query strings, tokens, keys or payloads.
+    """
+    request_id = request.headers.get("x-request-id") or new_id()
+    started = time.perf_counter()
+    request.state.request_id = request_id
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.exception("unhandled error on %s %s [rid=%s]",
+                         request.method, request.url.path, request_id)
+        app_metrics.incr("aegis_http_errors_total", method=request.method)
+        raise
+    duration = time.perf_counter() - started
+    response.headers["X-Request-ID"] = request_id
+    route = request.scope.get("route")
+    template = getattr(route, "path", None) or app_metrics.route_template(request.url.path)
+    app_metrics.incr("aegis_http_requests_total",
+                     method=request.method, route=template, status=str(response.status_code))
+    app_metrics.observe_latency("aegis_http_request_duration_seconds", duration,
+                                route=template)
+    if request.url.path.startswith("/api"):
+        logger.info("%s %s -> %s %.1fms [rid=%s]", request.method, template,
+                    response.status_code, duration * 1000, request_id)
+    return response
 
 
 @app.middleware("http")
@@ -598,20 +657,22 @@ _LOGIN_MAX_FAILURES = 10
 
 
 def _login_blocked(key: tuple[str, str]) -> bool:
-    now = time.time()
-    stamps = [t for t in _login_failures.get(key, []) if now - t < _LOGIN_WINDOW]
-    _login_failures[key] = stamps
-    return len(stamps) >= _LOGIN_MAX_FAILURES
+    """True once an (ip, email) pair has exhausted its failure budget.
+
+    Counting runs through aegis.ratelimit: Redis INCR/EXPIRE in production
+    (correct across serverless instances), in-memory fallback locally.
+    """
+    ip, email = key
+    return rl.current("login_fail", f"{ip}:{email}", _LOGIN_WINDOW) >= _LOGIN_MAX_FAILURES
 
 
 def _record_login_failure(key: tuple[str, str]) -> None:
-    if len(_login_failures) > 5000:  # bound memory under credential-stuffing spray
-        _login_failures.clear()
-    _login_failures.setdefault(key, []).append(time.time())
+    ip, email = key
+    rl.hit("login_fail", f"{ip}:{email}", _LOGIN_MAX_FAILURES, _LOGIN_WINDOW)
 
 
 def _clear_login_failures(key: tuple[str, str]) -> None:
-    _login_failures.pop(key, None)
+    pass  # windowed counters expire on their own; success simply stops counting
 
 
 @app.post("/api/auth/login", response_model=TokenOut, tags=["auth"])
@@ -794,15 +855,11 @@ _repo_calls: dict[str, list[float]] = {}
 
 
 def _throttle_repo(user_id: str) -> None:
-    now = time.time()
-    calls = [t for t in _repo_calls.get(user_id, []) if now - t < 3600]
-    if len(calls) >= _REPO_HOURLY_LIMIT:
+    if not rl.hit("repo_scan", user_id, _REPO_HOURLY_LIMIT, 3600):
         raise HTTPException(
             429,
             f"Repository scan limit reached ({_REPO_HOURLY_LIMIT}/hour). Try again later.",
         )
-    calls.append(now)
-    _repo_calls[user_id] = calls
 
 
 @app.post("/api/scans/repo", response_model=ScanDetail, tags=["scans"])
@@ -1194,6 +1251,137 @@ def update_ticket_status(ticket_id: str, payload: TicketStatusIn, db: Db,
     return ticket_out(t)
 
 
+
+
+# --------------------------------------------------------------------------- #
+# background scan jobs (Redis queue + worker; DB is the source of truth)
+# --------------------------------------------------------------------------- #
+@app.get("/api/jobs/status", tags=["jobs"])
+def jobs_enabled_status():
+    """Whether background jobs are enabled on this deployment.
+
+    The SPA reads this once and switches the upload flow between the queued
+    path (POST /api/scans/jobs + polling) and inline scanning — no fake
+    progress bars, ever.
+    """
+    return {
+        "background_jobs": jobs_queue.enabled(),
+        "queue": jobs_queue.queue_depths() if jobs_queue.enabled() else None,
+    }
+
+
+@app.post("/api/scans/jobs", status_code=202, tags=["jobs"])
+async def scan_upload_job(
+    db: Db,
+    user: CurrentUser,
+    request: Request,
+    file: UploadFile = File(...),
+    project_id: str | None = Form(default=None),
+    include_tests: bool = Form(default=False),
+):
+    """Queue a ZIP upload for background scanning (master-prompt §D workflow).
+
+    1. validate + safely extract the archive (same guards as inline upload);
+    2. store the artifact under JOBS_DATA_DIR (deleted after completion);
+    3. persist a ``scan_jobs`` row (database = source of truth);
+    4. push the job onto the Redis queue for a worker.
+
+    Returns 202 with the job id; progress via ``GET /api/jobs/{id}``.
+    """
+    if not jobs_queue.enabled():
+        raise HTTPException(409, "Background jobs are not enabled on this deployment.")
+    if project_id:
+        owned_project(db, project_id, user)
+    name = (file.filename or "upload.zip").split("/")[-1]
+    if not name.lower().endswith(".zip"):
+        raise HTTPException(422, "Background scanning accepts .zip project archives only.")
+    data = await file.read()
+    limit = settings.MAX_UPLOAD_MB * 1024 * 1024 * 10
+    if len(data) > limit:
+        raise HTTPException(413, f"Archive exceeds the {limit // (1024*1024)} MB limit")
+    if not zipfile.is_zipfile(io.BytesIO(data)):
+        raise HTTPException(400, "That file is not a valid ZIP archive.")
+
+    import json as _json
+    job = ScanJob(
+        kind="upload_zip", status="queued", owner_id=user.id, project_id=project_id,
+        target=name, payload=_json.dumps({"include_tests": include_tests}),
+        max_attempts=settings.JOB_MAX_ATTEMPTS,
+    )
+    db.add(job)
+    db.commit()
+
+    # extract under the job's own artifact directory (worker reads it later)
+    artifact_root = jobs_queue.data_dir() / job.id
+    artifact_root.mkdir(parents=True, exist_ok=True)
+    extracted = 0
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        for member in zf.infolist():
+            target = (artifact_root / member.filename).resolve()
+            if not str(target).startswith(str(artifact_root.resolve())):
+                continue  # zip-slip guard
+            if member.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if member.file_size > settings.MAX_REPO_MB * 1024 * 1024:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(member) as src, open(target, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            extracted += 1
+    if extracted == 0:
+        db.delete(job)
+        db.commit()
+        shutil.rmtree(artifact_root, ignore_errors=True)
+        raise HTTPException(400, "The archive contains no scannable files.")
+
+    job.artifact_path = str(artifact_root)
+    db.commit()
+    jobs_queue.enqueue(db, job)
+    log_action(db, user, "scan.job_queued", f"Queued background scan of {name}", request)
+    db.commit()
+    return jobs_queue.job_out(job)
+
+
+@app.get("/api/jobs", tags=["jobs"])
+def list_my_jobs(db: Db, user: CurrentUser):
+    """The caller's background jobs, newest first (users see only their own)."""
+    rows = (
+        db.query(ScanJob)
+        .filter(ScanJob.owner_id == user.id)
+        .order_by(ScanJob.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    return {"jobs": [jobs_queue.job_out(j) for j in rows]}
+
+
+@app.get("/api/jobs/{job_id}", tags=["jobs"])
+def get_scan_job(job_id: str, db: Db, user: CurrentUser):
+    """Job status. Owner or platform admin; strangers get 404 (existence hidden)."""
+    job = db.get(ScanJob, job_id)
+    if job is None or (job.owner_id != user.id and user.role not in (UserRole.ADMIN, UserRole.SUPER_ADMIN)):
+        raise HTTPException(404, "Job not found")
+    out = jobs_queue.job_out(job)
+    out["heartbeat_age_s"] = (
+        max(0, int(utcnow().timestamp() - job.heartbeat_at.timestamp()))
+        if job.heartbeat_at else None
+    )
+    return out
+
+
+@app.get("/api/metrics", tags=["meta"])
+def prometheus_metrics(user: CurrentUser):
+    """Prometheus exposition format (admin-scoped — scrape with a token).
+
+    Counters and latency histograms for HTTP requests, background jobs and
+    AI outcomes. Labels carry route templates only, never URLs or payloads.
+    """
+    if user.role not in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
+        raise HTTPException(403, "Metrics are available to platform administrators only.")
+    return Response(app_metrics.render(), media_type="text/plain; version=0.0.4")
+
+
 # --------------------------------------------------------------------------- #
 # versioned customer API (/api/v1) — API-key or JWT auth, usage-tracked
 # --------------------------------------------------------------------------- #
@@ -1239,14 +1427,10 @@ def _authenticate_v1(request: Request, db: Db) -> tuple[User, ApiKey | None]:
 def _throttle_v1(user: User, key: ApiKey | None) -> None:
     """Per-credential hourly cap on scan creation (expensive operations)."""
     throttle_key = key.id if key is not None else f"jwt:{user.id}"
-    now = time.time()
-    calls = [t for t in _api_key_calls.get(throttle_key, []) if now - t < 3600]
-    _api_key_calls[throttle_key] = calls
-    if len(calls) >= _API_KEY_HOURLY_LIMIT:
+    if not rl.hit("v1_scan", throttle_key, _API_KEY_HOURLY_LIMIT, 3600):
         raise HTTPException(
             429, f"API hourly limit reached ({_API_KEY_HOURLY_LIMIT}/hour) for this credential."
         )
-    calls.append(now)
 
 
 def _log_v1(db, user, key, request, action, scan_id=None, status=200) -> None:
@@ -1573,14 +1757,10 @@ _ai_calls: dict[str, list[float]] = {}
 _ai_test_calls: dict[str, list[float]] = {}
 
 
-def _throttle(bucket: dict[str, list[float]], user_id: str, limit: int, label: str) -> None:
-    """Simple per-user hourly throttle for provider calls made with a user's key."""
-    now = time.time()
-    calls = [t for t in bucket.get(user_id, []) if now - t < 3600]
-    if len(calls) >= limit:
+def _throttle(bucket: str, user_id: str, limit: int, label: str) -> None:
+    """Per-user hourly throttle for provider calls made with a user's key."""
+    if not rl.hit(f"ai_{bucket}", user_id, limit, 3600):
         raise HTTPException(429, f"{label} limit reached ({limit}/hour). Please try again later.")
-    calls.append(now)
-    bucket[user_id] = calls
 
 
 @app.get("/api/ai/status", tags=["ai"])
@@ -1729,7 +1909,7 @@ def test_ai_provider_connection(payload: AIProviderTestIn, db: Db, request: Requ
     "Connected" is returned only when the provider answered a real authenticated
     request with 2xx. The key never appears in the response or the log.
     """
-    _throttle(_ai_test_calls, user.id, _AI_TEST_HOURLY_LIMIT, "Connection test")
+    _throttle("test", user.id, _AI_TEST_HOURLY_LIMIT, "Connection test")
 
     cfg = byok_service.get_config(db, user.id)
     provider = (payload.provider or (cfg.provider if cfg else "") or "").strip()
@@ -1801,7 +1981,7 @@ def run_ai_review(scan_id: str, payload: AIReviewIn, db: Db,
             "Explicit consent is required: scan-derived data would be sent to your AI provider.",
         )
 
-    _throttle(_ai_calls, user.id, _AI_HOURLY_LIMIT, "AI review")
+    _throttle("review", user.id, _AI_HOURLY_LIMIT, "AI review")
 
     try:
         credentials = byok_service.credentials_for_user(db, user)
@@ -3421,12 +3601,29 @@ def health(db: Db):
             database_engine = db.bind.dialect.name
     except Exception:
         pass  # health stays up even if the DB is briefly unreachable
+    redis_state = "disabled"
+    if settings.REDIS_URL:
+        try:
+            r = redis_client_module.client()
+            redis_state = "ok" if r is not None else "error"
+            if r is not None:
+                r.ping()
+        except Exception:
+            redis_state = "error"
+    jobs_state: dict = {"enabled": False}
+    try:
+        jobs_state = {"enabled": bool(settings.REDIS_URL) and redis_state == "ok",
+                      **jobs_queue.queue_depths()}
+    except Exception:
+        pass
     return {
         "status": "ok",
         "version": settings.VERSION,
         "engine": ENGINE_VERSION,
         "rules": len(RULES),
         "database_engine": database_engine,
+        "redis": redis_state,
+        "background_jobs": jobs_state,
         "admin_exists": admin_exists,
         "super_admin_exists": super_admin_exists,
         "bootstrap_configured": bool((settings.ADMIN_PASSWORD or "").strip()),

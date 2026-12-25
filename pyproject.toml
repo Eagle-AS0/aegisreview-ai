@@ -45,3 +45,11 @@ aegis = ["static/**/*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = [".cache", "deploy"]
+
+[tool.ruff.lint]
+# conservative gate: real errors (pyflakes) + syntax errors — style stays human
+select = ["F", "E9"]

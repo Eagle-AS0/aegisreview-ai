@@ -1,0 +1,54 @@
+# Default-deny ingress into the namespace; explicit allow only where traffic
+# is expected. Egress to Redis/Postgres/DNS plus HTTPS (provider calls).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: aegis
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-to-api
+  namespace: aegis
+spec:
+  podSelector:
+    matchLabels:
+      app: aegis-api
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              ingress: "true"     # label your ingress controller's namespace accordingly
+      ports:
+        - port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aegis-egress
+  namespace: aegis
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:                          # DNS resolvers anywhere
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:                          # Redis + Postgres inside the namespace
+        - podSelector: {}
+    - to:                          # AI providers / GitHub clones over TLS
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - port: 443
+          protocol: TCP

@@ -801,6 +801,44 @@ class SupportedLanguage(Base):
     )
 
 
+class ScanJob(Base):
+    """Background scan job.
+
+    The DATABASE row is the source of truth (status, attempts, result link);
+    Redis holds only the transient queue entry and per-job locks, so a Redis
+    restart can never lose a job: the worker reconciles `queued` rows whose
+    queue entry was lost, and stale `running` rows are requeued by heartbeat
+    age. `dead` jobs exceeded their attempt budget and are kept for admin
+    inspection until retention cleanup.
+    """
+
+    __tablename__ = "scan_jobs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(24))                  # upload_zip | repo
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    owner_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    target: Mapped[str] = mapped_column(String(512), default="")
+    artifact_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    payload: Mapped[str] = mapped_column(Text, default="{}")       # JSON options
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scan_id: Mapped[str | None] = mapped_column(
+        ForeignKey("scans.id", ondelete="SET NULL"), nullable=True
+    )
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    owner = relationship("User")
+
+
 class ApiKey(Base):
     """Customer API keys for the versioned /api/v1 product surface.
 
