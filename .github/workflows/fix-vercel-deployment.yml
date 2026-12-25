@@ -1,9 +1,10 @@
 name: Fix Vercel deployment (restore production)
 
-# Operator runbook automation: diagnoses the Vercel project environment,
-# removes a provably-broken DATABASE_URL, guarantees the Super Admin bootstrap
-# variables, deploys `main` to production and verifies /api/health.
-# All values stay in secrets; nothing sensitive is ever printed to the log.
+# Operator runbook automation: resolves the Vercel scope (team or personal
+# account), diagnoses the project environment, removes a provably-broken
+# DATABASE_URL, guarantees the Super Admin bootstrap variables, deploys `main`
+# to production and verifies /api/health. Values stay in secrets/inputs;
+# nothing sensitive is printed to the log.
 
 on:
   workflow_dispatch:
@@ -26,45 +27,47 @@ jobs:
       SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD }}
       SUPER_ADMIN_NAME: ${{ secrets.SUPER_ADMIN_NAME }}
       VERCEL_API: https://api.vercel.com
-    outputs:
-      project_id: ${{ steps.ids.outputs.project_id }}
-      team_id: ${{ steps.ids.outputs.team_id }}
     steps:
-      - name: Resolve team and project
-        id: ids
+      - name: Resolve scope (team or personal) and project
         run: |
           if [ -z "$VERCEL_TOKEN" ]; then
-            echo "::error::Secret VERCEL_TOKEN is not set. Add it: repo Settings -> Secrets and variables -> Actions -> New repository secret."; exit 1
+            echo "::error::No token: set the VERCEL_TOKEN repository secret or pass the vercel_token input."; exit 1
           fi
-          TEAM_ID=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-            "$VERCEL_API/v2/teams?slug=$TEAM_SLUG" | jq -r '.teams[0].id // empty')
-          if [ -z "$TEAM_ID" ]; then
-            echo "::error::Could not resolve team '$TEAM_SLUG'"; exit 1
+          SCOPE=""
+          if [ -n "$TEAM_SLUG" ]; then
+            TEAM_ID=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+              "$VERCEL_API/v2/teams?slug=$TEAM_SLUG" | jq -r '.teams[0].id // empty')
+            [ -n "$TEAM_ID" ] && SCOPE="teamId=$TEAM_ID" && echo "Using team scope ($TEAM_SLUG)"
           fi
+          if [ -z "$SCOPE" ]; then
+            WHO=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" "$VERCEL_API/v2/user" | jq -r '.user.username // empty')
+            echo "Using personal account scope (user: ${WHO:-unknown}) — '$TEAM_SLUG' is the account namespace, not a team"
+          fi
+          echo "SCOPE=$SCOPE" >> "$GITHUB_ENV"
+          url() { local u="$1"; if [ -n "$SCOPE" ]; then case "$u" in *\?*) u="$u&$SCOPE";; *) u="$u?$SCOPE";; esac; fi; echo "$u"; }
           PROJECT_ID=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-            "$VERCEL_API/v9/projects/aegisreview-ai?teamId=$TEAM_ID" | jq -r '.id // empty')
+            "$(url "$VERCEL_API/v9/projects/aegisreview-ai")" | jq -r '.id // empty')
           if [ -z "$PROJECT_ID" ]; then
-            echo "::error::Could not resolve project 'aegisreview-ai'"; exit 1
+            echo "::error::Could not resolve project 'aegisreview-ai' in this scope"; exit 1
           fi
-          echo "team_id=$TEAM_ID" >> "$GITHUB_OUTPUT"
-          echo "project_id=$PROJECT_ID" >> "$GITHUB_OUTPUT"
-          echo "Resolved team ${TEAM_ID:0:8}... and project ${PROJECT_ID:0:8}..."
+          echo "PROJECT_ID=$PROJECT_ID" >> "$GITHUB_ENV"
+          echo "Resolved project ${PROJECT_ID:0:12}..."
 
       - name: Environment variables (names only — values never printed)
         run: |
-          TEAM_ID="${{ steps.ids.outputs.team_id }}"; PROJECT_ID="${{ steps.ids.outputs.project_id }}"
+          url() { local u="$1"; if [ -n "$SCOPE" ]; then case "$u" in *\?*) u="$u&$SCOPE";; *) u="$u?$SCOPE";; esac; fi; echo "$u"; }
           curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-            "$VERCEL_API/v9/projects/$PROJECT_ID/env?teamId=$TEAM_ID" > /tmp/envs.json
+            "$(url "$VERCEL_API/v9/projects/$PROJECT_ID/env")" > /tmp/envs.json
           echo "--- env vars (name / type / targets) ---"
           jq -r '.envs[] | "\(.key)  type=\(.type)  target=\((.target // [])|join(","))"' /tmp/envs.json
 
       - name: Test DATABASE_URL; delete it only if it is provably broken
         run: |
-          TEAM_ID="${{ steps.ids.outputs.team_id }}"; PROJECT_ID="${{ steps.ids.outputs.project_id }}"
+          url() { local u="$1"; if [ -n "$SCOPE" ]; then case "$u" in *\?*) u="$u&$SCOPE";; *) u="$u?$SCOPE";; esac; fi; echo "$u"; }
           ENV_ID=$(jq -r '.envs[] | select(.key=="DATABASE_URL") | .id // empty' /tmp/envs.json)
           if [ -z "$ENV_ID" ]; then echo "DATABASE_URL is not set — nothing to clean up."; exit 0; fi
           VALUE=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-            "$VERCEL_API/v1/projects/$PROJECT_ID/env/$ENV_ID?teamId=$TEAM_ID" | jq -r '.value // empty')
+            "$(url "$VERCEL_API/v1/projects/$PROJECT_ID/env/$ENV_ID")" | jq -r '.value // empty')
           if [ -z "$VALUE" ]; then
             echo "DATABASE_URL exists but its value is unreadable (sensitive type)."
             echo "BROKEN=true (unreadable values cannot be trusted)" >> "$GITHUB_ENV"; exit 0
@@ -88,45 +91,45 @@ jobs:
           echo "$BROKEN"
           if grep -q "BROKEN=true" <<<"$BROKEN"; then
             curl -s -X DELETE -H "Authorization: Bearer $VERCEL_TOKEN" \
-              "$VERCEL_API/v9/projects/$PROJECT_ID/env/$ENV_ID?teamId=$TEAM_ID" \
+              "$(url "$VERCEL_API/v9/projects/$PROJECT_ID/env/$ENV_ID")" \
               -o /dev/null -w "DELETE DATABASE_URL -> HTTP %{http_code}\n"
             echo "DATABASE_URL_DELETED=true" >> "$GITHUB_ENV"
           fi
 
       - name: Ensure Super Admin bootstrap variables
         run: |
-          TEAM_ID="${{ steps.ids.outputs.team_id }}"; PROJECT_ID="${{ steps.ids.outputs.project_id }}"
           if [ -z "$SUPER_ADMIN_EMAIL" ] || [ -z "$SUPER_ADMIN_PASSWORD" ]; then
             echo "::warning::Repo secrets SUPER_ADMIN_EMAIL/SUPER_ADMIN_PASSWORD not set — bootstrap vars left as-is."
             exit 0
           fi
+          url() { local u="$1"; if [ -n "$SCOPE" ]; then case "$u" in *\?*) u="$u&$SCOPE";; *) u="$u?$SCOPE";; esac; fi; echo "$u"; }
           BODY=$(jq -n --arg e "$SUPER_ADMIN_EMAIL" --arg p "$SUPER_ADMIN_PASSWORD" --arg n "${SUPER_ADMIN_NAME:-Super Admin}" \
             '[ {key:"SUPER_ADMIN_EMAIL", value:$e, type:"encrypted", target:["production"], gitBranch:null},
                {key:"SUPER_ADMIN_PASSWORD", value:$p, type:"encrypted", target:["production"], gitBranch:null},
                {key:"SUPER_ADMIN_NAME", value:$n, type:"encrypted", target:["production"], gitBranch:null} ]')
           curl -s -X POST -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
-            "$VERCEL_API/v10/projects/$PROJECT_ID/env?teamId=$TEAM_ID&upsert=true" -d "$BODY" \
+            "$(url "$VERCEL_API/v10/projects/$PROJECT_ID/env?upsert=true")" -d "$BODY" \
             | jq -r 'if type=="array" then .[] | "\(.key): created/updated" else "response: \(.)" end'
 
       - name: Deploy main to production
         id: deploy
         run: |
-          TEAM_ID="${{ steps.ids.outputs.team_id }}"; PROJECT_ID="${{ steps.ids.outputs.project_id }}"
+          url() { local u="$1"; if [ -n "$SCOPE" ]; then case "$u" in *\?*) u="$u&$SCOPE";; *) u="$u?$SCOPE";; esac; fi; echo "$u"; }
           DPL=$(curl -s -X POST -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
-            "$VERCEL_API/v13/deployments?teamId=$TEAM_ID" \
+            "$(url "$VERCEL_API/v13/deployments")" \
             -d "{\"name\":\"aegisreview-ai\",\"project\":\"$PROJECT_ID\",\"target\":\"production\",\"gitSource\":{\"type\":\"github\",\"ref\":\"main\",\"repoId\":1387574276}}")
           ID=$(echo "$DPL" | jq -r '.id // empty')
           if [ -z "$ID" ]; then echo "::error::Deployment creation failed:"; echo "$DPL" | jq .; exit 1; fi
-          echo "deployment_id=$ID" >> "$GITHUB_OUTPUT"
+          echo "DEPLOYMENT_ID=$ID" >> "$GITHUB_ENV"
           echo "$DPL" | jq -r '{id, readyState, url: .url}'
 
       - name: Wait for the deployment to finish
         run: |
-          TEAM_ID="${{ steps.ids.outputs.team_id }}"
+          url() { local u="$1"; if [ -n "$SCOPE" ]; then case "$u" in *\?*) u="$u&$SCOPE";; *) u="$u?$SCOPE";; esac; fi; echo "$u"; }
           STATE=""
           for i in $(seq 1 45); do
             STATE=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-              "$VERCEL_API/v13/deployments/${{ steps.deploy.outputs.deployment_id }}?teamId=$TEAM_ID" | jq -r '.readyState // "UNKNOWN"')
+              "$(url "$VERCEL_API/v13/deployments/$DEPLOYMENT_ID")" | jq -r '.readyState // "UNKNOWN"')
             echo "[$i] readyState=$STATE"
             [ "$STATE" = "READY" ] && break
             [ "$STATE" = "ERROR" ] && { echo "::error::Deployment entered ERROR state"; exit 1; }
