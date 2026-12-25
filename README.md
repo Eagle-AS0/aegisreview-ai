@@ -59,6 +59,7 @@ this repository:
 | [CICD](docs/CICD.md) · [KUBERNETES](docs/KUBERNETES.md) · [TERRAFORM](docs/TERRAFORM.md) | pipeline stages & rollback · self-hosting path · IaC |
 | [system-design/](docs/system-design/) | 8 architecture documents with 10 Mermaid diagrams matching the implementation |
 | [AUTHENTICATION_AND_ONBOARDING_TESTS](docs/AUTHENTICATION_AND_ONBOARDING_TESTS.md) | §17 test record — signup, developer approval, password recovery, onboarding (20 scenarios) |
+| [database/](docs/database/) | §18 database work: [AUDIT](docs/database/DATABASE_AUDIT.md) (why prod ≠ Supabase, F1–F9 evidence) · [DESIGN](docs/database/DATABASE_DESIGN.md) (28 tables, module decisions) · [ER_DIAGRAM](docs/database/ER_DIAGRAM.md) · [RLS_SECURITY](docs/database/RLS_SECURITY.md) · [STORAGE_ARCHITECTURE](docs/database/STORAGE_ARCHITECTURE.md) · [MIGRATIONS](docs/database/DATABASE_MIGRATIONS.md) (10 applied + cutover runbook) · [TEST_REPORT](docs/database/DATABASE_TEST_REPORT.md) (13 live probes + 451 pytest) |
 
 Project reports from earlier phases:
 [FINAL_REPORT.md](docs/FINAL_REPORT.md) ·
@@ -124,7 +125,8 @@ and support. Local development uses a zero-config SQLite file (`aegis.db`); set
 ## Testing
 
 ```bash
-python -m pytest            # 376 backend/API tests (engine, auth, RBAC, reports incl. PDF, SEO)
+python -m pytest            # 451 backend/API tests (engine, auth, RBAC, reports incl. PDF,
+                            # database schema/cascades/RLS semantics)
 SEED_DEMO=true BASE_URL=http://127.0.0.1:8000 python deploy/e2e.py   # end-to-end checks against a
                                                        # seeded local instance (uploads, ZIP scan,
                                                        # reports, tickets, RBAC, password reset)
@@ -133,10 +135,41 @@ SEED_DEMO=true BASE_URL=http://127.0.0.1:8000 python deploy/e2e.py   # end-to-en
 Browser-level role tests (Playwright) verify each dashboard, the sidebar per
 role, and that cross-role URLs redirect to the role's own home.
 
+## Data & security architecture (verified 2026-12-25)
+
+The app's persistence layer is a **28-table PostgreSQL schema** (SQLAlchemy 2
+models in `aegis/db.py` ⇄ 10 versioned migrations in `supabase/migrations/`),
+verified to **zero drift** against the live Supabase database — 47 foreign
+keys with explicit `ON DELETE` actions (ownership cascades, attribution
+`SET NULL`), 10 unique constraints, 8 CHECK domains, 2 native enums and 66
+indexes. Highlights:
+
+* **Owns nothing it doesn't model, models nothing it doesn't own** — uploads
+  are analysed transiently and discarded (metadata-only `project_files`); AI
+  keys are stored **Fernet-encrypted, never plaintext**; API keys, reset
+  tokens and OAuth codes are stored as **SHA-256 hashes**.
+* **Security in depth** — every table has RLS enabled with a deny-by-default
+  wall for the REST roles (authorization happens server-side from
+  `users.role`; the browser never holds any DB or service key), and the four
+  storage buckets are **private** with owner-scoped policies.
+* **RBAC** — 24 permissions × 5 roles (`super_admin`/`admin`/`developer`/
+  `support`/`user`) seeded as 66 canonical `role_permissions` rows; developer
+  access to other users' data exists **only** via the three admin-granted
+  assignment links.
+* **Verified, not claimed** — 13 live SQL probes (FK/CHECK/UNIQUE/enum/NOT
+  NULL violations, cascade + SET NULL deletes, RLS denials) and 451 pytest
+  tests, all recorded in [docs/database/DATABASE_TEST_REPORT.md](docs/database/DATABASE_TEST_REPORT.md).
+* **Honest production note** — the deployed app reports
+  `database_engine: postgresql`, but which PostgreSQL instance actually backs
+  production is not verifiable from the repo; the parity-complete Supabase
+  project is the cutover target and the operator runbook is
+  [docs/database/DATABASE_MIGRATIONS.md §4](docs/database/DATABASE_MIGRATIONS.md).
+
 ## Infrastructure
 
 The product stays **100% web-based**: users never install anything. Deployment
-runs on Vercel (SPA + serverless API) with Supabase Postgres. Optional managed
+runs on Vercel (SPA + serverless API); the parity-verified Supabase Postgres
+project is the production database target (see the note above). Optional managed
 infrastructure upgrades the platform without changing that:
 
 * **Background scan jobs** — set `REDIS_URL` and run `python -m aegis.worker`

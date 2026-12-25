@@ -11,11 +11,13 @@
                     │  • Serverless function: api/index.py     │
                     │      └── FastAPI `app` (all /api/*, HTML)│
                     └────────────────┬─────────────────────────┘
-                                     │ POSTGRES_URL (Supabase integration)
+                                     │ DATABASE_URL / POSTGRES_URL
                                      ▼
                     ┌──────────────────────────────────────────┐
-                    │ Supabase  (PostgreSQL, eu-west-1)        │
-                    │ project ikmopfgsmifnsycpbtfe             │
+                    │ PostgreSQL                               │
+                    │ (Supabase project ikmopfgsmifnsycpbtfe   │
+                    │  is the parity-verified cutover target — │
+                    │  see the note below)                     │
                     └──────────────────────────────────────────┘
 ```
 
@@ -23,6 +25,24 @@
 single Python serverless function (`api/index.py` imports the ASGI `app`).
 There is no separate server to manage; Vercel runs the function per request
 (up to `maxDuration: 300` seconds, region `fra1`).
+
+### Database wiring — verified state (2026-12-25)
+
+The deployed app reports `database_engine: postgresql`, but the audit
+([`database/DATABASE_AUDIT.md`](database/DATABASE_AUDIT.md), finding F1)
+could **not** confirm that production actually talks to the Supabase project:
+the project's tables received zero application writes, and the automation
+token cannot read Vercel env vars. What **is** verified:
+
+- The Supabase project is **schema-complete and parity-verified** (28 tables +
+  legacy `admins`, 47 FKs, RLS deny-by-default, 4 private storage buckets,
+  10 applied migrations — zero schema drift vs the models).
+- The DB resolution chain in the code is explicit `DATABASE_URL` →
+  `POSTGRES_URL` (Supabase integration) → SQLite fallback.
+- The runbook to point production at Supabase (export first, switch the env
+  var, verify `/api/health`, rollback plan) is
+  [`database/DATABASE_MIGRATIONS.md` §4](database/DATABASE_MIGRATIONS.md) —
+  it is an owner action because it requires reading/writing Vercel env vars.
 
 ## Vercel configuration (`vercel.json`)
 
@@ -44,26 +64,38 @@ There is no separate server to manage; Vercel runs the function per request
 
 ### Serverless adaptations in code
 
-- **SQLite is not used in production** — the DB URL resolves as:
-  explicit `DATABASE_URL` → `POSTGRES_URL` (Supabase integration) →
-  absolute-path SQLite fallback (dev safety).
+- **DB URL resolution** — explicit `DATABASE_URL` → `POSTGRES_URL` (Supabase
+  integration, `postgres://` rewritten to `postgresql://`) → absolute-path
+  SQLite fallback (dev safety).
 - **Git clone without a binary** — `dulwich` (pure Python) is used when the
   `git` executable is absent.
 - **HOME isolation** — repo fetch isolates `HOME`/`XDG` dirs so the function
   never touches shared state.
-- Static bootstrap: schema is created/extended on cold start
-  (`_ensure_schema`), demo seed controlled by `SEED_DEMO`.
+- **Static bootstrap:** schema is created/extended additively on cold start
+  (`init_db` → `create_all` + `_ensure_schema` + indexes + RBAC seed —
+  idempotent); demo seed controlled by `SEED_DEMO` (off by default).
 
 ## Supabase configuration
 
-- **Project:** `ikmopfgsmifnsycpbtfe` (region **eu-west-1**), managed
-  PostgreSQL.
-- **Connection:** provided to Vercel through the **Supabase integration**
-  as the environment variable `POSTGRES_URL`. The password is stored inside
-  the integration — it is never written into the repository.
-- **Schema:** managed by the application itself at boot (additive
-  `ALTER TABLE` migrations — see [03 — Database](03-database.md)).
-- **SQL access:** Supabase dashboard → SQL editor for inspection.
+- **Project:** `ikmopfgsmifnsycpbtfe` (region **eu-west-1**, PostgreSQL 17),
+  managed PostgreSQL.
+- **Connection:** provided to Vercel through the **Supabase integration** as
+  `POSTGRES_URL`. The password is stored inside the integration — it is never
+  written into the repository.
+- **Schema:** managed by **versioned migrations** in `supabase/migrations/`
+  (10 applied on 2026-12-25: identity, projects/scans, collaboration,
+  support/platform, AI/BYOK, RBAC seed, RLS, storage, type alignment, index
+  names). The app's boot-time `_ensure_schema` remains as an additive safety
+  net and must never be used to *replace* migrations —
+  see [`database/DATABASE_MIGRATIONS.md`](database/DATABASE_MIGRATIONS.md).
+- **Security posture:** RLS enabled on every table with deny-by-default for
+  the REST roles (the backend authorizes everything server-side);
+  `anon`/`authenticated` cannot create schema objects; storage buckets are
+  private with owner-scoped policies —
+  see [`database/RLS_SECURITY.md`](database/RLS_SECURITY.md) and
+  [`database/STORAGE_ARCHITECTURE.md`](database/STORAGE_ARCHITECTURE.md).
+- **SQL access:** Supabase dashboard → SQL editor; the parity-check queries
+  are in [`database/DATABASE_MIGRATIONS.md` §5](database/DATABASE_MIGRATIONS.md).
 - Note: Supabase **free-tier projects pause after 7 days of inactivity**;
   the first request after a pause wakes the database (cold start latency).
 
@@ -74,16 +106,25 @@ never commit values):
 
 | Variable | Required | Purpose | Example / default |
 |---|---|---|---|
-| `SECRET_KEY` | ✅ prod | JWT signing key (generate: `python -c "import secrets; print(secrets.token_urlsafe(48))"`) | — |
-| `POSTGRES_URL` | ✅ prod | Supabase connection string (added by the integration, not by hand) | `postgresql://…` |
-| `DATABASE_URL` | optional | Explicit DB URL; overrides the resolution above (used for self-hosted Postgres) | `postgresql+psycopg2://…` |
+| `SECRET_KEY` | ✅ prod | JWT signing key (generate: `python -c "import secrets; print(secrets.token_urlsafe(48))"`) | generated & persisted beside sqlite (dev only) |
+| `DATABASE_URL` | optional | Explicit DB URL; overrides the resolution chain (used for self-hosted Postgres) | `postgresql://…` |
+| `POSTGRES_URL` | ✅ prod (or DATABASE_URL) | Supabase connection string (added by the integration, not by hand) | `postgres://…` |
+| `ADMIN_PASSWORD` (+ `ADMIN_EMAIL`, `ADMIN_NAME`) | recommended | Guarantees an ADMIN account on boot (created or promoted; password never auto-reset) | `ADMIN_EMAIL` defaults to `admin@aegis.dev` |
+| `SUPER_ADMIN_EMAIL` + `SUPER_ADMIN_PASSWORD` | recommended | Creates/promotes the platform Super Admin (the owner & recovery account) | — |
+| `USER_KEY_ENCRYPTION_KEY` | recommended | Fernet key encrypting user BYOK AI keys at rest (unset → HKDF from `SECRET_KEY`; **plaintext keys are never stored**) | generate: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
 | `MAX_UPLOAD_MB` | optional | ZIP upload size cap | `5` |
 | `MAX_REPO_MB` | optional | Repository clone size cap | `25` |
 | `SEED_DEMO` | optional | Seed demo accounts on first boot — **local evaluation only, never production** | `false` |
 | `ALLOW_REGISTRATION` | optional | Allow new sign-ups | `true` |
 | `ACCESS_TOKEN_MINUTES` / `REFRESH_TOKEN_DAYS` | optional | Token lifetimes | `720` / `14` |
 | `CORS_ORIGINS` | optional | Allowed origins (default all) | `*` |
-| `AI_ENABLED`, `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`, `AI_TIMEOUT_SECONDS`, `AI_MAX_FINDINGS` | optional | AI review provider (off by default) | — |
+| `REDIS_URL` | optional | Background scan jobs + rate limiting; empty = in-process (serverless default). **Never the source of truth — the DB is** | — |
+| `JOBS_DATA_DIR`, `JOB_MAX_ATTEMPTS`, `JOB_RETRY_BACKOFF_SECONDS`, `JOB_STALE_SECONDS`, `JOB_RETENTION_DAYS` | optional | Transient upload staging + queue behaviour (`7`-day job retention) | — |
+| `LOG_FORMAT` | optional | `plain` or `json` structured logs | `plain` |
+| `GOOGLE_/GITHUB_/MICROSOFT_/APPLE_ CLIENT_ID`+`_SECRET` (and `APPLE_TEAM_ID`/`APPLE_KEY_ID`/`APPLE_PRIVATE_KEY`) | optional | OAuth providers, server-side only; unconfigured providers are honestly reported as such | — |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `PUBLIC_ORIGIN`, `REQUIRE_EMAIL_VERIFICATION` | optional | Email (verification, password reset); unconfigured → the API answers honestly | — |
+| `AI_TIMEOUT_SECONDS`, `AI_MAX_FINDINGS`, `AI_USER_HOURLY_LIMIT`, `AI_TEST_HOURLY_LIMIT` | optional | BYOK AI operational limits (per-user keys only) | `30` / `25` / `10` / `30` |
+| `AI_ENABLED`, `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | — | **Deprecated** platform-owned key; no longer enables AI for users (kept so deployments get an honest status) | off |
 
 `.env.example` in the repository root documents the same list for local
 development. **No secret values belong in the repo** — `.env` is git-ignored.
@@ -97,13 +138,19 @@ development. **No secret values belong in the repo** — `.env` is git-ignored.
 | Docker | `docker compose up` (see `docker-compose.yml`) |
 
 Any host that can run an ASGI app works the same way (a single container with
-`uvicorn` plus a Postgres URL) — Vercel is simply the hosted default.
+`uvicorn` plus a Postgres URL) — Vercel is simply the hosted default. Local
+dev needs **zero** infrastructure: no DATABASE_URL → SQLite, Redis unset →
+in-process jobs. AegisReview stays 100% web-based for end users and devs.
 
 ## Deploying changes
 
-1. Push to the `pdf-requirements-implementation` branch (never push `main`
-   directly — open a PR and let the owner merge).
+1. Push to a feature branch (never push `main` directly — open a PR and let
+   the owner merge).
 2. Vercel builds the pushed branch automatically (or create a deployment for
    the branch).
 3. Verify with the E2E suite:
    `BASE_URL=https://aegisreview-ai.vercel.app python deploy/e2e.py`
+4. If the change touched models: add/adjust a migration in the same PR and
+   run the parity check
+   (`python scripts/schema_manifest.py --dump` + the queries in
+   [`database/DATABASE_MIGRATIONS.md` §5](database/DATABASE_MIGRATIONS.md)).
