@@ -60,6 +60,11 @@ Legend — **Access**: who may call it (server-enforced).
 | `POST /api/scans/jobs` | auth (409 unless queued mode) | Upload ZIP → queued scan job (202) |
 | `GET /api/jobs` / `GET /api/jobs/{id}` | owner / admin (strangers 404) | Job status incl. attempts, error, heartbeat age |
 | `GET /api/metrics` | admin | Prometheus text format (HTTP/job counters + latency) |
+| `PATCH /api/auth/onboarding` (+ `/complete`) | auth | §17-D guided first-time profile setup; marks onboarding complete |
+| `POST /api/auth/change-password` · `POST /api/auth/logout-all` | auth | Password change (revokes other sessions) · sign out everywhere |
+| `GET /api/auth/identities` · `POST /api/auth/identities/unlink` | auth | Connected Google/GitHub accounts; unlink is lockout-safe |
+| `GET /api/auth/developer-request` · `POST …/resubmit` | auth | Own developer application status and resubmission |
+| `GET /api/admin/developer-requests` (+ `approve`/`reject`/`info-required`) | Super Admin | §17-C developer application review |
 | `POST /api/reviews/{id}/status` | role-checked per status | Fix-loop statuses; invalid transition → 409, wrong role → 403 |
 | `GET /api/projects` | auth | List visible projects (developer: assigned only) |
 | `PATCH /api/projects/{id}` | **admin only** | Update name **or assign** (`assigned_to_id`, `null` to unassign) |

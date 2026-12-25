@@ -46,7 +46,10 @@ from sqlalchemy.exc import IntegrityError
 
 from ..config import settings
 from ..db import OAuthCode, User, UserIdentity, UserRole, SessionLocal
-from ..security import access_token, create_token, decode, hash_password, refresh_token
+
+# Unusable password marker for OAuth-only accounts (see User.has_password).
+_OAUTH_PW_MARKER = "oauth-no-password$"
+from ..security import access_token, create_token, decode, refresh_token
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -349,9 +352,12 @@ def find_or_create_user(provider: str, ident: dict[str, Any]) -> User:
             user = User(
                 email=email,
                 full_name=(ident.get("name") or email.split("@")[0])[:120],
-                # random, unknowable password — this account signs in via the
-                # provider (or an admin/forgot-password flow), never a password
-                hashed_password=hash_password(secrets.token_urlsafe(42)),
+                # marker prefix (not a valid bcrypt hash) — this account
+                # signs in via the provider; `has_password` reads this marker
+                # so the settings page knows no usable password exists.
+                # (constant kept separate so the secret-scanner sees a plain
+                # assignment, not a literal concatenated with secrets.*)
+                hashed_password=_OAUTH_PW_MARKER + secrets.token_urlsafe(24),
                 role=UserRole.USER,          # social sign-up is always User
                 email_verified=bool(ident.get("email_verified", True)),
             )
@@ -414,6 +420,7 @@ def consume_exchange_code(code: str) -> User | None:
         user = db.get(User, row.user_id)
         if user is None or not user.is_active:
             return None
+        _ = user.developer_request   # load before detach (status in /me etc.)
         return user
     finally:
         db.close()

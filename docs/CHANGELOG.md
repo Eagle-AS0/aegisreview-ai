@@ -2,6 +2,23 @@
 
 All notable changes. Format based on Keep a Changelog; versions are the deployed `VERSION` in `aegis/config.py`.
 
+## [2.6.0] — 2026-12-25 (§17 authentication & onboarding round)
+
+### Added
+- Controlled developer onboarding (§C): selecting "Developer" at signup creates a PENDING application — the role stays `user` until the Super Admin approves. New `developer_requests` table, Super-Admin review endpoints (approve / reject / info-required), applicant status + resubmission. Support/admin never self-selectable.
+- Guided first-time onboarding (§D): wizard with progress indicator, account-type step for OAuth newcomers, user/developer profile forms (all extras optional, "Skip for now"), done-step with next actions; runs once per account (`users.onboarding_completed`), home paths only, replayable from Settings.
+- Account settings page (§G): full profile editing incl. inline avatar, change password (revokes other sessions via `users.session_epoch`), connected Google/GitHub accounts (connect/disconnect, lockout-safe), sign-out-everywhere, account type + approval status, replay intro, account-deletion request routed through the support-ticket workflow.
+- Session management (§G): JWTs carry a session epoch; password change/reset/logout-everywhere invalidates every earlier access and refresh token.
+- Password reset hardening (§B): server-side single-use enforcement (`password_reset_tokens` table, newest-request-wins, per-link jti), expiry normalized across SQLite/Postgres; uniform anti-enumeration responses.
+- Role-specific first-time welcome (§F) with actionable buttons ("Start your first project", …) shown once per browser, dismissible.
+- Developer-application status surface: dashboard banner (pending/rejected/info-required) with resubmission.
+- docs/AUTHENTICATION_AND_ONBOARDING_TESTS.md — the 20 required scenarios with executed results.
+- New/extended tests: tests/test_onboarding.py (16 server-side checks) and tests/ui/assert_onboarding.js (47 UI checks).
+
+### Changed
+- Registration no longer grants the `developer` role directly (security rule §C); `support` self-registration removed (422).
+- Seeded demo/env accounts are marked onboarded (they are evaluation fixtures, not first-time humans).
+
 ## [2.5.0] — 2026-12-24 (§16 infrastructure round)
 
 ### Added

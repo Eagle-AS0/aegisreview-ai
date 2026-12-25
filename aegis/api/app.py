@@ -50,6 +50,8 @@ from ..db import (
     SupportedLanguage,
     SystemLog,
     SystemNotification,
+    DeveloperRequest,
+    UserIdentity,
     SupportTicket,
     FindingVerification,
     ProjectMessage,
@@ -108,6 +110,11 @@ from .schemas import (
     AIProviderTestIn,
     AIReviewIn,
     TicketMessageIn,
+    ChangePasswordIn,
+    DeveloperProfileIn,
+    OnboardingIn,
+    ReviewNoteIn,
+    UnlinkIdentityIn,
     TicketMessageOut,
     HealthScoreOut,
     LanguageIn,
@@ -617,7 +624,11 @@ def register(payload: RegisterIn, db: Db, request: Request):
     if first_user:
         chosen_role = UserRole.ADMIN
     else:
-        chosen_role = UserRole(payload.role or "user")
+        # §17-C: "developer" is an APPLICATION, not a role. The account is
+        # created as a plain user with a pending request; only a Super Admin
+        # approval activates the Developer role. Support is never
+        # self-selectable.
+        chosen_role = UserRole.USER
     # e-mail verification is opt-in (REQUIRE_EMAIL_VERIFICATION + SMTP ready);
     # default deployments behave exactly as before
     verify_required = settings.REQUIRE_EMAIL_VERIFICATION and email_ready()
@@ -628,9 +639,25 @@ def register(payload: RegisterIn, db: Db, request: Request):
         role=chosen_role,
         email_verified=not verify_required,
     )
+    developer_pending = chosen_role != UserRole.ADMIN and payload.role == "developer"
+    if developer_pending:
+        dev = payload.developer or DeveloperProfileIn()
+        user.headline = (dev.headline or "").strip()[:200] or None
+        user.skills = (dev.skills or "").strip()[:1000] or None
+        user.expertise = (dev.expertise or "").strip()[:1000] or None
+        user.experience_level = dev.experience_level
+        user.portfolio_url = (dev.portfolio_url or "").strip()[:300] or None
+        user.linkedin_url = (dev.linkedin_url or "").strip()[:300] or None
+        if dev.introduction:
+            user.bio = dev.introduction.strip()[:2000]
+
     db.add(user)
     log_action(db, None, "auth.register",
-               f"New account: {user.email} (role {user.role.value})", request)
+               f"New account: {user.email} (role {user.role.value})"
+               + (" + developer application (pending)" if developer_pending else ""),
+               request)
+    if developer_pending:
+        db.add(DeveloperRequest(user=user, status="pending"))  # FK via relationship
     db.commit()
     db.refresh(user)
     if verify_required:
@@ -710,7 +737,8 @@ def refresh(payload: RefreshIn, db: Db):
     if not data:
         raise HTTPException(401, "Invalid or expired refresh token")
     user = db.get(User, data["sub"])
-    if not user or not user.is_active:
+    from ..security import _session_valid
+    if not user or not user.is_active or not _session_valid(user, data):
         raise HTTPException(401, "Invalid or expired refresh token")
     return TokenOut(
         access_token=access_token(user), refresh_token=refresh_token(user),
@@ -725,7 +753,11 @@ def me(user: CurrentUser):
 
 @app.patch("/api/auth/profile", response_model=UserOut, tags=["auth"])
 def update_profile(payload: ProfileIn, db: Db, user: CurrentUser, request: Request):
-    """PDF DFD Developer 4.0 — update own profile (name, phone, bio)."""
+    """PDF DFD Developer 4.0 + §17-G — update own profile.
+
+    Ordinary profile fields only; role, approval state and onboarding flag
+    are structurally absent from ProfileIn, so a self-change is impossible.
+    """
     changed: list[str] = []
     if payload.full_name is not None:
         user.full_name = payload.full_name.strip()
@@ -736,12 +768,286 @@ def update_profile(payload: ProfileIn, db: Db, user: CurrentUser, request: Reque
     if payload.bio is not None:
         user.bio = payload.bio.strip() or None
         changed.append("bio")
+    for name in ("display_name", "organization", "country", "profession",
+                 "headline", "skills", "expertise", "experience_level",
+                 "portfolio_url", "linkedin_url"):
+        value = getattr(payload, name)
+        if value is not None:
+            setattr(user, name, value.strip() or None)
+            changed.append(name)
+    if payload.avatar is not None:
+        avatar = payload.avatar.strip()
+        if avatar and not _valid_avatar(avatar):
+            raise HTTPException(422, "Avatar must be a data:image/… URL under 256 KB.")
+        user.avatar = avatar or None
+        changed.append("avatar")
     if changed:
         log_action(db, user, "user.profile_updated",
                    f"Profile fields updated: {', '.join(changed)}", request)
         db.commit()
         db.refresh(user)
     return UserOut.model_validate(user)
+
+
+def _valid_avatar(avatar: str) -> bool:
+    """Inline profile picture: small data-URL images only."""
+    if len(avatar) > 300_000:
+        return False
+    import re as _re
+    return bool(_re.match(r"^data:image/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$", avatar))
+
+
+# --------------------------------------------------------------------------- #
+# §17 onboarding, sessions, identities, developer application, deletion
+# --------------------------------------------------------------------------- #
+@app.patch("/api/auth/onboarding", response_model=UserOut, tags=["auth"])
+def complete_onboarding(payload: OnboardingIn, db: Db, user: CurrentUser, request: Request):
+    """Guided first-time setup (§17-D). Every field optional; saving marks the
+    account onboarded so the wizard never blocks the dashboard again."""
+    for name in ("display_name", "organization", "country", "profession",
+                 "headline", "skills", "expertise", "experience_level",
+                 "portfolio_url", "linkedin_url", "bio"):
+        value = getattr(payload, name)
+        if value is not None:
+            setattr(user, name, value.strip() or None)
+    if payload.avatar is not None:
+        avatar = payload.avatar.strip()
+        if avatar and not _valid_avatar(avatar):
+            raise HTTPException(422, "Avatar must be a data:image/… URL under 256 KB.")
+        user.avatar = avatar or None
+    if payload.account_type == "developer":
+        existing = db.query(DeveloperRequest).filter_by(user_id=user.id).first()
+        if existing is None and user.role == UserRole.USER:
+            db.add(DeveloperRequest(user_id=user.id, status="pending"))
+            log_action(db, user, "developer.request_created",
+                       f"Developer application submitted by {user.email} (onboarding)", request)
+    user.onboarding_completed = True
+    log_action(db, user, "user.onboarding_completed",
+               f"Onboarding completed for {user.email}", request)
+    db.commit()
+    db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@app.post("/api/auth/onboarding/complete", response_model=UserOut, tags=["auth"])
+def skip_onboarding(db: Db, user: CurrentUser, request: Request):
+    """'Skip for now' — onboarding stays short and never forces data entry."""
+    user.onboarding_completed = True
+    db.commit()
+    db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@app.post("/api/auth/change-password", tags=["auth"])
+def change_password(payload: ChangePasswordIn, db: Db, user: CurrentUser, request: Request):
+    """§G — change own password; also revokes every earlier session."""
+    if not verify_password(payload.current_password, user.hashed_password):
+        raise HTTPException(401, "Your current password is incorrect.")
+    if payload.current_password == payload.new_password:
+        raise HTTPException(422, "The new password must differ from the current one.")
+    user.hashed_password = hash_password(payload.new_password)
+    user.session_epoch += 1
+    log_action(db, user, "auth.password_changed",
+               f"Password changed for {user.email} (all sessions revoked)", request)
+    db.commit()
+    return {"ok": True,
+            "detail": "Password updated. Sign in again on your other devices."}
+
+
+@app.post("/api/auth/logout-all", tags=["auth"])
+def logout_all(db: Db, user: CurrentUser, request: Request):
+    """§G — revoke every issued session (this one included)."""
+    user.session_epoch += 1
+    log_action(db, user, "auth.logout_all",
+               f"All sessions revoked for {user.email}", request)
+    db.commit()
+    return {"ok": True, "detail": "Signed out everywhere. Sign in again to continue."}
+
+
+@app.get("/api/auth/identities", tags=["auth"])
+def list_identities(db: Db, user: CurrentUser):
+    """Connected Google/GitHub/… accounts for the settings page."""
+    return [
+        {"provider": i.provider, "linked_at": i.created_at}
+        for i in db.query(UserIdentity).filter_by(user_id=user.id).all()
+    ]
+
+
+@app.post("/api/auth/identities/unlink", tags=["auth"])
+def unlink_identity(payload: UnlinkIdentityIn, db: Db, user: CurrentUser, request: Request):
+    """Unlink a connected provider — only possible while a usable password
+    exists, so the account can never be locked out of its last login method."""
+    if not user.has_password:
+        raise HTTPException(409,
+                            "Set a password first — this sign-in is your only way into the account.")
+    row = db.query(UserIdentity).filter_by(user_id=user.id, provider=payload.provider).first()
+    if row is None:
+        raise HTTPException(404, f"No connected {payload.provider} account.")
+    db.delete(row)
+    log_action(db, user, "auth.identity_unlinked",
+               f"Unlinked {payload.provider} from {user.email}", request)
+    db.commit()
+    return {"ok": True, "detail": f"{payload.provider.capitalize()} account disconnected."}
+
+
+@app.get("/api/auth/developer-request", tags=["auth"])
+def get_developer_request(db: Db, user: CurrentUser):
+    """The caller's own developer application (§17-C/D status display)."""
+    req = db.query(DeveloperRequest).filter_by(user_id=user.id).first()
+    if req is None:
+        return {"status": None, "note": None, "created_at": None,
+                "reviewed_at": None, "can_resubmit": False}
+    return {"status": req.status, "note": req.note, "created_at": req.created_at,
+            "reviewed_at": req.reviewed_at,
+            "can_resubmit": req.status in ("rejected", "info_required")}
+
+
+@app.post("/api/auth/developer-request", tags=["auth"])
+def create_developer_request(payload: DeveloperProfileIn, db: Db, user: CurrentUser,
+                             request: Request):
+    """Submit the developer application (used by OAuth onboarding and by
+    accounts that skipped it at signup). Plain users only — a Developer
+    account does not apply for itself."""
+    if user.role != UserRole.USER:
+        raise HTTPException(409, "This account already holds a staff or developer role.")
+    if db.query(DeveloperRequest).filter_by(user_id=user.id).first():
+        raise HTTPException(409, "An application is already on file — check its status.")
+    for name in ("headline", "skills", "expertise", "portfolio_url", "linkedin_url"):
+        value = getattr(payload, name)
+        if value is not None:
+            setattr(user, name, value.strip()[:300] or None)
+    if payload.introduction:
+        user.bio = payload.introduction.strip()[:2000]
+    user.experience_level = payload.experience_level
+    db.add(DeveloperRequest(user_id=user.id, status="pending"))
+    log_action(db, user, "developer.request_created",
+               f"Developer application submitted by {user.email}", request)
+    db.commit()
+    return {"ok": True, "status": "pending",
+            "detail": "Application submitted. A Super Admin reviews it before "
+                      "developer access is activated."}
+
+
+@app.post("/api/auth/developer-request/resubmit", tags=["auth"])
+def resubmit_developer_request(db: Db, user: CurrentUser, request: Request):
+    """Rejected / info-required applications may be resubmitted after edits."""
+    req = db.query(DeveloperRequest).filter_by(user_id=user.id).first()
+    if req is None:
+        raise HTTPException(404, "No developer application on file.")
+    if req.status not in ("rejected", "info_required"):
+        raise HTTPException(409, f"The application is {req.status} — resubmission is not available.")
+    req.status = "pending"
+    req.note = None
+    req.reviewed_by_id = None
+    req.reviewed_at = None
+    log_action(db, user, "developer.request_resubmitted",
+               f"Developer application resubmitted by {user.email}", request)
+    db.commit()
+    return {"ok": True, "status": "pending", "detail": "Application resubmitted for review."}
+
+
+@app.post("/api/account/delete-request", tags=["auth"])
+def request_account_deletion(db: Db, user: CurrentUser, request: Request):
+    """§G — deletion requests ride the existing support-ticket workflow so an
+    admin reviews data/retention implications before any removal."""
+    rl.hit("delete_req", user.id, 3, 3600)
+    if rl.current("delete_req", user.id, 3600) > 3:
+        raise HTTPException(429, "Deletion request already recorded recently.")
+    ticket = SupportTicket(
+        creator_id=user.id, status=TicketStatus.OPEN,
+        category="account_deletion",
+        subject="Account deletion request",
+        message=(f"{user.email} requests account deletion. Review data/retention "
+                 "implications before removing the account."),
+    )
+    db.add(ticket)
+    db.flush()
+    db.add(TicketMessage(
+        ticket_id=ticket.id, author_id=user.id, author_role=user.role,
+        body=f"{user.email} requests account deletion. Review data/retention "
+             "implications before removing the account.", is_internal=False,
+    ))
+    log_action(db, user, "account.delete_request",
+               f"Deletion request ticket opened by {user.email}", request)
+    db.commit()
+    return {"ok": True, "ticket_id": ticket.id,
+            "detail": "Deletion request submitted as a support ticket. "
+                      "An admin will confirm before any data is removed."}
+
+
+# --------------------------------------------------------------------------- #
+# §17-C Super Admin review of developer applications
+# --------------------------------------------------------------------------- #
+@app.get("/api/admin/developer-requests", tags=["admin"])
+def admin_list_developer_requests(db: Db, _: SuperAdminUser):
+    rows = db.query(DeveloperRequest).order_by(DeveloperRequest.created_at.desc()).all()
+    out = []
+    for req in rows:
+        u = req.user
+        out.append({
+            "id": req.id, "status": req.status, "note": req.note,
+            "created_at": req.created_at, "reviewed_at": req.reviewed_at,
+            "user": {
+                "id": u.id, "email": u.email, "full_name": u.full_name,
+                "headline": u.headline, "skills": u.skills, "expertise": u.expertise,
+                "experience_level": u.experience_level, "portfolio_url": u.portfolio_url,
+                "linkedin_url": u.linkedin_url, "bio": u.bio,
+                "role": u.role.value,
+            },
+        })
+    return out
+
+
+def _review_developer_request(db: Session, admin: User, request: Request,
+                              request_id: str, action: str, note: str | None):
+    if action not in ("approve", "reject", "info-required"):
+        raise HTTPException(422, "Unknown review action.")
+    req = db.get(DeveloperRequest, request_id)
+    if req is None:
+        raise HTTPException(404, "Developer application not found.")
+    applicant = req.user
+    if action == "approve":
+        if applicant.role != UserRole.USER:
+            raise HTTPException(409,
+                                "Only a plain user account can be approved as Developer.")
+        applicant.role = UserRole.DEVELOPER
+        req.status = "approved"
+        detail = f"Developer APPROVED: {applicant.email} by {admin.email}"
+    elif action == "reject":
+        req.status = "rejected"
+        detail = f"Developer REJECTED: {applicant.email} by {admin.email}"
+    else:
+        req.status = "info_required"
+        detail = f"Developer application → info required: {applicant.email} by {admin.email}"
+    req.note = (note or "").strip()[:2000] or None
+    req.reviewed_by_id = admin.id
+    req.reviewed_at = func.now()
+    log_action(db, admin, f"developer.request_{action.replace('-', '_')}", detail, request)
+    db.commit()
+    db.refresh(req)
+    return {"id": req.id, "status": req.status, "note": req.note,
+            "user_email": applicant.email, "user_role": applicant.role.value}
+
+
+@app.post("/api/admin/developer-requests/{request_id}/approve", tags=["admin"])
+def admin_approve_developer_request(request_id: str, db: Db, admin: SuperAdminUser,
+                                    request: Request):
+    return _review_developer_request(db, admin, request, request_id, "approve", None)
+
+
+@app.post("/api/admin/developer-requests/{request_id}/reject", tags=["admin"])
+def admin_reject_developer_request(request_id: str, payload: ReviewNoteIn, db: Db,
+                                   admin: SuperAdminUser, request: Request):
+    return _review_developer_request(db, admin, request, request_id, "reject", payload.note)
+
+
+@app.post("/api/admin/developer-requests/{request_id}/info-required", tags=["admin"])
+def admin_info_required_developer_request(request_id: str, payload: ReviewNoteIn, db: Db,
+                                          admin: SuperAdminUser, request: Request):
+    if not (payload.note or "").strip():
+        raise HTTPException(422, "Describe what additional information you need.")
+    return _review_developer_request(db, admin, request, request_id,
+                                     "info-required", payload.note)
 
 
 # --------------------------------------------------------------------------- #
@@ -3663,6 +3969,7 @@ def _ensure_env_account(email: str, password: str, name: str, role: UserRole) ->
                 role=role,
                 is_active=True,
                 email_verified=True,
+                onboarding_completed=True,
             ))
         else:
             # never downgrade a higher-tier role
@@ -3731,7 +4038,8 @@ def seed_demo() -> None:
         ):
             if not db.query(User).filter(User.email == email).first():
                 db.add(User(email=email, full_name=name,
-                            hashed_password=hash_password(DEMO_PASSWORD), role=role))
+                            hashed_password=hash_password(DEMO_PASSWORD), role=role,
+                            onboarding_completed=True))
         db.commit()
 
         if created_admin:

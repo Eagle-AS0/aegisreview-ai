@@ -939,3 +939,59 @@ code.inline {
   font-size: 10px;
   padding: 1px 7px;
 }
+
+/* ==================== §17 account-type cards ==================== */
+.type-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.type-card {
+  display: flex; flex-direction: column; gap: 6px; text-align: left;
+  padding: 14px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--line, #24374a); background: transparent; color: inherit;
+}
+.type-card.on { border-color: var(--accent, #35c2a0); background: rgba(53,194,160,.07); }
+.tc-icon { color: var(--accent, #35c2a0); }
+.tc-title { font-weight: 600; font-size: 13.5px; }
+.tc-sub { font-size: 12px; opacity: .85; }
+.tc-points { font-size: 11px; opacity: .68; line-height: 1.5; }
+.tc-note { font-size: 11px; opacity: .75; font-style: italic; }
+.opt { font-weight: 400; font-size: 11px; opacity: .6; }
+.dev-fields { margin-top: 14px; padding-top: 6px; border-top: 1px dashed var(--line, #24374a); }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ==================== §17 onboarding wizard ==================== */
+.onb-wrap { max-width: 760px; margin: 0 auto; }
+.onb-progress { display: flex; align-items: center; gap: 6px; margin: 4px 0 16px; }
+.onb-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line, #24374a); flex: none; }
+.onb-dot.on { background: var(--accent, #35c2a0); border-color: var(--accent, #35c2a0); }
+.onb-line { flex: 1; height: 2px; background: var(--line, #24374a); }
+.onb-line.on { background: var(--accent, #35c2a0); }
+.onb-label { margin-left: 10px; font-size: 12px; opacity: .7; white-space: nowrap; }
+.onb-panel { padding: 22px; }
+.onb-h { margin: 0 0 6px; }
+.onb-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; flex-wrap: wrap; }
+.onb-cards { margin: 14px 0 4px; }
+.onb-status { padding: 12px 14px; border-radius: 8px; margin: 10px 0;
+  background: rgba(240,180,60,.1); border: 1px solid rgba(240,180,60,.4); }
+.onb-intro { display: grid; gap: 8px; margin-top: 12px; }
+.onb-step { padding: 9px 12px; border-radius: 8px; background: var(--surface-2, rgba(255,255,255,.04)); font-size: 13px; }
+
+/* ==================== §17 dashboard status + settings ==================== */
+.dev-status-banner { border-left: 3px solid var(--accent, #35c2a0); margin-bottom: 14px; }
+.dev-status-banner.status-rejected { border-left-color: #e5484d; }
+.dev-status-banner.status-info_required { border-left-color: #f0b43c; }
+.dev-status-pill.onb-approved { color: #35c2a0; }
+.dev-status-pill.onb-rejected { color: #e5484d; }
+.dev-status-pill.onb-pending, .dev-status-pill.onb-info { color: #f0b43c; }
+.avatar-row { display: flex; gap: 14px; align-items: flex-end; margin-bottom: 8px; }
+.avatar-preview { width: 64px; height: 64px; border-radius: 50%; overflow: hidden; flex: none;
+  display: grid; place-items: center; background: var(--surface-2, rgba(255,255,255,.08));
+  font-size: 24px; font-weight: 700; }
+.avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
+.ident-row { padding: 7px 0; }
+.danger-zone { border-color: rgba(229,72,77,.35); }
+.danger-zone .panel-head h3 { color: #e5484d; }
+
+@media (max-width: 720px) {
+  .type-cards { grid-template-columns: 1fr; }
+  .onb-actions { flex-direction: column; }
+  .onb-actions .btn { width: 100%; }
+}

@@ -28,6 +28,12 @@ const AegisAPI = (() => {
     tokens = { access: data.access_token, refresh: data.refresh_token, user: data.user };
     save();
   };
+  /* replace only the user object (profile/onboarding responses) */
+  const setUser = (data) => {
+    if (!tokens) return;
+    tokens.user = data?.user || data;
+    save();
+  };
 
   class ApiError extends Error {
     constructor(message, status, body) { super(message); this.status = status; this.body = body; }
@@ -85,12 +91,23 @@ const AegisAPI = (() => {
     user: () => tokens?.user || null,
     isAuthed: () => !!tokens?.access,
     setAuth,
+    setUser,
     logout() { tokens = null; save(); },
     /* register a callback fired when the session can no longer be refreshed */
     onSessionEnd(fn) { sessionEndHandler = fn; },
 
     login: (email, password, remember = true) => raw('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }).then(d => (setAuth(d, remember), d)),
-    register: (email, full_name, password, role) => raw('/auth/register', { method: 'POST', body: JSON.stringify({ email, full_name, password, role }) }).then(d => (setAuth(d), d)),
+    register: (email, full_name, password, role, developer) => raw('/auth/register', { method: 'POST', body: JSON.stringify({ email, full_name, password, role, developer }) }).then(d => (setAuth(d), d)),
+    /* §17 onboarding, sessions, identities, developer application */
+    onboarding: (payload) => raw('/auth/onboarding', { method: 'PATCH', body: JSON.stringify(payload) }).then(d => (setUser(d), d)),
+    onboardingComplete: () => raw('/auth/onboarding/complete', { method: 'POST' }).then(d => (setUser(d), d)),
+    changePassword: (currentPassword, newPassword) => raw('/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) }),
+    logoutAll: () => raw('/auth/logout-all', { method: 'POST' }),
+    identities: () => raw('/auth/identities'),
+    unlinkIdentity: (provider) => raw('/auth/identities/unlink', { method: 'POST', body: JSON.stringify({ provider }) }),
+    developerRequest: () => raw('/auth/developer-request'),
+    resubmitDeveloperRequest: () => raw('/auth/developer-request/resubmit', { method: 'POST' }),
+    requestAccountDeletion: () => raw('/account/delete-request', { method: 'POST' }),
     /* multi-auth: providers + one-time exchange + e-mail flows */
     oauthProviders: () => raw('/auth/oauth/providers'),
     oauthExchange: (code) => raw('/auth/oauth/exchange', { method: 'POST', body: JSON.stringify({ code }) }),

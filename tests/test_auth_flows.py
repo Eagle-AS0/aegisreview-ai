@@ -262,11 +262,13 @@ def test_forgot_sends_and_reset_changes_password(monkeypatch):
     new = client.post("/api/auth/login",
                       json={"email": "demo@aegis.dev", "password": "brand-new-pass1"})
     assert new.status_code == 200, new.text
-    # restore the original demo password for the rest of the suite
+    # restore the original demo password AND session epoch for the rest of
+    # the suite (the reset bumped the epoch, killing earlier demo tokens)
     db = SessionLocal()
     try:
         u = db.query(User).filter_by(email="demo@aegis.dev").one()
         u.hashed_password = hash_password("aegis-demo-2024")
+        u.session_epoch = 0
         db.commit()
     finally:
         db.close()
@@ -334,10 +336,17 @@ def test_original_login_register_still_work():
     r = client.post("/api/auth/login", json={"email": "developer@aegis.dev",
                                              "password": "aegis-demo-2024"})
     assert r.status_code == 200 and r.json()["user"]["role"] == "developer"
+    # §17-C: support can never be self-selected (422), and "developer"
+    # creates a PENDING application with the role staying "user"
     r = client.post("/api/auth/register",
                     json={"email": "regress.check@example.com", "full_name": "Reg",
                           "password": "regress-pass1", "role": "support"})
-    assert r.status_code == 201 and r.json()["user"]["role"] == "support"
+    assert r.status_code == 422
+    r = client.post("/api/auth/register",
+                    json={"email": "regress.developer@example.com", "full_name": "Dev",
+                          "password": "regress-pass1", "role": "developer"})
+    assert r.status_code == 201 and r.json()["user"]["role"] == "user"
+    assert r.json()["user"]["developer_request_status"] == "pending"
     r = client.post("/api/auth/register",
                     json={"email": "regress.admin@example.com", "full_name": "No",
                           "password": "regress-pass1", "role": "admin"})

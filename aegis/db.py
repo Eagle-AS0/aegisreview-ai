@@ -23,6 +23,7 @@ from sqlalchemy import (
     inspect,
 )
 from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.orm.exc import DetachedInstanceError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from .config import settings
@@ -208,7 +209,52 @@ class User(Base):
     # e-mail verification (opt-in via REQUIRE_EMAIL_VERIFICATION; existing
     # accounts default to verified). OAuth sign-ins are provider-verified.
     email_verified: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+    # --- §17 onboarding profile (all optional, self-service only) --------
+    display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    organization: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    profession: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # inline data-URL image (validated + size-capped in the API layer)
+    avatar: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # --- §17 developer application profile --------------------------------
+    headline: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    skills: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expertise: Mapped[str | None] = mapped_column(Text, nullable=True)
+    experience_level: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    portfolio_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    linkedin_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # guided first-time setup: False → the SPA routes to the onboarding
+    # wizard once; completed/skipped accounts never see it again
+    onboarding_completed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false")
+    # session management: bumped on password change/reset/logout-everywhere;
+    # tokens carry the epoch they were issued at and die on mismatch
+    session_epoch: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    developer_request = relationship(
+        "DeveloperRequest", back_populates="user", uselist=False,
+        cascade="all, delete-orphan", foreign_keys="DeveloperRequest.user_id",
+    )
+
+    @property
+    def has_password(self) -> bool:
+        """OAuth-only accounts hold an unknowable random hash but never set
+        one themselves; the settings page uses this to decide whether the
+        password-change form and identity unlinking are available."""
+        return bool(self.hashed_password) and not self.hashed_password.startswith("oauth-no-password$")
+
+    @property
+    def developer_request_status(self) -> str | None:
+        try:
+            req = self.developer_request
+        except DetachedInstanceError:
+            # serialized outside a session (e.g. the OAuth exchange) — the
+            # status column set is what matters there, not this convenience
+            return None
+        return req.status if req is not None else None
 
     projects = relationship(
         "Project", back_populates="owner", foreign_keys="Project.owner_id",
@@ -236,6 +282,50 @@ class UserIdentity(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     user = relationship("User", back_populates="identities")
+
+
+class DeveloperRequest(Base):
+    """§17 controlled developer onboarding.
+
+    Selecting "Developer" at signup NEVER grants the role: the account is
+    created as a plain user and this application row records the pending
+    request. Only a Super Admin approval moves the user to DEVELOPER.
+    Lifecycle: pending → approved | rejected | info_required
+    (rejected / info_required may be edited + resubmitted → pending).
+    """
+
+    __tablename__ = "developer_requests"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    # reviewer note — rejection reason or the additional information asked for
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("users.id"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    user = relationship("User", back_populates="developer_request", foreign_keys=[user_id])
+
+
+class PasswordResetToken(Base):
+    """Server-side single-use enforcement for password-reset links (§17-B).
+
+    The reset JWT carries signature + expiry; this row carries revocation:
+    a link is consumable exactly once and dies at the reset or on a newer
+    request for the same account.
+    """
+
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class OAuthCode(Base):
@@ -1185,6 +1275,27 @@ def _ensure_schema() -> None:
             conn.exec_driver_sql(
                 "ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT TRUE"
             )
+
+        # --- §17 onboarding profile + session management (additive) --------
+        for name, ddl in (
+            ("display_name", "ALTER TABLE users ADD COLUMN display_name VARCHAR(120)"),
+            ("organization", "ALTER TABLE users ADD COLUMN organization VARCHAR(160)"),
+            ("country", "ALTER TABLE users ADD COLUMN country VARCHAR(80)"),
+            ("profession", "ALTER TABLE users ADD COLUMN profession VARCHAR(120)"),
+            ("avatar", "ALTER TABLE users ADD COLUMN avatar TEXT"),
+            ("headline", "ALTER TABLE users ADD COLUMN headline VARCHAR(200)"),
+            ("skills", "ALTER TABLE users ADD COLUMN skills TEXT"),
+            ("expertise", "ALTER TABLE users ADD COLUMN expertise TEXT"),
+            ("experience_level", "ALTER TABLE users ADD COLUMN experience_level VARCHAR(40)"),
+            ("portfolio_url", "ALTER TABLE users ADD COLUMN portfolio_url VARCHAR(300)"),
+            ("linkedin_url", "ALTER TABLE users ADD COLUMN linkedin_url VARCHAR(300)"),
+            ("onboarding_completed",
+             "ALTER TABLE users ADD COLUMN onboarding_completed BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("session_epoch",
+             "ALTER TABLE users ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if name not in cols:
+                conn.exec_driver_sql(ddl)
 
         # Developer dashboard: additive migration for the project assignment
         if "projects" in tables:
