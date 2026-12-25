@@ -79,13 +79,17 @@ jobs:
           fi
           PROJECT_ID=$(jq -r '.projects[] | select(.name=="aegisreview-ai" or .name | test("aegis")) | .id' /tmp/projects.json | head -1)
           if [ -z "$PROJECT_ID" ]; then
-            echo "::error::No project matching 'aegis' is visible to this token — see the list above"; exit 1
+            echo "::notice title=read_scope::Token cannot READ the project (0 visible). Continuing deploy-only with the project NAME; env-var audit is skipped."
+            echo "RESOLVED=false" >> "$GITHUB_ENV"
+          else
+            echo "RESOLVED=true" >> "$GITHUB_ENV"
+            echo "PROJECT_ID=$PROJECT_ID" >> "$GITHUB_ENV"
+            echo "Resolved project ${PROJECT_ID:0:12}..."
           fi
-          echo "PROJECT_ID=$PROJECT_ID" >> "$GITHUB_ENV"
-          echo "Resolved project ${PROJECT_ID:0:12}..."
 
       - name: Environment variables (names only — values never printed)
         run: |
+          if [ "$RESOLVED" != "true" ]; then echo "::notice title=env_audit::Skipped — project not readable by this token."; exit 0; fi
           url() { local u="$1"; if [ -n "$SCOPE" ]; then case "$u" in *\?*) u="$u&$SCOPE";; *) u="$u?$SCOPE";; esac; fi; echo "$u"; }
           curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
             "$(url "$VERCEL_API/v9/projects/$PROJECT_ID/env")" > /tmp/envs.json
@@ -94,6 +98,7 @@ jobs:
 
       - name: Test DATABASE_URL; delete it only if it is provably broken
         run: |
+          if [ "$RESOLVED" != "true" ]; then echo "::notice title=env_cleanup::Skipped — project not readable by this token."; exit 0; fi
           url() { local u="$1"; if [ -n "$SCOPE" ]; then case "$u" in *\?*) u="$u&$SCOPE";; *) u="$u?$SCOPE";; esac; fi; echo "$u"; }
           ENV_ID=$(jq -r '.envs[] | select(.key=="DATABASE_URL") | .id // empty' /tmp/envs.json)
           if [ -z "$ENV_ID" ]; then echo "DATABASE_URL is not set — nothing to clean up."; exit 0; fi
@@ -129,6 +134,7 @@ jobs:
 
       - name: Ensure Super Admin bootstrap variables
         run: |
+          if [ "$RESOLVED" != "true" ]; then echo "::notice title=bootstrap_vars::Skipped — project not readable by this token."; exit 0; fi
           if [ -z "$SUPER_ADMIN_EMAIL" ] || [ -z "$SUPER_ADMIN_PASSWORD" ]; then
             echo "::warning::Repo secrets SUPER_ADMIN_EMAIL/SUPER_ADMIN_PASSWORD not set — bootstrap vars left as-is."
             exit 0
@@ -146,9 +152,10 @@ jobs:
         id: deploy
         run: |
           url() { local u="$1"; if [ -n "$SCOPE" ]; then case "$u" in *\?*) u="$u&$SCOPE";; *) u="$u?$SCOPE";; esac; fi; echo "$u"; }
+          PAYLOAD="{\"name\":\"aegisreview-ai\",\"target\":\"production\",\"gitSource\":{\"type\":\"github\",\"ref\":\"main\",\"repoId\":1387574276}}"
+          [ "$RESOLVED" = "true" ] && PAYLOAD=$(jq -n --arg pid "$PROJECT_ID" --argjson base "$PAYLOAD" '$base + {project: $pid}')
           DPL=$(curl -s -X POST -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
-            "$(url "$VERCEL_API/v13/deployments")" \
-            -d "{\"name\":\"aegisreview-ai\",\"project\":\"$PROJECT_ID\",\"target\":\"production\",\"gitSource\":{\"type\":\"github\",\"ref\":\"main\",\"repoId\":1387574276}}")
+            "$(url "$VERCEL_API/v13/deployments")" -d "$PAYLOAD")
           ID=$(echo "$DPL" | jq -r '.id // empty')
           if [ -z "$ID" ]; then echo "::error::Deployment creation failed:"; echo "$DPL" | jq .; exit 1; fi
           echo "DEPLOYMENT_ID=$ID" >> "$GITHUB_ENV"
@@ -180,4 +187,8 @@ jobs:
             fi
             sleep 15
           done
-          [ -n "$OK" ] || { echo "::error::Health never returned ok. Last response: ${H:-<none>}"; exit 1; }
+          if [ -z "$OK" ]; then
+            echo "::notice title=next_action::Site still down after this run. Owner must either: (a) Vercel -> Deployments -> last READY deployment before 2026-12-25T17:26Z -> Instant Rollback, or (b) Settings -> Git -> set Production Branch = main and Redeploy, or (c) create a FULL-ACCOUNT token (Settings -> Tokens -> scope: Full Account) and rerun this workflow."
+            echo "::error::Health never returned ok. Last response: ${H:-<none>}"
+            exit 1
+          fi
