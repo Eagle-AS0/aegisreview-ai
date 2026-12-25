@@ -8,7 +8,7 @@ console.
 
 - **Live app:** https://aegisreview-ai.vercel.app
 - **Landing page:** https://aegisreview-ai.vercel.app/ · **Dashboard:** `/app`
-- **License:** MIT · **Version:** 2.5.0
+- **License:** MIT · **Version:** 2.6.0
 
 Same input always produces the same report. No LLM is required for scanning —
 the deterministic engine runs offline, which is what makes it safe to wire into
@@ -58,6 +58,7 @@ this repository:
 | [OAUTH_CONFIGURATION](docs/OAUTH_CONFIGURATION.md) · [ENVIRONMENT_VARIABLES](docs/ENVIRONMENT_VARIABLES.md) | provider runbook · full env reference |
 | [CICD](docs/CICD.md) · [KUBERNETES](docs/KUBERNETES.md) · [TERRAFORM](docs/TERRAFORM.md) | pipeline stages & rollback · self-hosting path · IaC |
 | [system-design/](docs/system-design/) | 8 architecture documents with 10 Mermaid diagrams matching the implementation |
+| [AUTHENTICATION_AND_ONBOARDING_TESTS](docs/AUTHENTICATION_AND_ONBOARDING_TESTS.md) | §17 test record — signup, developer approval, password recovery, onboarding (20 scenarios) |
 
 Project reports from earlier phases:
 [FINAL_REPORT.md](docs/FINAL_REPORT.md) ·

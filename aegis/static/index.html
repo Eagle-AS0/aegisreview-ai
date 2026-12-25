@@ -41,11 +41,48 @@
         <input id="auth-name" type="text" autocomplete="name" placeholder="Ada Lovelace">
       </div>
       <div class="field hide" id="role-field">
-        <label id="role-label">I’ll use AegisReview as a</label>
-        <div class="role-picks" id="role-picks" role="group" aria-labelledby="role-label">
-          <button type="button" class="role-pick on" data-role="user" aria-pressed="true">User</button>
-          <button type="button" class="role-pick" data-role="developer" aria-pressed="false">Developer</button>
-          <button type="button" class="role-pick" data-role="support" aria-pressed="false">Support</button>
+        <label id="role-label">What brings you to AegisReview?</label>
+        <div class="type-cards" id="role-picks" role="group" aria-labelledby="role-label">
+          <button type="button" class="type-card on" data-role="user" aria-pressed="true">
+            <span class="tc-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/><path d="m8 9 3 3-3 3M13 15h4"/></svg>
+            </span>
+            <span class="tc-title">I want to secure my project</span>
+            <span class="tc-sub">Create a <b>User</b> account</span>
+            <span class="tc-points">Upload projects &amp; scan code · Understand vulnerabilities · View reports · Ask developers for help · Track fixes</span>
+          </button>
+          <button type="button" class="type-card" data-role="developer" aria-pressed="false">
+            <span class="tc-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>
+            </span>
+            <span class="tc-title">I want to help review &amp; fix security issues</span>
+            <span class="tc-sub">Request a <b>Developer</b> account</span>
+            <span class="tc-points">Receive assigned reviews · Analyse findings · Recommend fixes · Verify submitted changes</span>
+            <span class="tc-note">Reviewed by the platform owner before developer access is activated.</span>
+          </button>
+        </div>
+        <div class="dev-fields hide" id="dev-fields">
+          <div class="field"><label for="auth-headline">Professional headline <span class="opt">required for developers</span></label>
+            <input id="auth-headline" type="text" maxlength="200" placeholder="e.g. Application security engineer"></div>
+          <div class="field"><label for="auth-expertise">Areas of expertise <span class="opt">comma-separated</span></label>
+            <input id="auth-expertise" type="text" maxlength="1000" placeholder="e.g. Web Application Security, API Security"></div>
+          <div class="grid g-2">
+            <div class="field"><label for="auth-exp-level">Experience level</label>
+              <select id="auth-exp-level">
+                <option value="">Prefer not to say</option>
+                <option value="junior">Junior</option>
+                <option value="mid">Mid-level</option>
+                <option value="senior">Senior</option>
+                <option value="lead">Lead</option>
+                <option value="principal">Principal</option>
+              </select></div>
+            <div class="field"><label for="auth-portfolio">GitHub / portfolio URL <span class="opt">optional</span></label>
+              <input id="auth-portfolio" type="url" maxlength="300" placeholder="https://github.com/you"></div>
+          </div>
+          <div class="field"><label for="auth-intro">Short professional introduction <span class="opt">optional</span></label>
+            <textarea id="auth-intro" maxlength="2000" style="min-height:70px"
+              placeholder="One or two lines — only claim skills you actually have."></textarea></div>
+          <div class="hint">Your application is <b>pending</b> until the Super Admin approves it. Until then your account works as a normal User — you can scan your own projects right away.</div>
         </div>
       </div>
       <div class="field" id="email-field">

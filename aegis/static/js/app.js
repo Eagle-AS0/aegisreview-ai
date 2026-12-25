@@ -17,6 +17,7 @@
   const $ = (sel) => document.querySelector(sel);
 
   const PAGES = {
+    onboarding: ['Set up your account', 'Two short steps — you can skip anything optional'],
     dashboard: ['Overview', 'Security posture across your projects'],
     developer: ['Developer workspace', 'Assigned projects, findings and remediation'],
     support: ['Support desk', 'Ticket queue, user requests and status updates'],
@@ -145,7 +146,7 @@
 
   /* Utility views every role may open (profile button, bell, quick scan) —
      everything else must appear in that role's own sidebar. */
-  const UTILITY_VIEWS = ['profile', 'notifications', 'scan', 'apikeys', 'aiprovider'];
+  const UTILITY_VIEWS = ['profile', 'notifications', 'scan', 'apikeys', 'aiprovider', 'onboarding'];
   const ROLE_HOME = { admin: 'admin', developer: 'developer', support: 'support', user: 'dashboard' };
   const SLUG = Object.fromEntries(Object.keys(PAGES).map(k => [k, k]));
   SLUG.dashboard = 'overview';
@@ -255,7 +256,8 @@ def restore():
     const host = view();
     host.innerHTML = `<div class="view">${UI.skeletonRows(6)}</div>`;
     try {
-      if (state.view === 'dashboard') await renderDashboard(host);
+      if (state.view === 'onboarding') await renderOnboarding(host);
+      else if (state.view === 'dashboard') await renderDashboard(host);
       else if (state.view === 'developer') await renderDeveloper(host);
       else if (state.view === 'support') await renderSupport(host);
       else if (state.view === 'reports') await renderReports(host);
@@ -352,7 +354,30 @@ def restore():
     const totalFindings = Object.values(c).reduce((a, b) => a + b, 0);
     const trendDelta = scans.length > 1 ? scans[0].score - scans[scans.length - 1].score : 0;
 
+    const meNow = AegisAPI.user() || {};
+    const devStatus = meNow.developer_request_status;
+    let devBanner = '';
+    if (devStatus && devStatus !== 'approved') {
+      const map = {
+        pending: ['⏳ Pending approval', 'Your developer application is in the Super Admin queue. Until approval, all developer-only surfaces stay locked — you can still scan your own projects.'],
+        rejected: ['✖ Application not approved', 'The Super Admin rejected your developer application. You can update your profile and resubmit from Settings.'],
+        info_required: ['ℹ Additional information required', 'The Super Admin asked for more details on your application — resubmit after updating your profile in Settings.'],
+      }[devStatus] || ['Application', ''];
+      const canResubmit = devStatus === 'rejected' || devStatus === 'info_required';
+      devBanner = `<div class="panel dev-status-banner status-${devStatus}" data-dev-status="${devStatus}">
+        <div><b>${map[0]}</b><div class="hint">${map[1]}</div>
+        ${canResubmit ? '<button class="btn btn-ghost" id="dev-resubmit" style="margin-top:8px">Resubmit application</button>' : ''}</div></div>`;
+    const resubmitBtn = host.querySelector('#dev-resubmit');
+    if (resubmitBtn) resubmitBtn.addEventListener('click', async () => {
+      try {
+        const r = await AegisAPI.resubmitDeveloperRequest();
+        UI.toast(r.detail || 'Application resubmitted', 'ok');
+        renderDashboard(host);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+    }
     host.innerHTML = `<div class="view">
+      ${devBanner}
       <div class="grid g-hero">
         <div class="panel">
           <div class="panel-head"><h3>${UI.icon('shield', 15)} Latest scan</h3>
@@ -3042,59 +3067,420 @@ def restore():
   /* ------------------------------------------------------------------ *
    * profile (PDF DFD Developer 4.0)
    * ------------------------------------------------------------------ */
-  async function renderProfile(host) {
+  /* ------------------------------------------------------------------ *
+   * §17-D/E: guided first-time onboarding
+   * ------------------------------------------------------------------ */
+  async function renderOnboarding(host) {
     const me = await AegisAPI.me();
+    const devReq = await AegisAPI.developerRequest();
+    const hasType = devReq.status !== null || me.role !== 'user';
+    const totalSteps = hasType ? 3 : 4;
+    let step = 1;
+    let chosen = devReq.status ? 'developer' : 'user';
+
+    host.innerHTML = `<div class="view onb-wrap">
+      <div class="onb-progress" role="progressbar" aria-valuemin="1" aria-valuemax="${totalSteps}" aria-valuenow="1">
+        <span class="onb-dot on" data-d="1"></span>${Array.from({length: totalSteps - 1}, (_, i) =>
+          `<span class="onb-line" data-l="${i}"></span><span class="onb-dot" data-d="${i + 2}"></span>`).join('')}
+        <span class="onb-label" id="onb-label">Step 1 of ${totalSteps}</span>
+      </div>
+      <div class="panel onb-panel" id="onb-body"></div>
+    </div>`;
+
+    const body = host.querySelector('#onb-body');
+    const label = host.querySelector('#onb-label');
+    const wrap = host.querySelector('.onb-progress');
+
+    function paintProgress() {
+      wrap.setAttribute('aria-valuenow', String(step));
+      label.textContent = `Step ${step} of ${totalSteps}`;
+      wrap.querySelectorAll('.onb-dot').forEach(d =>
+        d.classList.toggle('on', Number(d.dataset.d) <= step));
+      wrap.querySelectorAll('.onb-line').forEach(l =>
+        l.classList.toggle('on', Number(l.dataset.l) + 1 < step));
+    }
+
+    function esc(v) { return UI.esc(v ?? ''); }
+
+    function typeStep() {
+      body.innerHTML = `
+        <h3 class="onb-h">Which describes you?</h3>
+        <p class="sub">You can change direction later — support and admin roles are provisioned by staff.</p>
+        <div class="type-cards onb-cards">
+          <button type="button" class="type-card ${chosen === 'user' ? 'on' : ''}" data-role="user">
+            <span class="tc-title">I want to secure my project</span>
+            <span class="tc-sub">Upload code, scan it, understand findings, get help.</span>
+          </button>
+          <button type="button" class="type-card ${chosen === 'developer' ? 'on' : ''}" data-role="developer">
+            <span class="tc-title">I want to help review &amp; fix security issues</span>
+            <span class="tc-sub">Apply as a Developer — approved by the Super Admin.</span>
+          </button>
+        </div>
+        <div class="onb-actions">
+          <button class="btn btn-ghost" id="onb-skip">Skip for now</button>
+          <button class="btn btn-primary" id="onb-next">Continue</button>
+        </div>`;
+      body.querySelectorAll('.type-card').forEach(c => c.addEventListener('click', () => {
+        chosen = c.dataset.role;
+        body.querySelectorAll('.type-card').forEach(x =>
+          x.classList.toggle('on', x.dataset.role === chosen));
+      }));
+      body.querySelector('#onb-next').addEventListener('click', () => { step = 2; paint(); });
+      bindSkip();
+    }
+
+    function profileStep() {
+      const isDev = chosen === 'developer';
+      body.innerHTML = `
+        <h3 class="onb-h">${isDev ? 'Your developer profile' : 'Your profile'}</h3>
+        <p class="sub">Only your name is required — everything else is optional and can be added later in Settings.</p>
+        <div class="grid g-2">
+          <div class="field"><label for="onb-display">Display name</label>
+            <input id="onb-display" value="${esc(me.display_name)}" maxlength="120"></div>
+          <div class="field"><label for="onb-org">Organization <span class="opt">optional</span></label>
+            <input id="onb-org" value="${esc(me.organization)}" maxlength="160"></div>
+        </div>
+        <div class="grid g-2">
+          <div class="field"><label for="onb-country">Country <span class="opt">optional</span></label>
+            <input id="onb-country" value="${esc(me.country)}" maxlength="80"></div>
+          <div class="field"><label for="onb-prof">Role / profession <span class="opt">optional</span></label>
+            <input id="onb-prof" value="${esc(me.profession)}" maxlength="120"></div>
+        </div>
+        ${isDev ? `
+        <div class="field"><label for="onb-headline">Professional headline</label>
+          <input id="onb-headline" value="${esc(me.headline)}" maxlength="200" placeholder="e.g. Backend security reviewer"></div>
+        <div class="field"><label for="onb-skills">Technical skills <span class="opt">comma-separated, only what you have</span></label>
+          <input id="onb-skills" value="${esc(me.skills)}" maxlength="1000" placeholder="e.g. Python, threat modelling, secure code review"></div>
+        <div class="grid g-2">
+          <div class="field"><label for="onb-exp">Experience level</label>
+            <select id="onb-exp">
+              <option value="">Prefer not to say</option>
+              ${['junior','mid','senior','lead','principal'].map(l =>
+                `<option value="${l}" ${me.experience_level === l ? 'selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}
+            </select></div>
+          <div class="field"><label for="onb-portfolio">GitHub / portfolio <span class="opt">optional</span></label>
+            <input id="onb-portfolio" value="${esc(me.portfolio_url)}" maxlength="300"></div>
+        </div>
+        <div class="field"><label for="onb-linkedin">LinkedIn <span class="opt">optional</span></label>
+          <input id="onb-linkedin" value="${esc(me.linkedin_url)}" maxlength="300"></div>` : ''}
+        <div class="field"><label for="onb-bio">Short description <span class="opt">optional</span></label>
+          <textarea id="onb-bio" maxlength="2000" style="min-height:80px"
+            placeholder="${isDev ? 'Tell reviewers what you work on.' : 'A line about you.'}">${esc(me.bio)}</textarea></div>
+        <div class="onb-actions">
+          <button class="btn btn-ghost" id="onb-back">Back</button>
+          <button class="btn btn-ghost" id="onb-skip2">Skip for now</button>
+          <button class="btn btn-primary" id="onb-save">Save &amp; continue</button>
+        </div>`;
+      body.querySelector('#onb-back').addEventListener('click', () => { step = Math.max(1, step - 1); paint(); });
+      body.querySelector('#onb-save').addEventListener('click', async () => {
+        const btn = body.querySelector('#onb-save');
+        btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
+        try {
+          const payload = {
+            display_name: body.querySelector('#onb-display').value.trim(),
+            organization: body.querySelector('#onb-org').value.trim(),
+            country: body.querySelector('#onb-country').value.trim(),
+            profession: body.querySelector('#onb-prof').value.trim(),
+            bio: body.querySelector('#onb-bio').value.trim(),
+          };
+          if (isDev) {
+            payload.account_type = 'developer';
+            payload.headline = body.querySelector('#onb-headline').value.trim();
+            payload.skills = body.querySelector('#onb-skills').value.trim();
+            payload.experience_level = body.querySelector('#onb-exp').value || null;
+            payload.portfolio_url = body.querySelector('#onb-portfolio').value.trim();
+            payload.linkedin_url = body.querySelector('#onb-linkedin').value.trim();
+          }
+          const d = await AegisAPI.onboarding(payload);
+          AegisAPI.setUser(d);
+          step = hasType ? 3 : 4;
+          paint();
+        } catch (e) {
+          UI.toast(e.message || 'Could not save your profile', 'err');
+          btn.disabled = false; btn.textContent = 'Save & continue';
+        }
+      });
+      bindSkip(body.querySelector('#onb-skip2'));
+    }
+
+    function doneStep() {
+      const status = (AegisAPI.user() || {}).developer_request_status;
+      const isDevApp = status !== null;
+      body.innerHTML = `
+        <h3 class="onb-h">You're set${isDevApp ? ' — application submitted' : ''}!</h3>
+        ${isDevApp ? `
+        <div class="onb-status status-pending">⏳ <b>Pending approval.</b> The Super Admin reviews developer applications.
+        Until approval your account works as a normal User — scan your own projects right away.</div>
+        ` : ''}
+        <div class="onb-intro">
+          <div class="onb-step"><b>1.</b> Create a project for your codebase.</div>
+          <div class="onb-step"><b>2.</b> Upload a ZIP or paste a file into <b>New scan</b>.</div>
+          <div class="onb-step"><b>3.</b> Read the findings — every one explains the why and the fix.</div>
+          <div class="onb-step"><b>4.</b> Export a report or ask for a developer review when you need one.</div>
+        </div>
+        <div class="onb-actions">
+          <button class="btn btn-primary" id="onb-go">Go to your dashboard</button>
+        </div>`;
+      body.querySelector('#onb-go').addEventListener('click', async () => {
+        try { localStorage.setItem('aegis.welcomed', '1'); } catch { /* private mode */ }
+        go(homeView(roleOf()));
+      });
+    }
+
+    function bindSkip(btn) {
+      const b = btn || body.querySelector('#onb-skip');
+      if (b) b.addEventListener('click', async () => {
+        try { await AegisAPI.onboardingComplete(); } catch { /* non-blocking */ }
+        try { localStorage.setItem('aegis.welcomed', '1'); } catch { /* private mode */ }
+        go(homeView(roleOf()));
+      });
+    }
+
+    function paint() {
+      paintProgress();
+      if (step === 1 && !hasType) typeStep();
+      else if (step <= 2) profileStep();
+      else doneStep();
+    }
+    paint();
+  }
+
+  async function renderProfile(host) {
+    /* §17-G Account settings: profile, security, connected accounts,
+       deletion request. Ordinary fields only — role/permissions are
+       server-owned and structurally absent from the API payloads. */
+    const me = await AegisAPI.me();
+    const [identities, devReq, providers] = await Promise.all([
+      AegisAPI.identities(), AegisAPI.developerRequest(), AegisAPI.oauthProviders(),
+    ]);
+    const devStatus = me.developer_request_status;
+    const statusCopy = {
+      pending: ['Pending approval', 'onb-pending'],
+      approved: ['Approved developer', 'onb-approved'],
+      rejected: ['Rejected — you may resubmit', 'onb-rejected'],
+      info_required: ['Additional information required', 'onb-info'],
+    }[devStatus];
+    const canResubmit = devReq.can_resubmit;
+
+    const linked = identities.map(i => `
+      <div class="row between ident-row" data-provider="${UI.esc(i.provider)}">
+        <span>${UI.esc(i.provider.charAt(0).toUpperCase() + i.provider.slice(1))} <span class="hint">linked ${i.linked_at ? new Date(i.linked_at).toLocaleDateString() : ''}</span></span>
+        <button class="btn btn-ghost ident-unlink" data-provider="${UI.esc(i.provider)}"
+          ${me.has_password ? '' : 'disabled title="Set a password first — this is your only login method"'}>Disconnect</button>
+      </div>`).join('') || '<div class="hint">No connected accounts yet.</div>';
+    const connectBtns = ['google', 'github'].map(p =>
+      providers[p] ? `<button class="btn btn-ghost ident-connect" data-provider="${p}">Connect ${p[0].toUpperCase() + p.slice(1)}</button>` : ''
+    ).join('');
+
     host.innerHTML = `<div class="view">
       <div class="grid g-split">
         <div class="panel">
           <div class="panel-head"><h3>${UI.icon('lock', 15)} Profile</h3></div>
           <div class="panel-body">
+            <div class="avatar-row">
+              <div class="avatar-preview" id="avatar-preview">${me.avatar ? `<img src="${me.avatar}" alt="avatar">` : (me.full_name || 'U').slice(0, 1).toUpperCase()}</div>
+              <div class="field" style="flex:1">
+                <label for="pr-avatar">Profile picture <span class="opt">optional, ≤256 KB image</span></label>
+                <input id="pr-avatar" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
+              </div>
+            </div>
             <div class="grid g-2">
               <div class="field"><label for="pr-name">Full name</label>
                 <input id="pr-name" value="${UI.esc(me.full_name)}" maxlength="120"></div>
-              <div class="field"><label>Email</label>
-                <input value="${UI.esc(me.email)}" disabled></div>
+              <div class="field"><label for="pr-display">Display name</label>
+                <input id="pr-display" value="${UI.esc(me.display_name || '')}" maxlength="120"></div>
             </div>
             <div class="grid g-2 mt-16">
-              <div class="field"><label for="pr-phone">Phone</label>
-                <input id="pr-phone" value="${UI.esc(me.phone || '')}" maxlength="32" placeholder="+91 …"></div>
-              <div class="field"><label>Role</label>
-                <input value="${UI.esc(me.role)}" disabled></div>
+              <div class="field"><label>Email</label>
+                <input value="${UI.esc(me.email)}" disabled></div>
+              <div class="field"><label>Account type</label>
+                <input id="account-type-box" value="${UI.esc(me.role)}${statusCopy ? ' — ' + statusCopy[0] : ''}" disabled></div>
             </div>
-            <div class="field mt-16"><label for="pr-bio">Bio</label>
+            <div class="grid g-2 mt-16">
+              <div class="field"><label for="pr-org">Organization <span class="opt">optional</span></label>
+                <input id="pr-org" value="${UI.esc(me.organization || '')}" maxlength="160"></div>
+              <div class="field"><label for="pr-country">Country <span class="opt">optional</span></label>
+                <input id="pr-country" value="${UI.esc(me.country || '')}" maxlength="80"></div>
+            </div>
+            <div class="field mt-16"><label for="pr-profession">Role / profession <span class="opt">optional</span></label>
+              <input id="pr-profession" value="${UI.esc(me.profession || '')}" maxlength="120"></div>
+            ${me.role === 'user' || me.role === 'developer' ? `
+            <div class="field mt-16"><label for="pr-headline">Professional headline <span class="opt">developer profile</span></label>
+              <input id="pr-headline" value="${UI.esc(me.headline || '')}" maxlength="200"></div>
+            <div class="grid g-2 mt-16">
+              <div class="field"><label for="pr-skills">Technical skills <span class="opt">comma-separated</span></label>
+                <input id="pr-skills" value="${UI.esc(me.skills || '')}" maxlength="1000"></div>
+              <div class="field"><label for="pr-exp">Experience level</label>
+                <select id="pr-exp">
+                  <option value="">Prefer not to say</option>
+                  ${['junior','mid','senior','lead','principal'].map(l =>
+                    `<option value="${l}" ${me.experience_level === l ? 'selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}
+                </select></div>
+            </div>
+            <div class="grid g-2 mt-16">
+              <div class="field"><label for="pr-portfolio">GitHub / portfolio</label>
+                <input id="pr-portfolio" value="${UI.esc(me.portfolio_url || '')}" maxlength="300"></div>
+              <div class="field"><label for="pr-linkedin">LinkedIn</label>
+                <input id="pr-linkedin" value="${UI.esc(me.linkedin_url || '')}" maxlength="300"></div>
+            </div>` : ''}
+            <div class="field mt-16"><label for="pr-bio">Short description</label>
               <textarea id="pr-bio" style="min-height:90px" maxlength="1000"
                 placeholder="A short line about you…">${UI.esc(me.bio || '')}</textarea></div>
-            <button class="btn btn-primary mt-16" id="pr-save" style="width:100%">Save profile</button>
+            <div class="btn-row mt-16">
+              <button class="btn btn-primary" id="pr-save">Save profile</button>
+              <button class="btn btn-ghost" id="pr-replay-onboarding">Replay intro</button>
+              ${canResubmit ? '<button class="btn btn-ghost" id="pr-resubmit">Resubmit developer application</button>' : ''}
+            </div>
           </div>
         </div>
-        <div class="panel" style="align-self:start">
-          <div class="panel-head"><h3>Account</h3></div>
-          <div class="panel-body">
-            <div class="prose">
-              <div class="row between" style="padding:6px 0"><span>Member since</span><b>${new Date(me.created_at).toLocaleDateString()}</b></div>
-              <div class="row between" style="padding:6px 0"><span>Status</span><b>${me.is_active ? 'Active' : 'Disabled'}</b></div>
-              <div class="row between" style="padding:6px 0"><span>Role</span><b>${UI.esc(me.role)}</b></div>
+        <div style="display:grid;gap:16px;align-self:start">
+          <div class="panel">
+            <div class="panel-head"><h3>Account</h3></div>
+            <div class="panel-body">
+              <div class="prose">
+                <div class="row between" style="padding:6px 0"><span>Member since</span><b>${new Date(me.created_at).toLocaleDateString()}</b></div>
+                <div class="row between" style="padding:6px 0"><span>Status</span><b>${me.is_active ? 'Active' : 'Disabled'}</b></div>
+                <div class="row between" style="padding:6px 0"><span>Email verified</span><b>${me.email_verified === false ? 'No' : 'Yes'}</b></div>
+                <div class="row between" style="padding:6px 0"><span>Account type</span><b>${UI.esc(me.role)}</b></div>
+                ${statusCopy ? `<div class="row between" style="padding:6px 0"><span>Developer application</span><b class="dev-status-pill ${statusCopy[1]}">${statusCopy[0]}</b></div>` : ''}
+              </div>
+              <div class="sep"></div>
+              <div class="hint">Roles are assigned by administrators and cannot be changed from here. Need a different role? Raise a support ticket.</div>
             </div>
-            <div class="sep"></div>
-            <div class="hint">Roles are assigned by an administrator. Need a different role? Raise a support ticket.</div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Security</h3></div>
+            <div class="panel-body">
+              ${me.has_password ? `
+              <div class="field"><label for="pw-current">Current password</label>
+                <input id="pw-current" type="password" autocomplete="current-password"></div>
+              <div class="field mt-16"><label for="pw-new">New password <span class="opt">≥8 characters</span></label>
+                <input id="pw-new" type="password" autocomplete="new-password" minlength="8"></div>
+              <button class="btn btn-primary mt-16" id="pw-save" style="width:100%">Change password</button>
+              <div class="hint mt-16">Changing your password signs out every other session.</div>` : `
+              <div class="hint">This account signs in with a connected provider${me.has_password === false ? ' and has no password set' : ''}. Use the forgot-password flow to set one if you ever lose provider access.</div>`}
+              <div class="sep"></div>
+              <button class="btn btn-ghost" id="logout-all" style="width:100%">Sign out everywhere</button>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Connected accounts</h3></div>
+            <div class="panel-body">
+              ${linked}
+              <div class="sep"></div>
+              <div class="btn-row">${connectBtns || '<span class="hint">Configure Google/GitHub sign-in to enable connecting.</span>'}</div>
+            </div>
+          </div>
+          <div class="panel danger-zone">
+            <div class="panel-head"><h3>Danger zone</h3></div>
+            <div class="panel-body">
+              <div class="hint">Account deletion is handled by an admin after a data/retention review — it is never an instant wipe.</div>
+              <button class="btn btn-ghost" id="delete-request" style="width:100%;margin-top:8px">Request account deletion</button>
+            </div>
           </div>
         </div>
       </div>
     </div>`;
+
+    /* avatar: file → data URL (size-capped client-side too) */
+    const avInput = host.querySelector('#pr-avatar');
+    avInput.addEventListener('change', () => {
+      const f = avInput.files && avInput.files[0];
+      if (!f) return;
+      if (f.size > 256 * 1024) { UI.toast('Image must be under 256 KB', 'err'); avInput.value = ''; return; }
+      const rd = new FileReader();
+      rd.onload = () => {
+        const url = String(rd.result);
+        host.querySelector('#avatar-preview').innerHTML = `<img src="${url}" alt="avatar">`;
+        avInput.dataset.dataurl = url;
+      };
+      rd.readAsDataURL(f);
+    });
+
     host.querySelector('#pr-save').addEventListener('click', async () => {
+      const btn = host.querySelector('#pr-save');
+      btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
       try {
-        await AegisAPI.updateProfile({
+        const payload = {
           full_name: host.querySelector('#pr-name').value.trim(),
-          phone: host.querySelector('#pr-phone').value.trim(),
+          display_name: host.querySelector('#pr-display').value.trim(),
+          organization: host.querySelector('#pr-org').value.trim(),
+          country: host.querySelector('#pr-country').value.trim(),
+          profession: host.querySelector('#pr-profession').value.trim(),
           bio: host.querySelector('#pr-bio').value.trim(),
-        });
+        };
+        if (host.querySelector('#pr-headline')) {
+          payload.headline = host.querySelector('#pr-headline').value.trim();
+          payload.skills = host.querySelector('#pr-skills').value.trim();
+          payload.experience_level = host.querySelector('#pr-exp').value || null;
+          payload.portfolio_url = host.querySelector('#pr-portfolio').value.trim();
+          payload.linkedin_url = host.querySelector('#pr-linkedin').value.trim();
+        }
+        if (avInput.dataset.dataurl) payload.avatar = avInput.dataset.dataurl;
+        const d = await AegisAPI.updateProfile(payload);
+        AegisAPI.setUser(d);
         UI.toast('Profile saved', 'ok');
         const u = AegisAPI.user();
         if (u) {
-          u.full_name = host.querySelector('#pr-name').value.trim();
           document.getElementById('user-name').textContent = u.full_name;
-          document.getElementById('user-avatar').textContent = (u.full_name || 'U').slice(0, 1).toUpperCase();
+          const av = document.getElementById('user-avatar');
+          if (u.avatar) av.innerHTML = `<img src="${u.avatar}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`;
+          else av.textContent = (u.full_name || 'U').slice(0, 1).toUpperCase();
         }
+      } catch (e) { UI.toast(e.message, 'err'); }
+      btn.disabled = false; btn.textContent = 'Save profile';
+    });
+
+    host.querySelector('#pr-replay-onboarding').addEventListener('click', () => go('onboarding'));
+
+    const resub = host.querySelector('#pr-resubmit');
+    if (resub) resub.addEventListener('click', async () => {
+      try {
+        const r = await AegisAPI.resubmitDeveloperRequest();
+        UI.toast(r.detail || 'Application resubmitted', 'ok');
+        renderProfile(host);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+
+    const pwSave = host.querySelector('#pw-save');
+    if (pwSave) pwSave.addEventListener('click', async () => {
+      const cur = host.querySelector('#pw-current').value;
+      const nw = host.querySelector('#pw-new').value;
+      if (!cur) { UI.toast('Enter your current password', 'err'); return; }
+      if (nw.length < 8) { UI.toast('New password must be at least 8 characters', 'err'); return; }
+      try {
+        const r = await AegisAPI.changePassword(cur, nw);
+        UI.toast(r.detail || 'Password updated', 'ok');
+        AegisAPI.logout();
+        showAuth('login', 'Password changed — sign in with your new password.');
+      } catch (e) { UI.toast(e.message, 'err'); }
+    });
+
+    host.querySelector('#logout-all').addEventListener('click', async () => {
+      try {
+        await AegisAPI.logoutAll();
+      } catch { /* session may already be dead */ }
+      AegisAPI.logout();
+      showAuth('login', 'Signed out everywhere. Sign in again to continue.');
+    });
+
+    host.querySelectorAll('.ident-unlink').forEach(btn => btn.addEventListener('click', async () => {
+      if (btn.disabled) return;
+      try {
+        const r = await AegisAPI.unlinkIdentity(btn.dataset.provider);
+        UI.toast(r.detail || 'Disconnected', 'ok');
+        renderProfile(host);
+      } catch (e) { UI.toast(e.message, 'err'); }
+    }));
+    host.querySelectorAll('.ident-connect').forEach(btn => btn.addEventListener('click', () => {
+      /* the OAuth start endpoint links the provider to the signed-in account */
+      window.location.href = `/api/auth/oauth/${btn.dataset.provider}`;
+    }));
+
+    host.querySelector('#delete-request').addEventListener('click', async () => {
+      try {
+        const r = await AegisAPI.requestAccountDeletion();
+        UI.toast(r.detail || 'Deletion request submitted', 'ok');
       } catch (e) { UI.toast(e.message, 'err'); }
     });
   }
@@ -3401,11 +3787,12 @@ curl -s ${base}/api/scans/snippet \\
     try { localStorage.setItem('aegis.welcomed', '1'); } catch { /* ignore */ }
     const u = AegisPlatformUser();
     const copy = {
-      admin: ['Welcome, Admin', 'You run the platform — users, roles, projects, reports and tickets are in your Admin console.'],
-      user: ['Welcome to AegisReview', 'Upload a project or paste code to run your first scan. Findings and reports appear here.'],
-      developer: ['Welcome, Developer', 'Your admin assigns you projects. Open My dashboard to review findings and apply fixes.'],
-      support: ['Welcome, Support', 'The ticket queue is your workspace — reply, forward and close tickets from the Support desk.'],
-    }[u.role] || ['Welcome', 'Run a scan to see your first results.'];
+      admin: ['Welcome, Admin', 'You run the platform — users, roles, projects, reports and tickets are in your Admin console.', 'Open Admin console', 'admin'],
+      super_admin: ['Welcome, Super Admin', 'Platform ownership: roles, developer approvals, platform settings and the API customer base.', 'Open Super Admin panel', 'admin'],
+      user: ['Welcome to AegisReview', '1. Create a project · 2. Upload a ZIP or paste code · 3. Run a scan · 4. Read findings & fixes · 5. Ask a developer for help when you need it.', 'Start your first project', 'scan'],
+      developer: ['Welcome, Developer', 'Complete your profile, wait for approval if pending, then open assigned review requests, verify findings and confirm fixes.', 'Open My dashboard', 'developer'],
+      support: ['Welcome, Support', 'Your workspace is the ticket desk — respond, forward and close tickets, and help users with AI configuration.', 'Open Support desk', 'support'],
+    }[u.role] || ['Welcome', 'Run a scan to see your first results.', 'New scan', 'scan'];
     const el = document.createElement('div');
     el.className = 'welcome-overlay';
     el.innerHTML = `<div class="welcome-card" role="dialog" aria-label="Welcome">
@@ -3418,10 +3805,10 @@ curl -s ${base}/api/scans/snippet \\
       <p>${copy[1]}</p>
       <div class="welcome-actions">
         <button class="btn btn-ghost" id="welcome-help">Open guide</button>
-        <button class="btn btn-primary" id="welcome-go">Get started</button>
+        <button class="btn btn-primary" id="welcome-go">${copy[2]}</button>
       </div></div>`;
     document.body.appendChild(el);
-    el.querySelector('#welcome-go').addEventListener('click', () => el.remove());
+    el.querySelector('#welcome-go').addEventListener('click', () => { el.remove(); go(copy[3]); });
     el.querySelector('#welcome-help').addEventListener('click', () => { el.remove(); go('help'); });
   }
   function AegisPlatformUser() { return AegisAPI.user() || {}; }
@@ -3433,11 +3820,13 @@ curl -s ${base}/api/scans/snippet \\
      by an existing admin, never chosen here) */
   function setAuthRole(role) {
     state.authRole = role;
-    document.querySelectorAll('.role-pick').forEach((el) => {
+    document.querySelectorAll('.type-card').forEach((el) => {
       const on = el.dataset.role === role;
       el.classList.toggle('on', on);
       el.setAttribute('aria-pressed', String(on));
     });
+    const devFields = document.getElementById('dev-fields');
+    if (devFields) devFields.classList.toggle('hide', role !== 'developer');
   }
 
   function showAuth(mode = 'login', note = '') {
@@ -3514,6 +3903,16 @@ curl -s ${base}/api/scans/snippet \\
     refreshBell();
     routeFromLocation(false);
     maybeWelcome();
+    /* §17-D: first-time accounts are routed into guided onboarding ONCE,
+       on the home view only — never after in-app navigation, never for
+       bootstrapped staff, and never over a deep link (settings, chat, …) */
+    const u2 = AegisAPI.user();
+    if (u2 && !state.onboardingRouted && !u2.onboarding_completed
+        && (u2.role === 'user' || u2.role === 'developer')) {
+      state.onboardingRouted = true;
+      const homePaths = ['/app', '/app/overview', '/app/dashboard', '/app/developer'];
+      if (homePaths.includes(location.pathname)) go('onboarding');
+    }
   }
 
   async function boot() {
@@ -3579,7 +3978,7 @@ curl -s ${base}/api/scans/snippet \\
     });
 
     document.getElementById('role-picks').addEventListener('click', (e) => {
-      const pick = e.target.closest('.role-pick');
+      const pick = e.target.closest('.type-card');
       if (pick) setAuthRole(pick.dataset.role);
     });
 
@@ -3718,9 +4117,26 @@ curl -s ${base}/api/scans/snippet \\
           UI.toast('Welcome back', 'ok');
           showApp();
         } else {
-          await AegisAPI.register(email, name || email.split('@')[0], password, state.authRole);
+          const devPayload = state.authRole === 'developer' ? {
+            headline: document.getElementById('auth-headline')?.value.trim() || '',
+            expertise: document.getElementById('auth-expertise')?.value.trim() || '',
+            experience_level: document.getElementById('auth-exp-level')?.value || null,
+            portfolio_url: document.getElementById('auth-portfolio')?.value.trim() || '',
+            introduction: document.getElementById('auth-intro')?.value.trim() || '',
+          } : undefined;
+          if (state.authRole === 'developer' && !devPayload.headline) {
+            errBox.textContent = 'Add a short professional headline — reviewers use it to evaluate your application.';
+            errBox.classList.add('show');
+            submit.disabled = false;
+            submit.textContent = 'Create account';
+            return;
+          }
+          const d = await AegisAPI.register(email, name || email.split('@')[0], password, state.authRole, devPayload);
           UI.toast('Account created — you are signed in', 'ok');
           showApp();
+          if (d?.user?.developer_request_status === 'pending') {
+            UI.toast('Developer application submitted — pending approval', 'info');
+          }
         }
       } catch (err) {
         errBox.textContent = err.message || 'Sign in failed. Try again.';

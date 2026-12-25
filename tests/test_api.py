@@ -42,20 +42,23 @@ def test_duplicate_email_rejected(client):
 
 
 def test_register_role_selection(client):
-    """Public registration picks user/developer/support; admin is rejected."""
+    """§17-C: public registration is User or a PENDING developer application;
+    support/admin are never self-selectable."""
     base = {"full_name": "Role Pick", "password": "password123"}
     r = client.post("/api/auth/register",
                     json={**base, "email": "role-dev@test.dev", "role": "developer"})
-    assert r.status_code == 201 and r.json()["user"]["role"] == "developer"
+    assert r.status_code == 201 and r.json()["user"]["role"] == "user"
+    assert r.json()["user"]["developer_request_status"] == "pending"
     r = client.post("/api/auth/register",
                     json={**base, "email": "role-sup@test.dev", "role": "support"})
-    assert r.status_code == 201 and r.json()["user"]["role"] == "support"
+    assert r.status_code == 422, "support must not be self-selectable"
     r = client.post("/api/auth/register",
                     json={**base, "email": "role-adm@test.dev", "role": "admin"})
     assert r.status_code == 422, "admin must not be selectable via public registration"
     r = client.post("/api/auth/register",
                     json={**base, "email": "role-none@test.dev"})
     assert r.status_code == 201 and r.json()["user"]["role"] == "user"
+    assert r.json()["user"]["developer_request_status"] is None
 
 
 def test_wrong_password(client):

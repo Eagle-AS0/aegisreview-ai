@@ -6,14 +6,14 @@ plainly instead of pretending a mail was sent (no fake success).
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 from pydantic import BaseModel, EmailStr, Field
 
 from ..config import settings
-from ..db import SessionLocal, User, func
+from ..db import PasswordResetToken, SessionLocal, User, func
 from ..security import create_token, decode, hash_password
 from .mail import mail_configured, send_mail
 
@@ -65,7 +65,22 @@ def forgot(payload: ForgotIn):
         return {"ok": False, "detail": NOT_CONFIGURED}
     user = _find_user(payload.email)
     if user is not None and user.is_active:
-        token = create_token(user.id, "reset", timedelta(minutes=30))
+        import secrets as _secrets
+        # jti makes every link unique even within one second (iat resolution)
+        token = create_token(user.id, "reset", timedelta(minutes=30),
+                             jti=_secrets.token_urlsafe(16))
+        # newest request wins: earlier unconsumed links for this account die
+        db = SessionLocal()
+        try:
+            import hashlib
+            db.add(PasswordResetToken(
+                user_id=user.id,
+                token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+            ))
+            db.commit()
+        finally:
+            db.close()
         origin = settings.PUBLIC_ORIGIN.rstrip("/")
         link = f"{origin}/app?reset={token}"
         try:
@@ -85,17 +100,36 @@ def forgot(payload: ForgotIn):
 
 
 @router.post("/reset")
-def reset(payload: ResetIn):
+def reset(payload: ResetIn, request: Request = None):
     claims = decode(payload.token, expect="reset")
     if claims is None:
         raise HTTPException(400, "This reset link is invalid or has expired.")
+    import hashlib
+    token_hash = hashlib.sha256(payload.token.encode()).hexdigest()
     db = SessionLocal()
     try:
+        row = db.execute(
+            select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+        ).scalar_one_or_none()
+        if row is None or row.used:
+            raise HTTPException(400,
+                                "This reset link was already used or is no longer valid.")
+        expires = row.expires_at
+        if expires.tzinfo is None:      # SQLite reads back naive datetimes
+            expires = expires.replace(tzinfo=timezone.utc)
+        if expires < datetime.now(timezone.utc):
+            raise HTTPException(400, "This reset link has expired. Request a new one.")
         user = db.get(User, claims.get("sub", ""))
-        if user is None or not user.is_active:
+        if user is None or not user.is_active or user.id != row.user_id:
             raise HTTPException(400, "This reset link is invalid or has expired.")
+        row.used = True            # single use — even racing callers, one wins
         user.hashed_password = hash_password(payload.password)
         user.email_verified = True     # proving control of the mailbox
+        # §G: a reset also kills every session issued before it
+        user.session_epoch += 1
+        from .app import log_action  # lazy — avoids the router/module cycle
+        log_action(db, user, "auth.password_reset",
+                   f"Password reset completed for {user.email}", request)
         db.commit()
     finally:
         db.close()

@@ -43,12 +43,27 @@ def create_token(sub: str, kind: str, expires: timedelta, **claims: Any) -> str:
 
 def access_token(user: User) -> str:
     return create_token(
-        user.id, "access", timedelta(minutes=settings.ACCESS_TOKEN_MINUTES), role=user.role.value
+        user.id, "access", timedelta(minutes=settings.ACCESS_TOKEN_MINUTES),
+        role=user.role.value, ep=user.session_epoch,
     )
 
 
 def refresh_token(user: User) -> str:
-    return create_token(user.id, "refresh", timedelta(days=settings.REFRESH_TOKEN_DAYS))
+    return create_token(user.id, "refresh", timedelta(days=settings.REFRESH_TOKEN_DAYS),
+                        ep=user.session_epoch)
+
+
+def _session_valid(user: User, payload: dict[str, Any]) -> bool:
+    """Session-epoch check (§G active session management).
+
+    A token carries the epoch it was issued at. Bumping ``user.session_epoch``
+    (password change, password reset, logout-everywhere) instantly invalidates
+    every token issued before it. Tokens without an epoch claim stay valid
+    only while the epoch is still 0, so existing sessions survive the upgrade.
+    """
+    if "ep" in payload:
+        return payload["ep"] == user.session_epoch
+    return user.session_epoch == 0
 
 
 def decode(token: str, expect: str = "access") -> dict[str, Any] | None:
@@ -89,6 +104,8 @@ def current_user(authorization: str | None = Header(default=None), db: Session =
         raise _CRED_ERROR
     user = db.get(User, payload.get("sub", ""))
     if user is None or not user.is_active:
+        raise _CRED_ERROR
+    if not _session_valid(user, payload):
         raise _CRED_ERROR
     return user
 

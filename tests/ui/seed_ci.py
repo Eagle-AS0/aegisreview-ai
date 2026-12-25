@@ -32,7 +32,12 @@ def register(email, password=PW):
     call("POST", "/api/auth/register", json={
         "email": email, "full_name": "T " + email.split("@")[0], "password": password})
     r2 = call("POST", "/api/auth/login", json={"email": email, "password": password})
-    return r2.json()["access_token"], r2.json()["user"]["id"]
+    tok = r2.json()["access_token"]
+    # seeded fixtures represent EXISTING users — mark onboarding complete so
+    # the §17 wizard does not reroute the UI harness mid-flow
+    call("PATCH", "/api/auth/onboarding", token=tok,
+         json={"display_name": email.split("@")[0]})
+    return tok, r2.json()["user"]["id"]
 
 
 out = {"base": BASE}

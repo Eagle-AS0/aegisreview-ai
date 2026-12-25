@@ -335,7 +335,8 @@ def test_super_admin_manages_users_lifecycle_with_audit_log(client, super_h):
     # password reset by Super Admin (never echoed back)
     r = client.patch(f"/api/admin/users/{uid}", headers=super_h,
                      json={"password": "new-temp-pass-1"})
-    assert r.status_code == 200 and "password" not in r.text.lower().replace("hashed_password", "")
+    assert r.status_code == 200 and "password" not in \
+        r.text.lower().replace("hashed_password", "").replace("has_password", "")
     assert client.post("/api/auth/login", json={"email": "lifecycle@test.dev",
                                                 "password": "new-temp-pass-1"}).status_code == 200
 

@@ -9,13 +9,28 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 # ---------------------------------------------------------------- auth
+class DeveloperProfileIn(BaseModel):
+    """§17-C developer application profile — collected up front, attached to
+    the pending request. Nothing here grants any permission by itself."""
+
+    headline: str | None = Field(default=None, max_length=200)
+    skills: str | None = Field(default=None, max_length=1000)
+    expertise: str | None = Field(default=None, max_length=1000)
+    experience_level: Literal["junior", "mid", "senior", "lead", "principal"] | None = None
+    portfolio_url: str | None = Field(default=None, max_length=300)
+    linkedin_url: str | None = Field(default=None, max_length=300)
+    introduction: str | None = Field(default=None, max_length=2000)
+
+
 class RegisterIn(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=8, max_length=128)
-    # public registration may only pick these three — "admin" is rejected by
-    # validation (422) and can only be granted by an existing admin
-    role: Literal["user", "developer", "support"] | None = None
+    # §17-C: public registration is User or Developer-application only.
+    # "developer" creates a PENDING application (role stays user until a
+    # Super Admin approves); "support"/"admin" can never be self-selected.
+    role: Literal["user", "developer"] | None = None
+    developer: DeveloperProfileIn | None = None
 
 
 class LoginIn(BaseModel):
@@ -35,16 +50,83 @@ class UserOut(BaseModel):
     role: str
     phone: str | None = None
     bio: str | None = None
+    # §17 profile fields (all optional, self-service)
+    display_name: str | None = None
+    organization: str | None = None
+    country: str | None = None
+    profession: str | None = None
+    avatar: str | None = None
+    headline: str | None = None
+    skills: str | None = None
+    expertise: str | None = None
+    experience_level: str | None = None
+    portfolio_url: str | None = None
+    linkedin_url: str | None = None
+    onboarding_completed: bool = False
+    email_verified: bool = True
+    # computed on the model: whether a usable password exists (OAuth-only
+    # accounts carry a marker instead of a hash)
+    has_password: bool = True
+    # computed on the model: pending/approved/rejected/info_required/null
+    developer_request_status: str | None = None
     is_active: bool = True
     created_at: datetime | None = None
 
 
 class ProfileIn(BaseModel):
-    """PDF DFD Developer 4.0 — Update Profile."""
+    """PDF DFD Developer 4.0 + §17 — Update Profile.
+
+    Ordinary profile fields only: permissions, roles, approval status and
+    the onboarding flag are deliberately absent — a user can never change
+    them through this endpoint.
+    """
 
     full_name: str | None = Field(default=None, min_length=1, max_length=120)
     phone: str | None = Field(default=None, max_length=32)
     bio: str | None = Field(default=None, max_length=1000)
+    display_name: str | None = Field(default=None, max_length=120)
+    organization: str | None = Field(default=None, max_length=160)
+    country: str | None = Field(default=None, max_length=80)
+    profession: str | None = Field(default=None, max_length=120)
+    avatar: str | None = Field(default=None, max_length=300_000)
+    headline: str | None = Field(default=None, max_length=200)
+    skills: str | None = Field(default=None, max_length=1000)
+    expertise: str | None = Field(default=None, max_length=1000)
+    experience_level: Literal["junior", "mid", "senior", "lead", "principal"] | None = None
+    portfolio_url: str | None = Field(default=None, max_length=300)
+    linkedin_url: str | None = Field(default=None, max_length=300)
+
+
+class OnboardingIn(BaseModel):
+    """§17-D guided first-time setup. Every field optional (progressive);
+    ``account_type`` may still be chosen here by OAuth newcomers."""
+
+    account_type: Literal["user", "developer"] | None = None
+    display_name: str | None = Field(default=None, max_length=120)
+    organization: str | None = Field(default=None, max_length=160)
+    country: str | None = Field(default=None, max_length=80)
+    profession: str | None = Field(default=None, max_length=120)
+    avatar: str | None = Field(default=None, max_length=300_000)
+    headline: str | None = Field(default=None, max_length=200)
+    skills: str | None = Field(default=None, max_length=1000)
+    expertise: str | None = Field(default=None, max_length=1000)
+    experience_level: Literal["junior", "mid", "senior", "lead", "principal"] | None = None
+    portfolio_url: str | None = Field(default=None, max_length=300)
+    linkedin_url: str | None = Field(default=None, max_length=300)
+    bio: str | None = Field(default=None, max_length=2000)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class UnlinkIdentityIn(BaseModel):
+    provider: Literal["google", "github", "microsoft", "apple"]
+
+
+class ReviewNoteIn(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class AdminUserUpdate(BaseModel):
