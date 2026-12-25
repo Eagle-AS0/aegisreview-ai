@@ -659,14 +659,46 @@ def restore():
 
     async function uploadFile(file) {
       host.querySelector('#file-name').textContent = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
-      UI.toast(`Analysing ${file.name}…`);
       const language = host.querySelector('#upload-lang')?.value || null;
+      const isZip = (file.name || '').toLowerCase().endsWith('.zip');
+      if (state.backgroundJobs && isZip) {
+        // queued flow: upload → job → progress → result (master-prompt §D)
+        UI.toast(`${file.name} queued for background scanning…`);
+        try {
+          const job = await AegisAPI.scanUploadJob(file);
+          UI.toast(`Scan queued (${String(job.id).slice(0, 8)}) — you can keep working; results open automatically`, 'ok');
+          pollScanJob(job.id);
+        } catch (e) { UI.toast(e.message, 'err'); }
+        return;
+      }
+      UI.toast(`Analysing ${file.name}…`);
       try {
         const scan = await AegisAPI.scanUpload(file, null, language);
         UI.toast(`Scan complete — score ${scan.score}/100`, 'ok');
         refreshBell();
         openScan(scan.id);
       } catch (e) { UI.toast(e.message, 'err'); }
+    }
+
+    function pollScanJob(jobId, attempt = 0) {
+      if (attempt > 300) return UI.toast('Background scan timed out — check Scan history', 'err');
+      setTimeout(async () => {
+        try {
+          const job = await AegisAPI.job(jobId);
+          if (job.status === 'completed' && job.scan_id) {
+            UI.toast('Background scan complete', 'ok');
+            refreshBell();
+            openScan(job.scan_id);
+          } else if (job.status === 'dead') {
+            UI.toast(`Background scan failed after ${job.attempts} attempts: ${job.error || 'unknown error'}`, 'err');
+          } else {
+            const label = job.status === 'running' ? 'scanning…' : 'waiting in queue…';
+            const el = host.querySelector('#file-name');
+            if (el) el.textContent = `${el.dataset.name || ''} ${label}`.trim();
+            pollScanJob(jobId, attempt + 1);
+          }
+        } catch (e) { UI.toast(e.message, 'err'); }
+      }, 2000);
     }
   }
 
@@ -3485,6 +3517,10 @@ curl -s ${base}/api/scans/snippet \\
   }
 
   async function boot() {
+    try {
+      const js = await AegisAPI.jobsStatus();
+      state.backgroundJobs = !!js.background_jobs;
+    } catch { state.backgroundJobs = false; }
     /* delegated: the rail is rebuilt per role */
     document.getElementById('rail-nav').addEventListener('click', (e) => {
       const el = e.target.closest('.nav-item');

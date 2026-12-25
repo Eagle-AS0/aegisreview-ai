@@ -8,7 +8,7 @@ console.
 
 - **Live app:** https://aegisreview-ai.vercel.app
 - **Landing page:** https://aegisreview-ai.vercel.app/ · **Dashboard:** `/app`
-- **License:** MIT · **Version:** 2.4.0
+- **License:** MIT · **Version:** 2.5.0
 
 Same input always produces the same report. No LLM is required for scanning —
 the deterministic engine runs offline, which is what makes it safe to wire into
@@ -53,6 +53,11 @@ this repository:
 | [CHAT_SYSTEM](docs/CHAT_SYSTEM.md) | Project chat design: participants, unread mechanics, persistence, guarantees |
 | [QA_TEST_REPORT](docs/QA_TEST_REPORT.md) | Executed test matrix (A–E levels, security) with statuses and evidence |
 | [KNOWN_ISSUES](docs/KNOWN_ISSUES.md) | Open items, deployment-side configuration, flagged clarifications |
+| [INFRASTRUCTURE](docs/INFRASTRUCTURE.md) | Docker/Redis/Terraform/K8s/CI status with honest verification classification |
+| [DOCKER](docs/DOCKER.md) · [REDIS_ARCHITECTURE](docs/REDIS_ARCHITECTURE.md) | container setup · background-job design & guarantees |
+| [OAUTH_CONFIGURATION](docs/OAUTH_CONFIGURATION.md) · [ENVIRONMENT_VARIABLES](docs/ENVIRONMENT_VARIABLES.md) | provider runbook · full env reference |
+| [CICD](docs/CICD.md) · [KUBERNETES](docs/KUBERNETES.md) · [TERRAFORM](docs/TERRAFORM.md) | pipeline stages & rollback · self-hosting path · IaC |
+| [system-design/](docs/system-design/) | 8 architecture documents with 10 Mermaid diagrams matching the implementation |
 
 Project reports from earlier phases:
 [FINAL_REPORT.md](docs/FINAL_REPORT.md) ·
@@ -126,6 +131,28 @@ SEED_DEMO=true BASE_URL=http://127.0.0.1:8000 python deploy/e2e.py   # end-to-en
 
 Browser-level role tests (Playwright) verify each dashboard, the sidebar per
 role, and that cross-role URLs redirect to the role's own home.
+
+## Infrastructure
+
+The product stays **100% web-based**: users never install anything. Deployment
+runs on Vercel (SPA + serverless API) with Supabase Postgres. Optional managed
+infrastructure upgrades the platform without changing that:
+
+* **Background scan jobs** — set `REDIS_URL` and run `python -m aegis.worker`
+  (Docker Compose or Kubernetes). Uploads become queued jobs with retries,
+  duplicate prevention, crash recovery and dead-lettering; the database is
+  always the source of truth. Without Redis everything scans inline, exactly
+  as before.
+* **Docker** — production-grade multi-stage, non-root, healthchecked image
+  (`Dockerfile` + `docker-compose.yml` for local/integration).
+* **Terraform** — reusable modules (Upstash Redis, Vercel project) with
+  dev/staging/production roots; validated in CI.
+* **Kubernetes** — complete manifests (probes, HPA, network policies, rolling
+  updates) validated in CI; deployed only when a cluster is actually chosen.
+* **Observability** — request IDs on every response, structured JSON logs,
+  Prometheus metrics at `/api/metrics`, DB/Redis/job health in `/api/health`.
+
+Every feature's verification status: [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md).
 
 ## Stack in one line
 

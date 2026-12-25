@@ -1,31 +1,114 @@
-services:
-  db:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: aegis
-      POSTGRES_PASSWORD: aegis
-      POSTGRES_DB: aegisreview
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U aegis"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+# AegisReview AI — local development & integration environment.
+#
+#   cp .env.example .env      # then edit secrets
+#   docker compose up --build
+#   open http://localhost:8000
+#
+# Services: API (serves the SPA too) · background worker · Redis (queue +
+# rate limits) · Postgres (source of truth). Supabase-managed Postgres and
+# Vercel hosting cover production; this stack is for development and
+# integration testing — it mirrors the production roles of each service.
+#
+# The app NEVER stores secrets in the image or in this file: they come from
+# the .env file (gitignored) or your shell environment.
 
-  aegis:
-    build: .
+name: aegisreview
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: aegisreview:local
     restart: unless-stopped
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql+psycopg2://aegis:aegis@db:5432/aegisreview
-      SECRET_KEY: ${SECRET_KEY:-please-set-a-real-secret-in-production}
-      SEED_DEMO: "true"
+      DATABASE_URL: postgresql://aegis:${POSTGRES_PASSWORD:-aegis-dev-password}@db:5432/aegis
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-owner@aegis.local}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-Change-Me-Now-9}
+      JOBS_DATA_DIR: /data/jobs
+      LOG_FORMAT: ${LOG_FORMAT:-plain}
+    volumes:
+      - jobs-data:/data/jobs
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 1g
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    image: aegisreview:local          # same image as the API — command differs
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["python", "-m", "aegis.worker"]
+    environment:
+      DATABASE_URL: postgresql://aegis:${POSTGRES_PASSWORD:-aegis-dev-password}@db:5432/aegis
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      JOBS_DATA_DIR: /data/jobs
+      JOB_STALE_SECONDS: "1800"
+      JOB_MAX_ATTEMPTS: "3"
+      LOG_FORMAT: ${LOG_FORMAT:-plain}
+    volumes:
+      - jobs-data:/data/jobs
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 2g
+    cpus: 2.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys;sys.exit(0)"]  # liveness via process supervisor; real job metrics on /api/health
+      interval: 60s
+      timeout: 5s
+      retries: 2
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    # persistence (AOF) so queued jobs survive a Redis restart; the worker's
+    # reconcile pass re-queues anything lost regardless.
+    volumes:
+      - redis-data:/data
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  db:
+    image: postgres:16.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aegis-dev-password}
+      POSTGRES_DB: aegis
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis -d aegis"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
 volumes:
-  pgdata:
+  db-data:
+  redis-data:
+  jobs-data:

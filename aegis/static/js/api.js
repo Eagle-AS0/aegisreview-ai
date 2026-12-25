@@ -187,6 +187,18 @@ const AegisAPI = (() => {
     testAiConfig: (payload) => raw('/ai-provider/test', { method: 'POST', body: JSON.stringify(payload || {}) }),
     aiDiagnostics: (limit = 20) => raw(`/ai-provider/diagnostics?limit=${limit}`),
 
+    /* Background scan jobs (Redis queue + worker; inline fallback when off) */
+    jobsStatus: () => raw('/jobs/status'),
+    scanUploadJob: (file, projectId, includeTests) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      if (projectId) fd.append('project_id', projectId);
+      fd.append('include_tests', includeTests ? 'true' : 'false');
+      return raw('/scans/jobs', { method: 'POST', body: fd });
+    },
+    job: (id) => raw(`/jobs/${id}`),
+    myJobs: () => raw('/jobs'),
+
     /* Project chat — user <-> assigned developer, persisted server-side */
     projectMessages: (id) => raw(`/projects/${id}/messages`),
     sendProjectMessage: (id, body) =>

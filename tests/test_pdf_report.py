@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 VULN = 'import pickle\nfrom flask import request\n\ndef load():\n    return pickle.loads(request.data)\n'
 

@@ -1,28 +1,71 @@
-FROM python:3.12-slim
+# syntax=docker/dockerfile:1
+##############################################################################
+# AegisReview AI — production image (multi-stage, non-root, healthchecked)
+#
+# One image runs the whole application: FastAPI backend + the static SPA it
+# serves. The same image runs the background worker with a different command
+# (`python -m aegis.worker`) — see docker-compose.yml / deploy/kubernetes/.
+#
+# Build (reproducible: pinned base image + fully pinned requirements):
+#   docker build -t aegisreview:local .
+# Run:
+#   docker run --rm -p 8000:8000 -e SECRET_KEY=change-me aegisreview:local
+#
+# Secrets are NEVER baked in: everything arrives at runtime via environment
+# variables (DATABASE_URL, SECRET_KEY, REDIS_URL, SUPER_ADMIN_*). See
+# docs/DOCKER.md.
+##############################################################################
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+# ---- stage 1: builder — resolve pinned wheels -----------------------------
+FROM python:3.11.11-slim-bookworm AS builder
 
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /build
+COPY requirements.txt ./
+RUN python -m venv /install \
+ && /install/bin/pip install --upgrade pip \
+ && /install/bin/pip install -r requirements.txt
+
+# ---- stage 2: runtime — minimal, non-root ---------------------------------
+FROM python:3.11.11-slim-bookworm AS runtime
+
+LABEL org.opencontainers.image.title="AegisReview AI" \
+      org.opencontainers.image.description="Deterministic static security analysis (SAST) with BYOK AI-assisted review" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.source="https://github.com/Eagle-AS0/aegisreview-ai"
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1
+
+# libpq5 keeps psycopg2-binary happy on slim images; no compilers, no build
+# toolchain in the runtime layer.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libpq5 \
+ && rm -rf /var/lib/apt/lists/*
+
+# non-root user (fixed uid/gid for Kubernetes runAsUser / NFS mounts)
+RUN groupadd --gid 10001 aegis && useradd --uid 10001 --gid 10001 --no-create-home aegis
+
+COPY --from=builder /install /usr/local
 WORKDIR /app
+COPY --chown=aegis:aegis aegis/ ./aegis/
+COPY --chown=aegis:aegis run.py samples/ ./
 
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY aegis ./aegis
-COPY samples ./samples
-COPY run.py .
-
-# run as a non-root user
-RUN useradd -m -u 10001 aegis && mkdir -p /data && chown -R aegis /data /app
 USER aegis
 
-ENV DATABASE_URL=sqlite:////data/aegis.db
+# writable scratch for job artifacts / sqlite-in-dev; mount a volume here in
+# production (JOBS_DATA_DIR=/data/jobs)
+RUN mkdir -p /data/jobs && chown aegis:aegis /data/jobs
+ENV JOBS_DATA_DIR=/data/jobs
+
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
-  CMD curl -fsS http://localhost:8000/api/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request,sys; \
+r=urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4); \
+sys.exit(0 if r.status==200 else 1)" || exit 1
 
-CMD ["uvicorn", "aegis.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "uvicorn", "aegis.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

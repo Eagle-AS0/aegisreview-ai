@@ -12,9 +12,7 @@ import io
 import json
 import zipfile
 
-import json
 
-import pytest
 
 VULN = 'import os\nfrom flask import request\nos.system("ls " + request.args["d"])\n'
 

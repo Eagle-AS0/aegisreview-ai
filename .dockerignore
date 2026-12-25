@@ -1,0 +1,46 @@
+# Keep the build context minimal — smaller, faster, reproducible builds.
+# Nothing here is ever baked into the image; secrets arrive via runtime env.
+
+# VCS & CI
+.git
+.github
+.gitignore
+.arena
+.cache
+
+# local state, databases, secrets
+*.db
+aegis.db
+*.db-journal
+.env
+.env.*
+!.env.example
+.aegis_secret
+job_artifacts/
+/data
+
+# python artifacts
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.venv
+venv
+dist
+build
+*.egg-info
+
+# docs & tooling (not needed inside the image)
+docs
+*.md
+!samples/**
+node_modules
+ui_evidence*
+reports/
+
+# docker/infra definitions themselves
+Dockerfile
+docker-compose*.yml
+.dockerignore
+deploy/

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     PROJECT_NAME: str = "AegisReview"
     API_PREFIX: str = "/api"
-    VERSION: str = "2.4.0"
+    VERSION: str = "2.5.0"
 
     # Resolved after instantiation: explicit DATABASE_URL env → POSTGRES_URL
     # (Vercel Supabase integration) → absolute-path sqlite fallback. The
@@ -26,6 +26,24 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_DAYS: int = 14
 
     CORS_ORIGINS: str = "*"
+
+    # Redis (optional). When set, background scan jobs + rate limiting use
+    # Redis; when empty the app falls back to in-process scanning and
+    # in-memory rate limits so serverless deployments keep working unchanged.
+    REDIS_URL: str = ""
+    REDIS_KEY_PREFIX: str = "aegis"
+
+    # Background job processing (scan queue). JOBS_DATA_DIR holds uploaded
+    # artifacts only while their job is pending/running; it is cleaned up
+    # after completion. The database — never Redis — is the source of truth.
+    JOBS_DATA_DIR: str = ""
+    JOB_MAX_ATTEMPTS: int = 3
+    JOB_RETRY_BACKOFF_SECONDS: int = 30
+    JOB_STALE_SECONDS: int = 1800        # heartbeat age before a job is requeued
+    JOB_RETENTION_DAYS: int = 7
+
+    # Observability: "plain" (default) or "json" structured logs.
+    LOG_FORMAT: str = "plain"
 
     # limits
     MAX_UPLOAD_MB: int = 5

@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aegis
+  namespace: aegis
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "60m"   # ZIP uploads + headroom
+    cert-manager.io/cluster-issuer: letsencrypt           # TLS where cert-manager is installed
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - aegis.example.com
+      secretName: aegis-tls
+  rules:
+    - host: aegis.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: aegis-api
+                port:
+                  number: 80

@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aegis-worker
+  namespace: aegis
+  labels:
+    app: aegis-worker
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1      # workers drain between jobs on SIGTERM
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: aegis-worker
+  template:
+    metadata:
+      labels:
+        app: aegis-worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: worker
+          image: aegisreview:local
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "aegis.worker"]
+          envFrom:
+            - configMapRef:
+                name: aegis-config
+            - secretRef:
+                name: aegis-secrets
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi          # scans are memory/CPU heavy by design
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          volumeMounts:
+            - name: job-artifacts
+              mountPath: /data/jobs
+          livenessProbe:
+            exec:
+              command: ["python", "-c", "import aegis.jobs, sys; sys.exit(0)"]
+            initialDelaySeconds: 10
+            periodSeconds: 30
+      volumes:
+        - name: job-artifacts
+          persistentVolumeClaim:
+            claimName: aegis-job-artifacts
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: aegis-job-artifacts
+  namespace: aegis
+spec:
+  accessModes: ["ReadWriteMany"]     # RWO suffices for a single replica; RWX for multi-worker
+  resources:
+    requests:
+      storage: 5Gi
