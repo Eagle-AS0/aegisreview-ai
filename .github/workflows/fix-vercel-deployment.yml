@@ -6,7 +6,12 @@ name: Fix Vercel deployment (restore production)
 # All values stay in secrets; nothing sensitive is ever printed to the log.
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      vercel_token:
+        description: "Optional fallback token (prefer the VERCEL_TOKEN repository secret). Visible only to repo admins in the run event — rotate after use."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -15,7 +20,7 @@ jobs:
   fix:
     runs-on: ubuntu-latest
     env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_TOKEN: ${{ inputs.vercel_token || secrets.VERCEL_TOKEN }}
       TEAM_SLUG: amansaiyeddev-3325
       SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL }}
       SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD }}
