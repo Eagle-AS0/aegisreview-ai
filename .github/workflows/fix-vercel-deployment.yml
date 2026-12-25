@@ -45,10 +45,15 @@ jobs:
           fi
           echo "SCOPE=$SCOPE" >> "$GITHUB_ENV"
           url() { local u="$1"; if [ -n "$SCOPE" ]; then case "$u" in *\?*) u="$u&$SCOPE";; *) u="$u?$SCOPE";; esac; fi; echo "$u"; }
-          PROJECT_ID=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-            "$(url "$VERCEL_API/v9/projects/aegisreview-ai")" | jq -r '.id // empty')
+          echo "--- authenticated identity ---"
+          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" "$VERCEL_API/v2/user" | jq -r '.user | {username, email}'
+          echo "--- projects visible to this token ---"
+          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$(url "$VERCEL_API/v9/projects?limit=20")" > /tmp/projects.json
+          jq -r '.projects[] | "\(.id)  \(.name)"' /tmp/projects.json || cat /tmp/projects.json | head -5
+          PROJECT_ID=$(jq -r '.projects[] | select(.name=="aegisreview-ai" or .name | test("aegis")) | .id' /tmp/projects.json | head -1)
           if [ -z "$PROJECT_ID" ]; then
-            echo "::error::Could not resolve project 'aegisreview-ai' in this scope"; exit 1
+            echo "::error::No project matching 'aegis' is visible to this token — see the list above"; exit 1
           fi
           echo "PROJECT_ID=$PROJECT_ID" >> "$GITHUB_ENV"
           echo "Resolved project ${PROJECT_ID:0:12}..."
