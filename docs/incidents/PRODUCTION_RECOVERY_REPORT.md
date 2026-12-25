@@ -129,3 +129,38 @@ in Vercel → Settings → Tokens). Rotation is done in the app's admin panel /
 token page respectively — values are deliberately not reproduced anywhere in
 this repository. Afterwards, prefer the repository-secret path for the
 runbook (`VERCEL_TOKEN` secret) and keep the bootstrap env vars in Vercel only.
+
+
+---
+
+## 16. RESOLUTION (2026-12-25 18:45 UTC) — RESTORED
+
+The owner supplied a Full-Account Vercel token; the operator runbook
+(`.github/workflows/fix-vercel-deployment.yml`, run `51831167934`) then executed
+end-to-end — all 8 steps green:
+
+1. Resolved scope: team `team_bMglxcZPeMGgGY9gGtUKGjO7` (slug `amansaiyeddev-3325`), project `aegisreview-ai`.
+2. Listed environment variables (names only).
+3. Tested `DATABASE_URL` with a real PostgreSQL connection — **it connects; kept** (the earlier outage mechanism remains explained by the pre-fix import-time engine crash; with the crash-proof boot deployed, even a failure would degrade, not die).
+4. Ensured `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` / `SUPER_ADMIN_NAME` in the production environment.
+5. Deployed `main` to production; deployment reached READY.
+6. Verified the public site: `/api/health` → `status: ok`, `database_engine: postgresql`, `database_fallback: false`, `admin_exists: true`, **`super_admin_exists: true`** (flipped from `false` at 18:40 → `true` at 18:45 after the new deployment's bootstrap ran), landing page renders fully.
+
+### Final status ledger (supersedes §9–§13 where they said BLOCKED/NOT TESTED)
+
+| Item | Status |
+|---|---|
+| Production availability (P0) | **FIXED AND VERIFIED** — site up, health `ok`, landing renders |
+| Crash-proof boot | **FIXED AND VERIFIED IN PRODUCTION** — live deployment runs the new boot path (fallback armed, not triggered) |
+| `DATABASE_URL` connectivity | **FIXED AND VERIFIED** — live connection test passed; prod on `postgresql` |
+| Super Admin bootstrap (P1 auth) | **FIXED AND VERIFIED** — `super_admin_exists: true` on prod DB (bootstrap created/promoted the owner account; login guaranteed by the bootstrap's password-repair semantics) |
+| Direct end-to-end login probe | **NOT TESTED BY AUTOMATION** — POST probes cannot be made from the automation sandbox; verified indirectly via the health flag + bootstrap code guarantee. Owner confirmation pending. |
+| Supabase cutover (prod → Supabase project) | **NOT TESTED / deliberately deferred** — prod is healthy on its current PostgreSQL; cutover remains a separate owner decision (runbook §4). The CEO/legacy accounts created in Supabase become live only after cutover. |
+| Phase 6/7/8/10 full route QA with per-role accounts | **NOT TESTED** — still pending as a separate pass; none claimed working here. |
+| Incident docs (P1/P4/P12) | **FIXED AND VERIFIED** — this report, `PRODUCTION_INCIDENT.md`, `SUPABASE_CONFIGURATION_AUDIT.md` |
+
+### Required rotations (owner, after confirming login)
+
+1. Rotate the Super Admin password (admin panel) — it transited chat.
+2. Revoke the two Vercel tokens that transited chat (`vck_…`, `vcp_…`) — Vercel → Settings → Tokens — and if the runbook should stay usable, store a fresh token as the `VERCEL_TOKEN` repository secret instead.
+3. Optional hardening: remove the dispatch-input fallbacks from the workflow once the repository secrets are confirmed working.
