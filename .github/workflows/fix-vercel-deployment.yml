@@ -13,6 +13,18 @@ on:
         description: "Optional fallback token (prefer the VERCEL_TOKEN repository secret). Visible only to repo admins in the run event — rotate after use."
         required: false
         default: ""
+      super_admin_email:
+        description: "Optional fallback bootstrap email (prefer the repository secret)."
+        required: false
+        default: ""
+      super_admin_password:
+        description: "Optional fallback bootstrap password (prefer the repository secret)."
+        required: false
+        default: ""
+      super_admin_name:
+        description: "Optional fallback bootstrap display name (prefer the repository secret)."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -23,9 +35,9 @@ jobs:
     env:
       VERCEL_TOKEN: ${{ inputs.vercel_token || secrets.VERCEL_TOKEN }}
       TEAM_SLUG: amansaiyeddev-3325
-      SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL }}
-      SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD }}
-      SUPER_ADMIN_NAME: ${{ secrets.SUPER_ADMIN_NAME }}
+      SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL || inputs.super_admin_email }}
+      SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD || inputs.super_admin_password }}
+      SUPER_ADMIN_NAME: ${{ secrets.SUPER_ADMIN_NAME || inputs.super_admin_name }}
       VERCEL_API: https://api.vercel.com
     steps:
       - name: Resolve scope (team or personal) and project
@@ -103,7 +115,7 @@ jobs:
           ENV_ID=$(jq -r '.envs[] | select(.key=="DATABASE_URL") | .id // empty' /tmp/envs.json)
           if [ -z "$ENV_ID" ]; then echo "DATABASE_URL is not set — nothing to clean up."; exit 0; fi
           VALUE=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-            "$(url "$VERCEL_API/v1/projects/$PROJECT_ID/env/$ENV_ID")" | jq -r '.value // empty')
+            "$(url "$VERCEL_API/v1/projects/$PROJECT_ID/env/$ENV_ID?decrypt=true")" | jq -r '.value // empty')
           if [ -z "$VALUE" ]; then
             echo "DATABASE_URL exists but its value is unreadable (sensitive type)."
             echo "BROKEN=true (unreadable values cannot be trusted)" >> "$GITHUB_ENV"; exit 0
