@@ -48,15 +48,35 @@ jobs:
           USER_JSON=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" "$VERCEL_API/v2/user")
           echo "USER: $(echo "$USER_JSON" | jq -c '.user | {username, email}' 2>/dev/null || echo "$USER_JSON" | head -c 200)"
           echo "::notice title=user::$(echo "$USER_JSON" | jq -r '.user.username // "unresolved"')"
-          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-            "$(url "$VERCEL_API/v9/projects?limit=20")" > /tmp/projects.json
-          N=$(jq '.projects | length' /tmp/projects.json 2>/dev/null || echo -1)
-          echo "PROJECT COUNT: $N"
-          echo "::notice title=project_count::$N"
-          jq -r '.projects[] | .name' /tmp/projects.json 2>/dev/null | while read -r pn; do
-            echo "  - $pn"; echo "::notice title=project::$pn"
+          # enumerate ALL teams; each is a candidate scope for the project
+          TEAMS_JSON=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" "$VERCEL_API/v2/teams?limit=20")
+          TEAM_N=$(echo "$TEAMS_JSON" | jq '.teams | length' 2>/dev/null || echo 0)
+          echo "TEAMS: $TEAM_N"
+          echo "::notice title=team_count::$TEAM_N"
+          echo "$TEAMS_JSON" | jq -r '.teams[] | "\(.id) \(.slug)"' 2>/dev/null | while read -r tid tsl; do
+            echo "  team: $tid $tsl"
+            echo "::notice title=team::$tid $tsl"
           done
-          head -c 400 /tmp/projects.json | grep -v '"' >/dev/null 2>&1 || true
+          list_projects() {  # list_projects <scope_query_or_empty> -> /tmp/projects.json
+            local u="$VERCEL_API/v9/projects?limit=40"
+            [ -n "$1" ] && u="$u&$1"
+            curl -s -H "Authorization: Bearer $VERCEL_TOKEN" "$u"
+          }
+          # personal scope first
+          list_projects "" > /tmp/projects.json
+          N=$(jq '.projects | length' /tmp/projects.json 2>/dev/null || echo -1)
+          echo "personal-scope projects: $N"
+          jq -r '.projects[] | .name' /tmp/projects.json 2>/dev/null | while read -r pn; do echo "::notice title=personal_project::$pn"; done
+          # then each team scope
+          if [ "$TEAM_N" != "0" ]; then
+            echo "$TEAMS_JSON" | jq -r '.teams[].id' | while read -r tid; do
+              list_projects "teamId=$tid" > /tmp/projects_$tid.json
+              N2=$(jq '.projects | length' /tmp/projects_$tid.json 2>/dev/null || echo -1)
+              NAMES=$(jq -r '[.projects[].name] | join(",")' /tmp/projects_$tid.json 2>/dev/null)
+              echo "team $tid projects ($N2): $NAMES"
+              echo "::notice title=team_projects::$tid -> $NAMES"
+            done
+          fi
           PROJECT_ID=$(jq -r '.projects[] | select(.name=="aegisreview-ai" or .name | test("aegis")) | .id' /tmp/projects.json | head -1)
           if [ -z "$PROJECT_ID" ]; then
             echo "::error::No project matching 'aegis' is visible to this token — see the list above"; exit 1
