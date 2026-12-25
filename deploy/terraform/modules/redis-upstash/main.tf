@@ -40,7 +40,6 @@ resource "upstash_redis_database" "this" {
   port          = var.port
   eviction      = var.eviction
   tls           = true
-  rest_protocol = "https"
 }
 
 output "redis_url" {
