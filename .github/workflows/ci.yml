@@ -186,12 +186,12 @@ jobs:
             -e SECRET_KEY=ci-docker-secret \
             -e DATABASE_URL=sqlite:////data/ci.db \
             -v aegis-data:/data \
-            aegisreview:ci
+            aegisreview:ci || { docker logs aegis 2>&1 | tail -8 | cut -c1-260 | sed 's/^/::error::docker-run: /'; docker ps -a | sed 's/^/::error::ps: /'; exit 1; }
           for i in $(seq 1 45); do
             if curl -sf http://localhost:8000/api/health > /dev/null; then echo "healthy after ${i}s"; break; fi
             sleep 1
           done
-          curl -sf http://localhost:8000/api/health | tee /tmp/health.json
+          curl -sf http://localhost:8000/api/health | tee /tmp/health.json || { docker logs aegis 2>&1 | tail -12 | cut -c1-260 | sed 's/^/::error::boot-log: /'; exit 1; }
           grep -q '"status":"ok"' /tmp/health.json
       - name: Non-root + image size sanity
         run: |
@@ -229,10 +229,17 @@ jobs:
         run: |
           for env in dev staging production; do
             echo "== $env =="
-            (cd environments/$env && terraform init -backend=false -input=false && terraform validate)
+            (cd environments/$env && terraform init -backend=false -input=false && terraform validate) || {
+              (cd environments/$env && terraform init -backend=false -input=false 2>&1 && terraform validate 2>&1) | tail -10 | cut -c1-260 | sed "s/^/::error::tf-$env: /"
+              exit 1
+            }
           done
-          (cd modules/redis-upstash && terraform init -backend=false -input=false && terraform validate)
-          (cd modules/vercel-project && terraform init -backend=false -input=false && terraform validate)
+          for m in redis-upstash vercel-project; do
+            (cd modules/$m && terraform init -backend=false -input=false && terraform validate) || {
+              (cd modules/$m && terraform init -backend=false -input=false 2>&1 && terraform validate 2>&1) | tail -10 | cut -c1-260 | sed "s/^/::error::tf-module-$m: /"
+              exit 1
+            }
+          done
 
   # -------------------------------------------------------------------------- #
   kubernetes:

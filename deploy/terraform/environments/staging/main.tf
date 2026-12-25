@@ -10,6 +10,18 @@
 # environment (CI secrets or Terraform Cloud variable sets) — never tfvars.
 terraform {
   required_version = ">= 1.6"
+
+  # Sources must be declared in the ROOT configuration too — without this,
+  # terraform init resolves bare provider names to hashicorp/<name>, which
+  # does not exist for upstash/vercel.
+  required_providers {
+    vercel = {
+      source = "vercel/vercel"
+    }
+    upstash = {
+      source = "upstash/upstash"
+    }
+  }
 }
 
 provider "vercel" {
