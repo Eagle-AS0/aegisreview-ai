@@ -1,0 +1,22 @@
+=== vercel diagnosis 2026-12-26T18:12Z ===
+=== SCOPE: personal ===
+project prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1  aegisreview-ai  latestCreated=1798308716559  target=production
+--- domains of project prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1 ---
+domain aegisreview-ai.vercel.app  verified=true
+--- latest 5 deployments of prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1 ---
+deploy 1798308716559  BUILDING  target=production  aegisreview-3vn6ha9ky-amansaiyeddev-3325.vercel.app
+deploy 1798308708080  READY  target=-  aegisreview-o0wjwmljo-amansaiyeddev-3325.vercel.app
+deploy 1798308619480  READY  target=production  aegisreview-bloipvhpv-amansaiyeddev-3325.vercel.app
+deploy 1798308611053  READY  target=-  aegisreview-1idsdwllw-amansaiyeddev-3325.vercel.app
+deploy 1798308278613  READY  target=-  aegisreview-9mmdnu38b-amansaiyeddev-3325.vercel.app
+=== SCOPE: teamId=team_bMglxcZPeMGgGY9gGtUKGjO7 ===
+project prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1  aegisreview-ai  latestCreated=1798308716559  target=production
+--- domains of project prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1 ---
+domain aegisreview-ai.vercel.app  verified=true
+--- latest 5 deployments of prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1 ---
+deploy 1798308716559  READY  target=production  aegisreview-3vn6ha9ky-amansaiyeddev-3325.vercel.app
+deploy 1798308708080  READY  target=-  aegisreview-o0wjwmljo-amansaiyeddev-3325.vercel.app
+deploy 1798308619480  READY  target=production  aegisreview-bloipvhpv-amansaiyeddev-3325.vercel.app
+deploy 1798308611053  READY  target=-  aegisreview-1idsdwllw-amansaiyeddev-3325.vercel.app
+deploy 1798308278613  READY  target=-  aegisreview-9mmdnu38b-amansaiyeddev-3325.vercel.app
+=== deployment lookup by app=aegisreview-ai (production) ===
