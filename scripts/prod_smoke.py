@@ -46,7 +46,24 @@ def step(name: str, ok: bool, detail: str) -> None:
     print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}", flush=True)
 
 
+def evaluate_only() -> int:
+    """CI second step: fail the job if the recorded run has failures
+    (the run itself always commits its evidence first)."""
+    try:
+        data = json.load(open("results/prod_smoke.json"))
+    except Exception as e:  # noqa: BLE001
+        print(f"no smoke results: {e}")
+        return 1
+    failed = [r for r in data["results"] if not r["ok"]]
+    for r in data["results"]:
+        print(f"{'PASS' if r['ok'] else 'FAIL'} {r['step']}: {r['detail']}")
+    print(f"\n{len(data['results']) - len(failed)}/{len(data['results'])} steps passed")
+    return 1 if failed else 0
+
+
 def main() -> int:
+    if "--evaluate-only" in sys.argv:
+        return evaluate_only()
     H = {"User-Agent": "aegis-prod-smoke/1.0"}
     c = httpx.Client(base_url=BASE, headers=H, timeout=90, follow_redirects=True)
 
@@ -122,10 +139,10 @@ def main() -> int:
          f"status={r.status_code} files_scanned={zf_scan.get('files_scanned')} "
          f"findings={len(zf_scan.get('findings', []))}")
 
-    # 8. report generation (HTML)
-    r = c.post("/api/reports", headers=A,
-               json={"scan_id": zf_scan.get("id"), "format": "html"}) \
-        if zip_ok else httpx.Response(500)
+    # 8. report generation (HTML) — POST /api/scans/{scan_id}/reports
+    r = (c.post(f"/api/scans/{zf_scan.get('id')}/reports", headers=A,
+                json={"format": "html"})
+         if zip_ok else httpx.Response(500, request=None))
     step("report_generate", r.status_code in (200, 201),
          f"status={r.status_code} {r.text[:100]}")
 

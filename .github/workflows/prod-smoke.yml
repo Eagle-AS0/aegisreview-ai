@@ -35,10 +35,15 @@ jobs:
       - name: Run production smoke test
         env:
           BASE: "https://aegisreview-ai.vercel.app"
-        run: python scripts/prod_smoke.py
+        run: |
+          mkdir -p results
+          python scripts/prod_smoke.py 2>&1 | tee results/prod_smoke_output.txt || true
+
+      - name: Evaluate smoke results
+        run: python scripts/prod_smoke.py --evaluate-only || exit 1
 
       - name: Commit results to the requested branch
-        if: ${{ inputs.commit_to_branch != '' }}
+        if: ${{ always() && inputs.commit_to_branch != '' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
