@@ -29,15 +29,19 @@ os.makedirs(OUT, exist_ok=True)
 log = lambda *a: print(*a, flush=True)
 
 
-def api(method, path, token=None, expect=(200, 201), **kw):
+def api(method, path, token=None, **kw):
+    """Call the API; return parsed JSON on any 2xx, else None (with a warning)."""
     headers = kw.pop("headers", {})
     if token:
         headers["Authorization"] = f"Bearer {token}"
     r = httpx.request(method, BASE + path, headers=headers, timeout=60, **kw)
-    if r.status_code not in expect:
+    if not r.is_success:
         log(f"  seed-warn: {method} {path} -> {r.status_code} {r.text[:120]}")
         return None
-    return r
+    try:
+        return r.json()
+    except Exception:
+        return {}
 
 
 # --------------------------------------------------------------------------- #
@@ -48,14 +52,14 @@ def seed() -> dict:
     for name, email in [("admin", "demo@aegis.dev"), ("user", "user@aegis.dev"),
                         ("dev", "developer@aegis.dev"), ("support", "support@aegis.dev")]:
         r = api("POST", "/api/auth/login",
-                json={"email": email, "password": DEMO_PW}, expect=(200,))
+                json={"email": email, "password": DEMO_PW})
         if r:
-            tok[name] = r.json()["access_token"]
+            tok[name] = r["access_token"]
     r = api("POST", "/api/auth/login",
             json={"email": os.environ["SUPER_ADMIN_EMAIL"],
-                  "password": os.environ["SUPER_ADMIN_PASSWORD"]}, expect=(200,))
+                  "password": os.environ["SUPER_ADMIN_PASSWORD"]})
     if r:
-        tok["super"] = r.json()["access_token"]
+        tok["super"] = r["access_token"]
 
     vuln_code = (
         "import sqlite3\n"
@@ -74,22 +78,22 @@ def seed() -> dict:
         r = api("POST", "/api/projects", token=tok["user"],
                 json={"name": "Billing API", "language": "python",
                       "description": "Sample service for the README walkthrough"})
-        if r and r.status_code == 200:
-            pid = r.json()["id"]
+        pid = (r or {}).get("id") or next(
+            (p["id"] for p in (api("GET", "/api/projects", token=tok["user"]) or [])
+             if p["name"] == "Billing API"), None)
         r = api("POST", "/api/scans/snippet", token=tok["user"],
-                json={"code": vuln_code, "filename": "billing.py", "language": "python"})
-        if r and r.status_code == 200:
-            scan_id = r.json()["id"]
+                json={"code": vuln_code, "filename": "billing.py",
+                      "language": "python", "project_id": pid})
+        scan_id = (r or {}).get("id")
         if scan_id:
             api("POST", f"/api/scans/{scan_id}/reports", token=tok["user"],
                 json={"format": "html"})
     devs = api("GET", "/api/admin/users", token=tok.get("super"))
     dev_id = None
-    if devs and devs.status_code == 200:
-        for u in devs.json():
-            if u["role"] == "developer":
+    if devs:
+        for u in devs:
+            if u["role"] == "developer" and u["email"] == "developer@aegis.dev":
                 dev_id = u["id"]
-                break
     if pid and dev_id and "super" in tok:
         api("PATCH", f"/api/projects/{pid}", token=tok["super"],
             json={"assigned_to_id": dev_id})
@@ -116,7 +120,7 @@ def main() -> int:
     seed()
     from playwright.sync_api import sync_playwright
 
-    ok, warned = 0, []
+    warned = []
 
     def shot(page, name):
         time.sleep(1.1)  # settle animations/fetches
@@ -163,11 +167,13 @@ def main() -> int:
             warned.append(f"01-login: {e}")
         page.close()
 
-        # 2. onboarding wizard (fresh account via register form)
+        # 2. onboarding wizard (register via the form switch link)
         page = ctx.new_page()
         try:
-            page.goto(f"{BASE}/app?mode=register", wait_until="networkidle")
-            page.wait_for_selector("#auth-name", timeout=15000)
+            page.goto(f"{BASE}/app", wait_until="networkidle")
+            page.wait_for_selector("#auth-email", timeout=15000)
+            page.click("#auth-switch-link")          # toggle login -> register
+            page.wait_for_selector("#auth-name", state="visible", timeout=15000)
             page.fill("#auth-name", "Jordan Poe")
             page.fill("#auth-email", "jordan@shots.dev")
             page.fill("#auth-password", "Sh0ts-Test-Pass!")
@@ -225,9 +231,9 @@ def main() -> int:
             warned.append(f"13: {e}")
         page.close()
 
-        # 5. super admin console
-        page = login(os.environ["SUPER_ADMIN_EMAIL"],
-                     os.environ["SUPER_ADMIN_PASSWORD"])
+        # 5. admin console — demo admin owns ROLE_NAV['admin']; the super admin's
+        # home is the shared Overview (allowedViews fallback), which 14 already shows.
+        page = login("demo@aegis.dev", DEMO_PW)
         try:
             nav(page, "admin")
             shot(page, "14-admin-console")
