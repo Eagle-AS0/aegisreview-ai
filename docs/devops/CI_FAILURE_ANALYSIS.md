@@ -48,7 +48,7 @@ before pushing.)
 ## Tests executed
 
 * `python -m ruff check .` locally → clean (before pushing).
-* `pytest` → 470 passed at the time of the fix; 474 passed after this
+* `pytest` → 470 passed at the time of the fix; 473 passed after this
   change's additions.
 * Full CI re-run: **all 10 suites green** on `main` from run
   `51931820079` onward (`51932325406`, `51932695129`, `51932707610` —
@@ -61,7 +61,7 @@ before pushing.)
 | Python version | ✅ | `setup-python@v7` pinned 3.11; all deps pinned in `requirements.txt` |
 | Dependency installation | ✅ | single `pip install -r requirements.txt`; no missing deps observed across runs |
 | Ruff linting | ✅ | clean after the F841 fix; enforced in "Lint & type errors" |
-| Backend tests | ✅ | 474 passing (`tests/`) |
+| Backend tests | ✅ | 473 passing (`tests/`) |
 | Frontend tests | ✅ | jsdom harnesses run with `SEED_JSON` from `tests/ui/seed_ci.py` against a booted uvicorn — verified locally 23/23 + 23/23 + console-check ✅ |
 | Playwright / browser | ✅ | no Playwright in the main CI suites by design (no browser download needed); screenshots use the runner's **preinstalled Chrome** via `channel="chrome"` in the separate `capture-screenshots.yml` workflow |
 | Screenshot capture | ✅ | `capture-screenshots.yml`: boots seeded app → captures → optimizes PNGs → artifact + optional branch-commit; last runs 51931829856 / 51932333808 succeeded |

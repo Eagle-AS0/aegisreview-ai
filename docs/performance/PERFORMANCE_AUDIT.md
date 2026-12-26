@@ -83,7 +83,7 @@ Full numbers and the CI Postgres+Redis run:
 
 ## Verification
 
-* `pytest`: 474 passed (470 pre-existing + 4 new findings-endpoint tests).
+* `pytest`: 473 passed (470 pre-existing + 3 new findings-endpoint tests).
 * UI harnesses: `console_check.js` ✅, `assert_ui23.js` 23/23,
   `assert_app_e2e.js` 23/23 — the SPA renders identically on the new
   single-request findings path.

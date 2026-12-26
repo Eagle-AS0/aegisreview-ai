@@ -622,7 +622,7 @@ exercised by CI. Nothing is listed because a config file exists.
 | Deployment | Vercel serverless (`api/index.py`, `vercel.json`: fra1, maxDuration 300) | `vercel.json` | Hosting |
 | Infra code | Dockerfile + compose, Kubernetes manifests, Terraform (Upstash/Vercel modules) | `docs/INFRASTRUCTURE.md` | **Present & CI-validated; not confirmed deployed in production** — classified honestly |
 | CI | GitHub Actions — 10 suites (tests, ruff, pip-audit, secret scan, Docker smoke, Redis+worker integration, jsdom UI harnesses, Terraform/K8s validation, dogfooding self-scan) | `.github/workflows/ci.yml` | Every push |
-| Testing | pytest (474 tests), jsdom harnesses, E2E script | `tests/`, `deploy/e2e.py` | Quality gates |
+| Testing | pytest (473 tests), jsdom harnesses, E2E script | `tests/`, `deploy/e2e.py` | Quality gates |
 | Monitoring | `/api/health` (incl. DB-fallback state), `/api/metrics`, structured JSON logs, request IDs | `aegis/api/app.py` | Observability |
 
 ---
@@ -727,7 +727,7 @@ More: [`docs/09-troubleshooting.md`](docs/09-troubleshooting.md).
 
 | Suite | Command | Last verified result (2026-12-25) |
 |---|---|---|
-| Backend/API/unit (incl. RBAC matrix, OAuth+GIS, onboarding, BYOK, database schema/cascades, PDF) | `python -m pytest` | **474 passed**, 2 warnings, ruff clean |
+| Backend/API/unit (incl. RBAC matrix, OAuth+GIS, onboarding, BYOK, database schema/cascades, PDF) | `python -m pytest` | **473 passed**, 2 warnings, ruff clean |
 | Database schema & integrity | `pytest tests/test_database.py` (25) | cascades, `SET NULL`, uniques, enums, init idempotency, manifest agreement |
 | Live-database probes (Supabase PG 17) | 13 SQL probes | FK/CHECK/UNIQUE/enum/NOT NULL violations, cascade & SET NULL deletes, RLS denials — all pass ([report](docs/database/DATABASE_TEST_REPORT.md)) |
 | Schema parity (models ⇄ live PG) | catalog diff via `scripts/schema_manifest.py` | 0 mismatches: 284 cols, 47 FKs, 10 UQ, 66 IX |
@@ -876,7 +876,7 @@ enum/CHECK semantics differ — hence live-database probes); transient uploads
 isolation, manual overhead). Each trade-off is recorded in [§6](#6-engineering-decisions--system-design-considerations)
 rather than hidden.
 
-**6. Testing as the definition of done.** 474 automated tests across API,
+**6. Testing as the definition of done.** 473 automated tests across API,
 RBAC, OAuth/GIS, engine, database integrity, and UI harnesses; the dogfood
 job scans AegisReview's own source in CI (SARIF uploaded) — the scanner
 eats its own cooking. Where automation can't reach (real Google accounts,

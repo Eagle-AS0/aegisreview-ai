@@ -37,7 +37,7 @@ results.
   access scoping as scans (owner / assigned developer).
 * **Measured:** 9 requests ≈ 80 KB → **1 request ≈ 11 KB**; steady-load
   p50 43.9 ms (see load report).
-* Tests: 4 new pytest cases (lite shape, filter+limit, cross-user scoping,
+* Tests: 3 new pytest cases (lite shape, filter+limit, cross-user scoping,
   multi-scan coverage).
 
 ### 1.4 Index review — no change required
@@ -91,7 +91,7 @@ queries added above resolve through these existing indexes.
 
 ## 5. Verification
 
-* `pytest`: **474 passed** (470 pre-existing + 4 new).
+* `pytest`: **473 passed** (470 pre-existing + 3 new).
 * `ruff check .`: clean.
 * UI harnesses: `console_check.js` ✅ · `assert_ui23.js` **23/23** ·
   `assert_app_e2e.js` **23/23**.
