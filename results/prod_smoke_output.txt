@@ -1,0 +1,12 @@
+PASS health: status=200 db=postgresql fallback=False super_admin=True
+PASS login_probe_account: existing QA account logged in
+PASS duplicate_signup_rejected: status=409
+PASS profile_readable: status=200 role=user name='QA Probe (automated)'
+FAIL project_create: status=409 id=None
+FAIL snippet_scan: status=500 findings=0
+FAIL zip_upload: status=500 files_scanned=None findings=0
+FAIL report_generate: status=500 
+FAIL findings_endpoint: status=404 rows=-
+FAIL dashboard_stats: status=200 total_scans=0 by_severity={'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'info': 0}
+
+4/10 steps passed

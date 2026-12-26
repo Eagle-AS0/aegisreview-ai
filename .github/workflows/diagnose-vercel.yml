@@ -1,0 +1,55 @@
+name: Diagnose Vercel projects & domain
+
+# Read-only diagnosis: the automation previously found TWO projects named
+# "aegisreview-ai" (one personal-scope, one team-scope). This workflow maps
+# which project owns the production domain and what each project's latest
+# deployment is — evidence for the stale-production root cause. Uses the
+# token via dispatch input only; prints names/ids/timestamps, never secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      vercel_token:
+        description: "Vercel token (Full Account scope)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Map projects, domains and latest deployments
+        env:
+          VERCEL_TOKEN: ${{ inputs.vercel_token }}
+        run: |
+          API=https://api.vercel.com
+          SLUG=amansaiyeddev-3325
+          jqf() { jq -r "$1" 2>/dev/null || echo "?"; }
+          for SCOPE in "" "teamId=team_bMglxcZPeMGgGY9gGtUKGjO7"; do
+            echo "=== SCOPE: ${SCOPE:-personal} ==="
+            curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+              "$API/v9/projects?limit=20${SCOPE:+&$SCOPE}" > /tmp/p.json
+            jq -r '.projects[] | "\(.id)  \(.name)  latest=\(.latestDeployments[0].createdAt // "?")  target=\(.latestDeployments[0].target // "?")"' /tmp/p.json
+            PID=$(jq -r '.projects[] | select(.name=="aegisreview-ai") | .id' /tmp/p.json | head -1)
+            if [ -n "$PID" ]; then
+              echo "--- domains of project $PID ---"
+              curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+                "$API/v9/projects/$PID/domains?${SCOPE:+$SCOPE&}limit=20" \
+                | jq -r '.domains[]? | "\(.name)  verified=\(.verified)  redirect=\(.redirect // "-")"'
+              echo "--- latest 5 deployments of $PID ---"
+              curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+                "$API/v6/deployments?projectId=$PID&limit=5${SCOPE:+&$SCOPE}" \
+                | jq -r '.deployments[]? | "\(.createdAt)  \(.readyState)  \(.target // "-")  \(.url)"'
+            fi
+          done
+          echo "=== who serves aegisreview-ai.vercel.app ==="
+          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$API/v4/domains/aegisreview-ai.vercel.app" | jqf '.projectId // .error.code'
+          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$API/v13/deployments?app=aegisreview-ai&limit=5&target=production" \
+            | jqf '.deployments[] | "\(.createdAt)  \(.readyState)  \(.projectId)"'

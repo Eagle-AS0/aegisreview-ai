@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -76,6 +76,7 @@ from .. import ratelimit as rl
 from .. import redis_client as redis_client_module
 from .. import jobs as jobs_queue
 from .. import metrics as app_metrics
+from .. import diagnostics as diag
 from .. import crypto as crypto_module
 from .. import providers as provider_registry
 from ..engine import rules as rule_registry
@@ -251,10 +252,14 @@ async def observability(request: Request, call_next):
     request.state.request_id = request_id
     try:
         response = await call_next(request)
-    except Exception:
+    except Exception as exc:
         logger.exception("unhandled error on %s %s [rid=%s]",
                          request.method, request.url.path, request_id)
         app_metrics.incr("aegis_http_errors_total", method=request.method)
+        # safe diagnostics ring (Super-Admin visible via /api/admin/diagnostics)
+        _route = getattr(request.scope.get("route"), "path", None) \
+            or app_metrics.route_template(request.url.path)
+        diag.record(_route, request.method, request_id, exc)
         raise
     duration = time.perf_counter() - started
     response.headers["X-Request-ID"] = request_id
@@ -3489,6 +3494,15 @@ def list_rules():
     ]
 
 
+@app.get("/api/admin/diagnostics", tags=["admin"])
+def admin_diagnostics(_: User = admin_permission("platform.settings.manage")):
+    """Last unhandled server errors — exception class, route template
+    (ids collapsed), request id, truncated message. No stack traces, no
+    payloads, no credentials. Gives the operator a minimal view of what is
+    failing when platform logs are not reachable."""
+    return {"errors": diag.snapshot()}
+
+
 @app.get("/api/admin/settings", tags=["admin"])
 def admin_settings(db: Db, _: User = admin_permission("platform.settings.manage")):
     """Platform service status for the Admin Panel. Booleans/names only —
@@ -4071,6 +4085,22 @@ def health(db: Db):
                       **jobs_queue.queue_depths()}
     except Exception:
         pass
+    # Safe database provenance: the HOST DOMAIN only (never credentials,
+    # port, database name or user) so operators can see which provider the
+    # deployment is actually talking to — plus a one-row schema probe on the
+    # hottest table so a drifted schema surfaces here instead of as 500s.
+    db_host = ""
+    try:
+        from urllib.parse import urlsplit
+        host = urlsplit(settings.DATABASE_URL).hostname or ""
+        db_host = host.split(".", 1)[1] if "." in host else host  # drop subdomain id
+    except Exception:
+        db_host = ""
+    schema_probe = "ok"
+    try:
+        db.execute(text("SELECT 1 FROM scans LIMIT 1"))
+    except Exception:
+        schema_probe = "error"
     return {
         "status": "ok",
         "version": settings.VERSION,
@@ -4081,6 +4111,8 @@ def health(db: Db):
         "database_fallback_reason": (
             settings.DATABASE_URL_ERROR if settings.DATABASE_URL_FAILED else ""
         ),
+        "database_host_domain": db_host,
+        "schema_probe": schema_probe,
         "redis": redis_state,
         "background_jobs": jobs_state,
         "admin_exists": admin_exists,
