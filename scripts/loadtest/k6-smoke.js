@@ -97,12 +97,21 @@ export const options = {
   },
 };
 
+/* One real browser session logs in once and reuses the JWT — so does the
+   load model. k6 module scope is per-VU, so this caches the token per VU.
+   (The first run logged in on every iteration: bcrypt saturated the runner
+   CPU and inflated every p95 — documented in LOAD_TEST_REPORT.md.) */
+let _token = null;
+
 function login() {
+  if (_token) return _token;
   const res = http.post(`${BASE}/api/auth/login`,
     JSON.stringify({ email: EMAIL, password: PASSWORD }),
     { headers: { 'Content-Type': 'application/json' }, tags: { name: 'POST /api/auth/login' } });
-  check(res, { 'login ok': (r) => r.status === 200 });
-  return res.json('access_token');
+  const ok = check(res, { 'login ok': (r) => r.status === 200 });
+  if (!ok) return null;
+  _token = res.json('access_token');
+  return _token;
 }
 
 /* k6 v1.x: end-of-test export via handleSummary (CLI --summary-export was
