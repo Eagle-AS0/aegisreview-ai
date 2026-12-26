@@ -7,10 +7,15 @@ name: Capture product screenshots
 # README grid in the same repository (no automation writes to the repo here).
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      commit_to_branch:
+        description: "Optional branch to commit the PNGs into (screenshots/). Empty = artifact only."
+        required: false
+        default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   capture:
@@ -71,3 +76,19 @@ jobs:
           name: screenshots
           path: shots/*.png
           retention-days: 7
+
+      - name: Commit PNGs to the requested branch
+        if: ${{ inputs.commit_to_branch != '' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin "${{ inputs.commit_to_branch }}"
+          git checkout "${{ inputs.commit_to_branch }}"
+          cp shots/*.png screenshots/
+          git add screenshots/
+          if git diff --cached --quiet; then
+            echo "No screenshot changes to commit."
+          else
+            git commit -m "screenshots: refresh product captures (automated CI run)"
+            git push origin "${{ inputs.commit_to_branch }}"
+          fi
