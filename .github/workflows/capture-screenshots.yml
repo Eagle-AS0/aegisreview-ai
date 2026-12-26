@@ -1,0 +1,73 @@
+name: Capture product screenshots
+
+# Real screenshots of the running application for the README (§15 rule:
+# never fabricate). Boots a seeded instance, drives the preinstalled Chrome
+# via Playwright (channel="chrome" — no browser download), uploads PNGs as an
+# artifact. The operator then copies them into screenshots/ and updates the
+# README grid in the same repository (no automation writes to the repo here).
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install playwright pillow
+
+      - name: Verify preinstalled Chrome
+        run: google-chrome --version
+
+      - name: Boot the app (SQLite, demo seed, Super Admin bootstrap)
+        env:
+          DATABASE_URL: "sqlite:////tmp/shots.db"
+          SECRET_KEY: "shots-secret"
+          SEED_DEMO: "true"
+          SUPER_ADMIN_EMAIL: "owner@shots.dev"
+          SUPER_ADMIN_PASSWORD: "Sh0ts-Super-Pass!"
+        run: |
+          python -m uvicorn aegis.api.app:app --host 127.0.0.1 --port 8123 > /tmp/uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8123/api/health > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8123/api/health > /dev/null || { echo "::error::app did not become healthy"; tail -30 /tmp/uvicorn.log; exit 1; }
+
+      - name: Capture screenshots
+        env:
+          BASE: "http://127.0.0.1:8123"
+          SHOTS_DIR: "shots"
+          SUPER_ADMIN_EMAIL: "owner@shots.dev"
+          SUPER_ADMIN_PASSWORD: "Sh0ts-Super-Pass!"
+        run: python tests/ui/capture_screens.py
+
+      - name: Optimize PNGs
+        run: |
+          python - <<'PY'
+          from PIL import Image
+          import os
+          for f in sorted(os.listdir("shots")):
+              if not f.endswith(".png"):
+                  continue
+              p = os.path.join("shots", f)
+              im = Image.open(p)
+              im.save(p, optimize=True)
+              print(f"{f}: {im.size[0]}x{im.size[1]} {os.path.getsize(p)//1024} KB")
+          PY
+
+      - name: Upload screenshots artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: shots/*.png
+          retention-days: 7
