@@ -4085,15 +4085,16 @@ def health(db: Db):
                       **jobs_queue.queue_depths()}
     except Exception:
         pass
-    # Safe database provenance: the HOST DOMAIN only (never credentials,
-    # port, database name or user) so operators can see which provider the
-    # deployment is actually talking to — plus a one-row schema probe on the
-    # hottest table so a drifted schema surfaces here instead of as 500s.
+    # Safe database provenance: the full HOSTNAME only (never credentials,
+    # port, database name or user) so operators can see which provider — and,
+    # for Supabase poolers, which project ref — the deployment actually talks
+    # to; plus a one-row probe on the hottest table so drifted schemas surface
+    # here instead of as 500s. Column drift itself is repaired by
+    # db._reconcile_columns() on cold start.
     db_host = ""
     try:
         from urllib.parse import urlsplit
-        host = urlsplit(settings.DATABASE_URL).hostname or ""
-        db_host = host.split(".", 1)[1] if "." in host else host  # drop subdomain id
+        db_host = urlsplit(settings.DATABASE_URL).hostname or ""
     except Exception:
         db_host = ""
     schema_probe = "ok"
