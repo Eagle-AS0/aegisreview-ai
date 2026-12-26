@@ -21,6 +21,7 @@ from sqlalchemy import (
     create_engine,
     func,
     inspect,
+    text,
 )
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm.exc import DetachedInstanceError
@@ -1222,6 +1223,57 @@ def _init_engine() -> None:
 _init_engine()
 
 
+def _reconcile_columns(eng=None) -> list[str]:
+    """Generic additive column reconciliation between the ORM models and the
+    live database.
+
+    ``create_all`` creates missing *tables* but never alters an existing one,
+    so any database provisioned by an earlier version silently drifts: new
+    model columns (e.g. ``findings.verification_state``) are absent and every
+    INSERT touching them fails with ``UndefinedColumn``. This compares every
+    mapped table with the live schema and adds ONLY missing columns:
+
+      * additive — no drops, no type changes, no table recreation, no resets;
+      * added columns are nullable, so existing rows remain valid;
+      * plain scalar Python defaults are backfilled once after the ADD;
+      * idempotent — second run applies nothing;
+      * safe under concurrent serverless cold starts (racing ALTERs surface
+        as ProgrammingError and are retried by ``init_db``).
+
+    Returns the list of "table.column" pairs it applied (empty when the
+    schema already matches the models).
+    """
+    eng = eng if eng is not None else engine
+    insp = inspect(eng)
+    existing = set(insp.get_table_names())
+    applied: list[str] = []
+    with eng.begin() as conn:
+        for tname, table in Base.metadata.tables.items():
+            if tname not in existing:
+                continue
+            have = {c["name"] for c in insp.get_columns(tname)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                ctype = col.type.compile(eng.dialect)
+                conn.exec_driver_sql(
+                    f'ALTER TABLE "{tname}" ADD COLUMN "{col.name}" {ctype}'
+                )
+                applied.append(f"{tname}.{col.name}")
+                dflt = getattr(getattr(col, "default", None), "arg", None)
+                if isinstance(dflt, (str, int, float, bool)) and not callable(dflt):
+                    conn.execute(
+                        text(f'UPDATE "{tname}" SET "{col.name}" = :v '
+                             f'WHERE "{col.name}" IS NULL'),
+                        {"v": dflt},
+                    )
+    if applied:
+        # loud, structured: operators see exactly which drift was repaired
+        for pair in applied:
+            print(f"schema_reconcile applied {pair}", flush=True)
+    return applied
+
+
 def _ensure_indexes() -> None:
     """Performance indexes for the admin/overview query paths.
 
@@ -1308,6 +1360,7 @@ def init_db() -> None:
         try:
             Base.metadata.create_all(bind=engine)
             _ensure_schema()
+            _reconcile_columns()
             _ensure_indexes()
             _seed_role_permissions()
             return

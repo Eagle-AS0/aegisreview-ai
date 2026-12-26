@@ -1,0 +1,12 @@
+=== repair 2026-12-26T18:22Z ===
+target deployment: dpl_8oFLoQdR2Q6Ktgxq299NLv6uLHdQ
+--- remove domain ---
+{}
+--- re-add domain (auto-binds to newest production deployment) ---
+{"name":"aegisreview-ai.vercel.app","apexName":"vercel.app","projectId":"prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1","redirect":null,"redirectStatusCode":null,"gitBranch":null,"customEnvironmentId":null,"updatedAt":1798309369350,"createdAt":1798309369350,"verified":true}
+[1] not yet: {"status":"ok","version":"2.6.0","engine":"2.0.0","rules":53,"database_engine":"postgresql","database_fallback":false,"d
+=== NEW BUILD LIVE on public domain ===
+{"status":"ok","version":"2.6.0","engine":"2.0.0","rules":53,"database_engine":"postgresql","database_fallback":false,"database_fallback_reason":"","database_host_domain":"pooler.supabase.com","schema_probe":"ok","redis":"disabled","background_jobs":{"enabled":false,"queue":0,"retry_scheduled":0,"running":0,"queued":0,"dead":0},"admin_exists":true,"super_admin_exists":true,"bootstrap_configured":false,"bootstrap_email_configured":false,"time":"2026-12-26T18:23:01.934501+00:00"}
+=== public domain still not serving the new build — checking SSO wall ===
+--- final health ---
+{"status":"ok","version":"2.6.0","engine":"2.0.0","rules":53,"database_engine":"postgresql","database_fallback":false,"database_fallback_reason":"","database_host_domain":"pooler.supabase.com","schema_probe":"ok","redis":"disabled","background_jobs":{"enabled":false,"queue":0,"retry_scheduled":0,"running":0,"queued":0,"dead":0},"admin_exists":true,"super_admin_exists":true,"bootstrap_configured":false,"bootstrap_email_configured":false,"time":"2026-12-26T18:23:04.582808+00:00"}
