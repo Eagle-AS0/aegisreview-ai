@@ -1,6 +1,6 @@
 {
   "base": "https://aegisreview-ai.vercel.app",
-  "time": "2026-12-26T18:24:00Z",
+  "time": "2026-12-26T18:33:08Z",
   "results": [
     {
       "step": "health",
@@ -29,28 +29,28 @@
     },
     {
       "step": "snippet_scan",
-      "ok": false,
-      "detail": "status=500 findings=0\n-- diagnostics --\n[\n  {\n    \"time\": \"2026-12-26T18:23:56Z\",\n    \"method\": \"POST\",\n    \"route\": \"/api/scans/snippet\",\n    \"request_id\": \"ad08bf421adf4a8a8109ef87b70d02b3\",\n    \"exception\": \"ProgrammingError\",\n    \"message\": \"(psycopg2.errors.UndefinedColumn) column \\\"verification_state\\\" of relation \\\"findings\\\" does not exist LINE 1: ...ags_json, references_json, evidence_json, status, verificati... ^ [SQL: INSERT INTO findi\"\n  }\n]"
+      "ok": true,
+      "detail": "status=200 findings=2"
     },
     {
       "step": "zip_upload",
-      "ok": false,
-      "detail": "status=500 files_scanned=None findings=0\n-- diagnostics --\n[\n  {\n    \"time\": \"2026-12-26T18:23:58Z\",\n    \"method\": \"POST\",\n    \"route\": \"/api/scans/upload\",\n    \"request_id\": \"6cd49df10b4b4f04a08a9bb38e27562f\",\n    \"exception\": \"ProgrammingError\",\n    \"message\": \"(psycopg2.errors.UndefinedColumn) column \\\"verification_state\\\" of relation \\\"findings\\\" does not exist LINE 1: ...ags_json, references_json, evidence_json, status, verificati... ^ [SQL: INSERT INTO findi\"\n  },\n  {\n    \"time\": \"2026-12-26T18:23:56Z\",\n    \"method\": \"POST\",\n    \"route\": \"/api/scans/snippet\",\n    \"request_id\": \"ad08bf421adf4a8a8109ef87b70d02b3\",\n    \"exception\": \"ProgrammingError\",\n    \"message\": \"(psycopg2.errors.UndefinedColumn) column \\\"verification_state\\\" of relation \\\"findings\\\" does not exist LINE 1: ...ags_json, references_json, evidence_json, status, verificati... ^ [SQL: INSERT INTO findi\"\n  }\n]"
+      "ok": true,
+      "detail": "status=200 files_scanned=2 findings=2"
     },
     {
       "step": "report_generate",
-      "ok": false,
-      "detail": "status=500 \n-- diagnostics --\n[\n  {\n    \"time\": \"2026-12-26T18:23:58Z\",\n    \"method\": \"POST\",\n    \"route\": \"/api/scans/upload\",\n    \"request_id\": \"6cd49df10b4b4f04a08a9bb38e27562f\",\n    \"exception\": \"ProgrammingError\",\n    \"message\": \"(psycopg2.errors.UndefinedColumn) column \\\"verification_state\\\" of relation \\\"findings\\\" does not exist LINE 1: ...ags_json, references_json, evidence_json, status, verificati... ^ [SQL: INSERT INTO findi\"\n  },\n  {\n    \"time\": \"2026-12-26T18:23:56Z\",\n    \"method\": \"POST\",\n    \"route\": \"/api/scans/snippet\",\n    \"request_id\": \"ad08bf421adf4a8a8109ef87b70d02b3\",\n    \"exception\": \"ProgrammingError\",\n    \"message\": \"(psycopg2.errors.UndefinedColumn) column \\\"verification_state\\\" of relation \\\"findings\\\" does not exist LINE 1: ...ags_json, references_json, evidence_json, status, verificati... ^ [SQL: INSERT INTO findi\"\n  }\n]"
+      "ok": true,
+      "detail": "status=200 <!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=de"
     },
     {
       "step": "findings_endpoint",
-      "ok": false,
-      "detail": "status=500 rows=-"
+      "ok": true,
+      "detail": "status=200 rows=4"
     },
     {
       "step": "dashboard_stats",
-      "ok": false,
-      "detail": "status=200 total_scans=0 by_severity={'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'info': 0}"
+      "ok": true,
+      "detail": "status=200 total_scans=2 by_severity={'critical': 2, 'high': 2, 'medium': 0, 'low': 0, 'info': 0}"
     }
   ]
 }
