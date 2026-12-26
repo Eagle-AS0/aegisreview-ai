@@ -79,29 +79,40 @@ verification loop for teams.
 
 ## 2. Product tour
 
-Real screenshots from the running application.
+Real screenshots of the running application, captured in CI (Playwright
+driving Chrome against a seeded instance — never mocked-up images).
 
 | | |
 |---|---|
-| ![User dashboard](screenshots/dashboard.png) | ![New scan](screenshots/new-scan.png) |
-| **User dashboard** — projects, scans, health | **New scan** — snippet / file / ZIP / repository |
-| ![Taint trace](screenshots/taint-trace.png) | ![Repository scan form](screenshots/13-repo-form.png) |
-| **Finding detail** — real taint trace to the sink | **Repository scan** — GitHub/GitLab/Bitbucket/Codeberg URL |
-| ![Scan result](screenshots/14-repo-result.png) | ![Light theme](screenshots/light-theme.png) |
-| **Scan result** — severity bands, verdicts | **Light theme** |
+| ![Login](screenshots/01-login.png) | ![Onboarding](screenshots/02-onboarding.png) |
+| **Sign in** — minimal email/password gate; the "Sign in with Google" button appears here once `GOOGLE_CLIENT_ID` is configured | **First-time onboarding** — role choice and guided setup, skippable step by step |
+| ![User dashboard](screenshots/03-user-dashboard.png) | ![New scan](screenshots/05-new-scan.png) |
+| **User dashboard** — live scan results, score trend, remediation progress | **New scan** — snippet / file / ZIP / repository |
+| ![Projects](screenshots/04-projects.png) | ![Findings](screenshots/06-findings.png) |
+| **Projects** — group scans by application | **Findings** — every issue across scans, with filters |
+| ![Scan result](screenshots/10-finding-detail.png) | ![Taint trace](screenshots/taint-trace.png) |
+| **Scan result** — score, severity bands, rule breakdown, export buttons | **Finding detail** — real taint trace from source to sink |
+| ![Project chat](screenshots/08-project-chat.png) | ![Developer workspace](screenshots/13-developer-dashboard.png) |
+| **Project chat** — message the assigned developer, unread indicators | **Developer workspace** — assigned projects and findings awaiting verification |
+| ![Admin console](screenshots/14-admin-console.png) | ![AI provider config](screenshots/11-ai-config.png) |
+| **Admin console** — users, roles, projects, activity, platform statistics | **AI provider configuration** — BYOK, keys encrypted at rest |
 
-**Screenshot task list** (pages that exist in the app but have no screenshot
-yet — placeholders until captured; nothing here is fabricated):
+More surfaces, same application:
 
-| Page | Status |
+| | |
 |---|---|
-| Login / signup (incl. Google Identity Services button) | ☐ to capture |
-| First-time onboarding wizard | ☐ to capture |
-| Developer dashboard & review queue | ☐ to capture |
-| Project chat | ☐ to capture |
-| Super Admin console | ☐ to capture |
-| Report export (HTML/PDF/SARIF) | ☐ to capture |
-| AI provider configuration | ☐ to capture |
+| ![Reports](screenshots/07-reports.png) | ![Tickets](screenshots/09-tickets.png) |
+| **Reports** — generated report history and downloads | **Support tickets** — raise and track requests |
+| ![Repository scan form](screenshots/repo-form.png) | ![Repository scan result](screenshots/repo-result.png) |
+| **Repository scan** — GitHub/GitLab/Bitbucket/Codeberg URL | **Dogfood** — this repository scanned by its own engine (109 files, score 63/100 — it honestly flags the CI capture password) |
+| ![Profile](screenshots/12-profile.png) | ![Light theme](screenshots/light-theme.png) |
+| **Profile** — name, phone, bio | **Light theme** — the full UI has a light mode |
+
+**Still pending (honest placeholders, not fabricated):**
+
+| Item | Status |
+|---|---|
+| Login screen with the Google Identity Services button rendered | ☐ awaits owner-side `GOOGLE_CLIENT_ID` (see [docs/GOOGLE_AUTH_SETUP.md](docs/GOOGLE_AUTH_SETUP.md)) — the button is feature-flagged on that setting and CI captures without it |
 
 ---
 
