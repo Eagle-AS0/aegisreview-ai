@@ -16,7 +16,7 @@
 
 
 running (0m01.0s), 002/140 VUs, 0 complete and 0 interrupted iterations
-baseline   [   6% ] 2/5 VUs  01.0s/15.0s
+baseline   [   7% ] 2/5 VUs  01.0s/15.0s
 ramp     • [   0% ] waiting  4.0s
 spike    • [   0% ] waiting  1m09.0s
 
@@ -50,22 +50,22 @@ baseline   [  46% ] 4/5 VUs    07.0s/15.0s
 ramp       [   3% ] 04/60 VUs  0m02.0s/1m0s  02.59 iters/s
 spike    • [   0% ] waiting    1m03.0s      
 
-running (0m08.0s), 011/140 VUs, 5 complete and 0 interrupted iterations
+running (0m08.0s), 011/140 VUs, 7 complete and 0 interrupted iterations
 baseline   [  53% ] 4/5 VUs    08.0s/15.0s  
 ramp       [   5% ] 07/60 VUs  0m03.0s/1m0s  02.92 iters/s
 spike    • [   0% ] waiting    1m02.0s      
 
-running (0m09.0s), 012/140 VUs, 9 complete and 0 interrupted iterations
+running (0m09.0s), 012/140 VUs, 10 complete and 0 interrupted iterations
 baseline   [  60% ] 4/5 VUs    09.0s/15.0s  
 ramp       [   7% ] 08/60 VUs  0m04.0s/1m0s  03.21 iters/s
 spike    • [   0% ] waiting    1m01.0s      
 
-running (0m10.0s), 013/140 VUs, 13 complete and 0 interrupted iterations
+running (0m10.0s), 012/140 VUs, 14 complete and 0 interrupted iterations
 baseline   [  66% ] 4/5 VUs    10.0s/15.0s  
-ramp       [   8% ] 09/60 VUs  0m05.0s/1m0s  03.48 iters/s
+ramp       [   8% ] 08/60 VUs  0m05.0s/1m0s  03.48 iters/s
 spike    • [   0% ] waiting    1m00.0s      
 
-running (0m11.0s), 015/140 VUs, 16 complete and 0 interrupted iterations
+running (0m11.0s), 015/140 VUs, 18 complete and 0 interrupted iterations
 baseline   [  73% ] 5/5 VUs    11.0s/15.0s  
 ramp       [  10% ] 10/60 VUs  0m06.0s/1m0s  03.81 iters/s
 spike    • [   0% ] waiting    0m59.0s      
@@ -75,512 +75,506 @@ baseline   [  80% ] 5/5 VUs    12.0s/15.0s
 ramp       [  12% ] 11/60 VUs  0m07.0s/1m0s  04.11 iters/s
 spike    • [   0% ] waiting    0m58.0s      
 
-running (0m13.0s), 014/140 VUs, 28 complete and 0 interrupted iterations
-baseline   [  86% ] 3/5 VUs    13.0s/15.0s  
+running (0m13.0s), 015/140 VUs, 28 complete and 0 interrupted iterations
+baseline   [  86% ] 4/5 VUs    13.0s/15.0s  
 ramp       [  13% ] 11/60 VUs  0m08.0s/1m0s  04.39 iters/s
 spike    • [   0% ] waiting    0m57.0s      
 
-running (0m14.0s), 015/140 VUs, 31 complete and 0 interrupted iterations
+running (0m14.0s), 016/140 VUs, 34 complete and 0 interrupted iterations
 baseline   [  93% ] 3/5 VUs    14.0s/15.0s  
-ramp       [  15% ] 12/60 VUs  0m09.0s/1m0s  04.66 iters/s
+ramp       [  15% ] 13/60 VUs  0m09.0s/1m0s  04.72 iters/s
 spike    • [   0% ] waiting    0m56.0s      
 
-running (0m15.0s), 014/140 VUs, 38 complete and 0 interrupted iterations
-baseline   [ 100% ] 1/5 VUs    15.0s/15.0s  
+running (0m15.0s), 015/140 VUs, 39 complete and 0 interrupted iterations
+baseline   [ 100% ] 2/5 VUs    15.0s/15.0s  
 ramp       [  17% ] 13/60 VUs  0m10.0s/1m0s  04.97 iters/s
 spike    • [   0% ] waiting    0m55.0s      
 
-running (0m16.0s), 015/140 VUs, 43 complete and 0 interrupted iterations
-baseline ↓ [ 100% ] 1/5 VUs    15.03s       
+running (0m16.0s), 014/140 VUs, 46 complete and 0 interrupted iterations
+baseline ✓ [ 100% ] 0/5 VUs    15.03s       
 ramp       [  18% ] 14/60 VUs  0m11.0s/1m0s  05.52 iters/s
 spike    • [   0% ] waiting    0m54.0s      
 
-running (0m17.0s), 016/140 VUs, 47 complete and 0 interrupted iterations
-baseline ↓ [ 100% ] 1/5 VUs    15.03s       
-ramp       [  20% ] 15/60 VUs  0m12.0s/1m0s  05.96 iters/s
+running (0m17.0s), 014/140 VUs, 51 complete and 0 interrupted iterations
+baseline ✓ [ 100% ] 0/5 VUs    15.03s       
+ramp       [  20% ] 14/60 VUs  0m12.0s/1m0s  05.96 iters/s
 spike    • [   0% ] waiting    0m53.0s      
 
-running (0m18.0s), 017/140 VUs, 53 complete and 0 interrupted iterations
+running (0m18.0s), 017/140 VUs, 55 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
 ramp       [  22% ] 17/60 VUs  0m13.0s/1m0s  06.52 iters/s
 spike    • [   0% ] waiting    0m52.0s      
 
-running (0m19.0s), 018/140 VUs, 58 complete and 0 interrupted iterations
+running (0m19.0s), 017/140 VUs, 61 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  23% ] 18/60 VUs  0m14.0s/1m0s  06.96 iters/s
+ramp       [  23% ] 17/60 VUs  0m14.0s/1m0s  06.96 iters/s
 spike    • [   0% ] waiting    0m51.0s      
 
-running (0m20.0s), 019/140 VUs, 64 complete and 0 interrupted iterations
+running (0m20.0s), 019/140 VUs, 67 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  25% ] 19/60 VUs  0m15.0s/1m0s  07.45 iters/s
+ramp       [  25% ] 19/60 VUs  0m15.0s/1m0s  07.52 iters/s
 spike    • [   0% ] waiting    0m50.0s      
 
-running (0m21.0s), 021/140 VUs, 70 complete and 0 interrupted iterations
+running (0m21.0s), 020/140 VUs, 73 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  27% ] 21/60 VUs  0m16.0s/1m0s  07.97 iters/s
+ramp       [  27% ] 20/60 VUs  0m16.0s/1m0s  07.97 iters/s
 spike    • [   0% ] waiting    0m49.0s      
 
-running (0m22.0s), 022/140 VUs, 77 complete and 0 interrupted iterations
+running (0m22.0s), 020/140 VUs, 82 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  28% ] 22/60 VUs  0m17.0s/1m0s  08.46 iters/s
+ramp       [  28% ] 20/60 VUs  0m17.0s/1m0s  08.51 iters/s
 spike    • [   0% ] waiting    0m48.0s      
 
-running (0m23.0s), 024/140 VUs, 84 complete and 0 interrupted iterations
+running (0m23.0s), 021/140 VUs, 89 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  30% ] 24/60 VUs  0m18.0s/1m0s  08.97 iters/s
+ramp       [  30% ] 21/60 VUs  0m18.0s/1m0s  08.97 iters/s
 spike    • [   0% ] waiting    0m47.0s      
 
-running (0m24.0s), 025/140 VUs, 92 complete and 0 interrupted iterations
+running (0m24.0s), 023/140 VUs, 97 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  32% ] 25/60 VUs  0m19.0s/1m0s  09.46 iters/s
+ramp       [  32% ] 23/60 VUs  0m19.0s/1m0s  09.51 iters/s
 spike    • [   0% ] waiting    0m46.0s      
 
-running (0m25.0s), 027/140 VUs, 100 complete and 0 interrupted iterations
+running (0m25.0s), 024/140 VUs, 105 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  33% ] 27/60 VUs  0m20.0s/1m0s  09.97 iters/s
+ramp       [  33% ] 24/60 VUs  0m20.0s/1m0s  09.97 iters/s
 spike    • [   0% ] waiting    0m45.0s      
 
-running (0m26.0s), 028/140 VUs, 109 complete and 0 interrupted iterations
+running (0m26.0s), 026/140 VUs, 114 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  35% ] 28/60 VUs  0m21.0s/1m0s  10.46 iters/s
+ramp       [  35% ] 26/60 VUs  0m21.0s/1m0s  10.51 iters/s
 spike    • [   0% ] waiting    0m44.0s      
 
-running (0m27.0s), 030/140 VUs, 118 complete and 0 interrupted iterations
+running (0m27.0s), 026/140 VUs, 124 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  37% ] 30/60 VUs  0m22.0s/1m0s  10.98 iters/s
+ramp       [  37% ] 26/60 VUs  0m22.0s/1m0s  10.98 iters/s
 spike    • [   0% ] waiting    0m43.0s      
 
-running (0m28.0s), 032/140 VUs, 127 complete and 0 interrupted iterations
+running (0m28.0s), 027/140 VUs, 134 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  38% ] 32/60 VUs  0m23.0s/1m0s  11.47 iters/s
+ramp       [  38% ] 27/60 VUs  0m23.0s/1m0s  11.47 iters/s
 spike    • [   0% ] waiting    0m42.0s      
 
-running (0m29.0s), 034/140 VUs, 137 complete and 0 interrupted iterations
+running (0m29.0s), 029/140 VUs, 144 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  40% ] 34/60 VUs  0m24.0s/1m0s  11.98 iters/s
+ramp       [  40% ] 29/60 VUs  0m24.0s/1m0s  11.98 iters/s
 spike    • [   0% ] waiting    0m41.0s      
 
-running (0m30.0s), 038/140 VUs, 145 complete and 0 interrupted iterations
+running (0m30.0s), 030/140 VUs, 155 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  42% ] 38/60 VUs  0m25.0s/1m0s  12.47 iters/s
+ramp       [  42% ] 30/60 VUs  0m25.0s/1m0s  12.47 iters/s
 spike    • [   0% ] waiting    0m40.0s      
 
-running (0m31.0s), 042/140 VUs, 154 complete and 0 interrupted iterations
+running (0m31.0s), 031/140 VUs, 167 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  43% ] 42/60 VUs  0m26.0s/1m0s  12.98 iters/s
+ramp       [  43% ] 31/60 VUs  0m26.0s/1m0s  12.98 iters/s
 spike    • [   0% ] waiting    0m39.0s      
 
-running (0m32.0s), 048/140 VUs, 161 complete and 0 interrupted iterations
+running (0m32.0s), 032/140 VUs, 179 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  45% ] 48/60 VUs  0m27.0s/1m0s  13.47 iters/s
+ramp       [  45% ] 32/60 VUs  0m27.0s/1m0s  13.47 iters/s
 spike    • [   0% ] waiting    0m38.0s      
 
-running (0m33.0s), 054/140 VUs, 169 complete and 0 interrupted iterations
+running (0m33.0s), 034/140 VUs, 191 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  47% ] 54/60 VUs  0m28.0s/1m0s  13.98 iters/s
+ramp       [  47% ] 34/60 VUs  0m28.0s/1m0s  13.98 iters/s
 spike    • [   0% ] waiting    0m37.0s      
-time="2026-12-26T10:39:56Z" level=warning msg="Insufficient VUs, reached 60 active VUs and cannot initialize more" executor=ramping-arrival-rate scenario=ramp
 
-running (0m34.0s), 060/140 VUs, 175 complete and 0 interrupted iterations
+running (0m34.0s), 035/140 VUs, 204 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  48% ] 60/60 VUs  0m29.0s/1m0s  14.47 iters/s
+ramp       [  48% ] 35/60 VUs  0m29.0s/1m0s  14.47 iters/s
 spike    • [   0% ] waiting    0m36.0s      
 
-running (0m35.0s), 059/140 VUs, 182 complete and 0 interrupted iterations
+running (0m35.0s), 036/140 VUs, 218 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  50% ] 59/60 VUs  0m30.0s/1m0s  14.98 iters/s
+ramp       [  50% ] 36/60 VUs  0m30.0s/1m0s  14.98 iters/s
 spike    • [   0% ] waiting    0m35.0s      
 
-running (0m36.0s), 060/140 VUs, 187 complete and 0 interrupted iterations
+running (0m36.0s), 037/140 VUs, 232 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  52% ] 60/60 VUs  0m31.0s/1m0s  15.24 iters/s
+ramp       [  52% ] 37/60 VUs  0m31.0s/1m0s  15.24 iters/s
 spike    • [   0% ] waiting    0m34.0s      
 
-running (0m37.0s), 058/140 VUs, 195 complete and 0 interrupted iterations
+running (0m37.0s), 039/140 VUs, 246 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  53% ] 58/60 VUs  0m32.0s/1m0s  15.48 iters/s
+ramp       [  53% ] 39/60 VUs  0m32.0s/1m0s  15.50 iters/s
 spike    • [   0% ] waiting    0m33.0s      
 
-running (0m38.0s), 059/140 VUs, 201 complete and 0 interrupted iterations
+running (0m38.0s), 039/140 VUs, 261 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  55% ] 59/60 VUs  0m33.0s/1m0s  15.74 iters/s
+ramp       [  55% ] 39/60 VUs  0m33.0s/1m0s  15.74 iters/s
 spike    • [   0% ] waiting    0m32.0s      
 
-running (0m39.0s), 058/140 VUs, 215 complete and 0 interrupted iterations
+running (0m39.0s), 040/140 VUs, 276 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  57% ] 58/60 VUs  0m34.0s/1m0s  15.99 iters/s
+ramp       [  57% ] 40/60 VUs  0m34.0s/1m0s  15.99 iters/s
 spike    • [   0% ] waiting    0m31.0s      
 
-running (0m40.0s), 047/140 VUs, 242 complete and 0 interrupted iterations
+running (0m40.0s), 040/140 VUs, 292 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  58% ] 47/60 VUs  0m35.0s/1m0s  16.24 iters/s
+ramp       [  58% ] 40/60 VUs  0m35.0s/1m0s  16.24 iters/s
 spike    • [   0% ] waiting    0m30.0s      
 
-running (0m41.0s), 051/140 VUs, 254 complete and 0 interrupted iterations
+running (0m41.0s), 042/140 VUs, 307 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  60% ] 51/60 VUs  0m36.0s/1m0s  16.48 iters/s
+ramp       [  60% ] 42/60 VUs  0m36.0s/1m0s  16.50 iters/s
 spike    • [   0% ] waiting    0m29.0s      
 
-running (0m42.0s), 059/140 VUs, 260 complete and 0 interrupted iterations
+running (0m42.0s), 042/140 VUs, 323 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  62% ] 59/60 VUs  0m37.0s/1m0s  16.74 iters/s
+ramp       [  62% ] 42/60 VUs  0m37.0s/1m0s  16.74 iters/s
 spike    • [   0% ] waiting    0m28.0s      
 
-running (0m43.0s), 059/140 VUs, 262 complete and 0 interrupted iterations
+running (0m43.0s), 043/140 VUs, 339 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  63% ] 59/60 VUs  0m38.0s/1m0s  16.99 iters/s
+ramp       [  63% ] 43/60 VUs  0m38.0s/1m0s  16.99 iters/s
 spike    • [   0% ] waiting    0m27.0s      
 
-running (0m44.0s), 060/140 VUs, 266 complete and 0 interrupted iterations
+running (0m44.0s), 043/140 VUs, 356 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  65% ] 60/60 VUs  0m39.0s/1m0s  17.24 iters/s
+ramp       [  65% ] 43/60 VUs  0m39.0s/1m0s  17.24 iters/s
 spike    • [   0% ] waiting    0m26.0s      
 
-running (0m45.0s), 060/140 VUs, 269 complete and 0 interrupted iterations
+running (0m45.0s), 044/140 VUs, 373 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  67% ] 60/60 VUs  0m40.0s/1m0s  17.49 iters/s
+ramp       [  67% ] 44/60 VUs  0m40.0s/1m0s  17.50 iters/s
 spike    • [   0% ] waiting    0m25.0s      
 
-running (0m46.0s), 059/140 VUs, 275 complete and 0 interrupted iterations
+running (0m46.0s), 044/140 VUs, 390 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  68% ] 59/60 VUs  0m41.0s/1m0s  17.74 iters/s
+ramp       [  68% ] 44/60 VUs  0m41.0s/1m0s  17.74 iters/s
 spike    • [   0% ] waiting    0m24.0s      
 
-running (0m47.0s), 046/140 VUs, 306 complete and 0 interrupted iterations
+running (0m47.0s), 045/140 VUs, 407 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  70% ] 46/60 VUs  0m42.0s/1m0s  17.99 iters/s
+ramp       [  70% ] 45/60 VUs  0m42.0s/1m0s  17.99 iters/s
 spike    • [   0% ] waiting    0m23.0s      
 
-running (0m48.0s), 042/140 VUs, 328 complete and 0 interrupted iterations
+running (0m48.0s), 045/140 VUs, 425 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  72% ] 42/60 VUs  0m43.0s/1m0s  18.24 iters/s
+ramp       [  72% ] 45/60 VUs  0m43.0s/1m0s  18.24 iters/s
 spike    • [   0% ] waiting    0m22.0s      
 
-running (0m49.0s), 058/140 VUs, 330 complete and 0 interrupted iterations
+running (0m49.0s), 047/140 VUs, 442 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  73% ] 58/60 VUs  0m44.0s/1m0s  18.49 iters/s
+ramp       [  73% ] 47/60 VUs  0m44.0s/1m0s  18.50 iters/s
 spike    • [   0% ] waiting    0m21.0s      
 
-running (0m50.0s), 060/140 VUs, 334 complete and 0 interrupted iterations
+running (0m50.0s), 047/140 VUs, 460 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  75% ] 60/60 VUs  0m45.0s/1m0s  18.74 iters/s
+ramp       [  75% ] 47/60 VUs  0m45.0s/1m0s  18.74 iters/s
 spike    • [   0% ] waiting    0m20.0s      
 
-running (0m51.0s), 060/140 VUs, 339 complete and 0 interrupted iterations
+running (0m51.0s), 048/140 VUs, 478 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  77% ] 60/60 VUs  0m46.0s/1m0s  18.99 iters/s
+ramp       [  77% ] 48/60 VUs  0m46.0s/1m0s  18.99 iters/s
 spike    • [   0% ] waiting    0m19.0s      
 
-running (0m52.0s), 060/140 VUs, 341 complete and 0 interrupted iterations
+running (0m52.0s), 048/140 VUs, 497 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  78% ] 60/60 VUs  0m47.0s/1m0s  19.24 iters/s
+ramp       [  78% ] 48/60 VUs  0m47.0s/1m0s  19.24 iters/s
 spike    • [   0% ] waiting    0m18.0s      
 
-running (0m53.0s), 060/140 VUs, 344 complete and 0 interrupted iterations
+running (0m53.0s), 049/140 VUs, 516 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  80% ] 60/60 VUs  0m48.0s/1m0s  19.49 iters/s
+ramp       [  80% ] 49/60 VUs  0m48.0s/1m0s  19.50 iters/s
 spike    • [   0% ] waiting    0m17.0s      
 
-running (0m54.0s), 059/140 VUs, 360 complete and 0 interrupted iterations
+running (0m54.0s), 049/140 VUs, 535 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  82% ] 59/60 VUs  0m49.0s/1m0s  19.74 iters/s
+ramp       [  82% ] 49/60 VUs  0m49.0s/1m0s  19.74 iters/s
 spike    • [   0% ] waiting    0m16.0s      
 
-running (0m55.0s), 054/140 VUs, 385 complete and 0 interrupted iterations
+running (0m55.0s), 050/140 VUs, 554 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  83% ] 54/60 VUs  0m50.0s/1m0s  19.99 iters/s
+ramp       [  83% ] 50/60 VUs  0m50.0s/1m0s  19.99 iters/s
 spike    • [   0% ] waiting    0m15.0s      
 
-running (0m56.0s), 059/140 VUs, 399 complete and 0 interrupted iterations
+running (0m56.0s), 050/140 VUs, 573 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  85% ] 59/60 VUs  0m51.0s/1m0s  18.06 iters/s
+ramp       [  85% ] 50/60 VUs  0m51.0s/1m0s  18.06 iters/s
 spike    • [   0% ] waiting    0m14.0s      
 
-running (0m57.0s), 059/140 VUs, 407 complete and 0 interrupted iterations
+running (0m57.0s), 047/140 VUs, 593 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  87% ] 59/60 VUs  0m52.0s/1m0s  16.06 iters/s
+ramp       [  87% ] 47/60 VUs  0m52.0s/1m0s  16.06 iters/s
 spike    • [   0% ] waiting    0m13.0s      
 
-running (0m58.0s), 060/140 VUs, 409 complete and 0 interrupted iterations
+running (0m58.0s), 042/140 VUs, 613 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  88% ] 60/60 VUs  0m53.0s/1m0s  14.07 iters/s
+ramp       [  88% ] 42/60 VUs  0m53.0s/1m0s  14.07 iters/s
 spike    • [   0% ] waiting    0m12.0s      
 
-running (0m59.0s), 060/140 VUs, 412 complete and 0 interrupted iterations
+running (0m59.0s), 037/140 VUs, 631 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  90% ] 60/60 VUs  0m54.0s/1m0s  12.08 iters/s
+ramp       [  90% ] 37/60 VUs  0m54.0s/1m0s  12.08 iters/s
 spike    • [   0% ] waiting    0m11.0s      
 
-running (1m00.0s), 060/140 VUs, 414 complete and 0 interrupted iterations
+running (1m00.0s), 032/140 VUs, 647 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  92% ] 60/60 VUs  0m55.0s/1m0s  10.10 iters/s
+ramp       [  92% ] 32/60 VUs  0m55.0s/1m0s  10.10 iters/s
 spike    • [   0% ] waiting    0m10.0s      
 
-running (1m01.0s), 056/140 VUs, 422 complete and 0 interrupted iterations
+running (1m01.0s), 027/140 VUs, 661 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  93% ] 56/60 VUs  0m56.0s/1m0s  08.12 iters/s
+ramp       [  93% ] 27/60 VUs  0m56.0s/1m0s  08.12 iters/s
 spike    • [   0% ] waiting    0m09.0s      
 
-running (1m02.0s), 029/140 VUs, 456 complete and 0 interrupted iterations
+running (1m02.0s), 022/140 VUs, 673 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  95% ] 29/60 VUs  0m57.0s/1m0s  06.16 iters/s
+ramp       [  95% ] 22/60 VUs  0m57.0s/1m0s  06.16 iters/s
 spike    • [   0% ] waiting    0m08.0s      
 
-running (1m03.0s), 016/140 VUs, 474 complete and 0 interrupted iterations
+running (1m03.0s), 016/140 VUs, 684 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
 ramp       [  97% ] 16/60 VUs  0m58.0s/1m0s  04.24 iters/s
 spike    • [   0% ] waiting    0m07.0s      
 
-running (1m04.0s), 014/140 VUs, 479 complete and 0 interrupted iterations
+running (1m04.0s), 012/140 VUs, 691 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [  98% ] 14/60 VUs  0m59.0s/1m0s  02.41 iters/s
+ramp       [  98% ] 12/60 VUs  0m59.0s/1m0s  02.41 iters/s
 spike    • [   0% ] waiting    0m06.0s      
 
-running (1m05.0s), 008/140 VUs, 486 complete and 0 interrupted iterations
+running (1m05.0s), 006/140 VUs, 698 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s       
-ramp       [ 100% ] 08/60 VUs  1m00.0s/1m0s  01.00 iters/s
+ramp       [ 100% ] 06/60 VUs  1m00.0s/1m0s  01.00 iters/s
 spike    • [   0% ] waiting    0m05.0s      
 
-running (1m06.0s), 003/140 VUs, 491 complete and 0 interrupted iterations
+running (1m06.0s), 002/140 VUs, 702 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s
-ramp     ↓ [ 100% ] 08/60 VUs  1m0s  01.00 iters/s
+ramp     ↓ [ 100% ] 06/60 VUs  1m0s  01.00 iters/s
 spike    • [   0% ] waiting    0m04.0s
 
-running (1m07.0s), 000/140 VUs, 494 complete and 0 interrupted iterations
+running (1m07.0s), 000/140 VUs, 704 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s  01.00 iters/s
 spike    • [   0% ] waiting    0m03.0s
 
-running (1m08.0s), 000/140 VUs, 494 complete and 0 interrupted iterations
+running (1m08.0s), 000/140 VUs, 704 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s  01.00 iters/s
 spike    • [   0% ] waiting    0m02.0s
 
-running (1m09.0s), 000/140 VUs, 494 complete and 0 interrupted iterations
+running (1m09.0s), 000/140 VUs, 704 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s  01.00 iters/s
 spike    • [   0% ] waiting    0m01.0s
 
-running (1m10.0s), 000/140 VUs, 494 complete and 0 interrupted iterations
+running (1m10.0s), 000/140 VUs, 704 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s  01.00 iters/s
 spike    • [   0% ] waiting    0m00.0s
 
-running (1m11.0s), 002/140 VUs, 494 complete and 0 interrupted iterations
+running (1m11.0s), 002/140 VUs, 704 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [   2% ] 02/80 VUs  01.0s/40s  02.64 iters/s
 
-running (1m12.0s), 005/140 VUs, 494 complete and 0 interrupted iterations
+running (1m12.0s), 005/140 VUs, 704 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [   5% ] 05/80 VUs  02.0s/40s  03.25 iters/s
 
-running (1m13.0s), 008/140 VUs, 494 complete and 0 interrupted iterations
+running (1m13.0s), 008/140 VUs, 704 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [   7% ] 08/80 VUs  03.0s/40s  03.77 iters/s
 
-running (1m14.0s), 010/140 VUs, 496 complete and 0 interrupted iterations
+running (1m14.0s), 010/140 VUs, 706 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  10% ] 10/80 VUs  04.0s/40s  04.36 iters/s
 
-running (1m15.0s), 012/140 VUs, 499 complete and 0 interrupted iterations
+running (1m15.0s), 012/140 VUs, 709 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  12% ] 12/80 VUs  05.0s/40s  05.11 iters/s
 
-running (1m16.0s), 015/140 VUs, 503 complete and 0 interrupted iterations
+running (1m16.0s), 015/140 VUs, 713 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  15% ] 15/80 VUs  06.0s/40s  10.10 iters/s
 
-running (1m17.0s), 024/140 VUs, 507 complete and 0 interrupted iterations
+running (1m17.0s), 025/140 VUs, 717 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  17% ] 24/80 VUs  07.0s/40s  15.65 iters/s
+spike      [  17% ] 25/80 VUs  07.0s/40s  16.00 iters/s
 
-running (1m18.0s), 040/140 VUs, 510 complete and 0 interrupted iterations
+running (1m18.0s), 038/140 VUs, 722 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  20% ] 40/80 VUs  08.0s/40s  21.31 iters/s
+spike      [  20% ] 38/80 VUs  08.0s/40s  21.31 iters/s
 
-running (1m19.0s), 058/140 VUs, 516 complete and 0 interrupted iterations
+running (1m19.0s), 055/140 VUs, 729 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  22% ] 58/80 VUs  09.0s/40s  26.80 iters/s
-time="2026-12-26T10:40:42Z" level=warning msg="Insufficient VUs, reached 80 active VUs and cannot initialize more" executor=ramping-arrival-rate scenario=spike
+spike      [  22% ] 55/80 VUs  09.0s/40s  26.80 iters/s
 
-running (1m20.0s), 080/140 VUs, 521 complete and 0 interrupted iterations
+running (1m20.0s), 077/140 VUs, 737 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  25% ] 80/80 VUs  10.0s/40s  32.37 iters/s
+spike      [  25% ] 77/80 VUs  10.0s/40s  32.37 iters/s
+time="2026-12-26T10:44:32Z" level=warning msg="Insufficient VUs, reached 80 active VUs and cannot initialize more" executor=ramping-arrival-rate scenario=spike
 
-running (1m21.0s), 080/140 VUs, 524 complete and 0 interrupted iterations
+running (1m21.0s), 080/140 VUs, 744 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  27% ] 80/80 VUs  11.0s/40s  37.85 iters/s
 
-running (1m22.0s), 080/140 VUs, 530 complete and 0 interrupted iterations
+running (1m22.0s), 080/140 VUs, 759 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  30% ] 80/80 VUs  12.0s/40s  43.28 iters/s
+spike      [  30% ] 80/80 VUs  12.0s/40s  43.41 iters/s
 
-running (1m23.0s), 080/140 VUs, 536 complete and 0 interrupted iterations
+running (1m23.0s), 062/140 VUs, 818 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  32% ] 80/80 VUs  13.0s/40s  48.77 iters/s
+spike      [  32% ] 62/80 VUs  13.0s/40s  48.89 iters/s
 
-running (1m24.0s), 080/140 VUs, 540 complete and 0 interrupted iterations
+running (1m24.0s), 079/140 VUs, 830 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  35% ] 80/80 VUs  14.0s/40s  54.32 iters/s
+spike      [  35% ] 79/80 VUs  14.0s/40s  54.42 iters/s
 
-running (1m25.0s), 079/140 VUs, 547 complete and 0 interrupted iterations
+running (1m25.0s), 080/140 VUs, 851 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  37% ] 79/80 VUs  15.0s/40s  59.82 iters/s
+spike      [  37% ] 80/80 VUs  15.0s/40s  59.91 iters/s
 
-running (1m26.0s), 080/140 VUs, 553 complete and 0 interrupted iterations
+running (1m26.0s), 077/140 VUs, 899 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  40% ] 80/80 VUs  16.0s/40s  60.00 iters/s
+spike      [  40% ] 77/80 VUs  16.0s/40s  60.00 iters/s
 
-running (1m27.0s), 080/140 VUs, 559 complete and 0 interrupted iterations
+running (1m27.0s), 080/140 VUs, 914 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  42% ] 80/80 VUs  17.0s/40s  60.00 iters/s
 
-running (1m28.0s), 080/140 VUs, 567 complete and 0 interrupted iterations
+running (1m28.0s), 080/140 VUs, 949 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  45% ] 80/80 VUs  18.0s/40s  60.00 iters/s
+spike      [  45% ] 79/80 VUs  18.0s/40s  60.00 iters/s
 
-running (1m29.0s), 080/140 VUs, 572 complete and 0 interrupted iterations
+running (1m29.0s), 080/140 VUs, 986 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  47% ] 80/80 VUs  19.0s/40s  60.00 iters/s
 
-running (1m30.0s), 072/140 VUs, 614 complete and 0 interrupted iterations
+running (1m30.0s), 080/140 VUs, 1006 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  50% ] 72/80 VUs  20.0s/40s  60.00 iters/s
+spike      [  50% ] 80/80 VUs  20.0s/40s  60.00 iters/s
 
-running (1m31.0s), 080/140 VUs, 635 complete and 0 interrupted iterations
+running (1m31.0s), 079/140 VUs, 1045 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  52% ] 80/80 VUs  21.0s/40s  60.00 iters/s
+spike      [  52% ] 79/80 VUs  21.0s/40s  60.00 iters/s
 
-running (1m32.0s), 080/140 VUs, 643 complete and 0 interrupted iterations
+running (1m32.0s), 080/140 VUs, 1070 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  55% ] 80/80 VUs  22.0s/40s  60.00 iters/s
 
-running (1m33.0s), 080/140 VUs, 646 complete and 0 interrupted iterations
+running (1m33.0s), 080/140 VUs, 1095 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  57% ] 80/80 VUs  23.0s/40s  60.00 iters/s
 
-running (1m34.0s), 080/140 VUs, 648 complete and 0 interrupted iterations
+running (1m34.0s), 080/140 VUs, 1141 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  60% ] 80/80 VUs  24.0s/40s  60.00 iters/s
 
-running (1m35.0s), 080/140 VUs, 649 complete and 0 interrupted iterations
+running (1m35.0s), 080/140 VUs, 1160 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  62% ] 80/80 VUs  25.0s/40s  60.00 iters/s
 
-running (1m36.0s), 080/140 VUs, 656 complete and 0 interrupted iterations
+running (1m36.0s), 079/140 VUs, 1194 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  65% ] 80/80 VUs  26.0s/40s  60.00 iters/s
+spike      [  65% ] 79/80 VUs  26.0s/40s  60.00 iters/s
 
-running (1m37.0s), 080/140 VUs, 669 complete and 0 interrupted iterations
+running (1m37.0s), 080/140 VUs, 1229 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  67% ] 80/80 VUs  27.0s/40s  60.00 iters/s
 
-running (1m38.0s), 080/140 VUs, 678 complete and 0 interrupted iterations
+running (1m38.0s), 080/140 VUs, 1250 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  70% ] 80/80 VUs  28.0s/40s  60.00 iters/s
 
-running (1m39.0s), 080/140 VUs, 679 complete and 0 interrupted iterations
+running (1m39.0s), 077/140 VUs, 1284 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  72% ] 80/80 VUs  29.0s/40s  60.00 iters/s
+spike      [  72% ] 77/80 VUs  29.0s/40s  60.00 iters/s
 
-running (1m40.0s), 080/140 VUs, 680 complete and 0 interrupted iterations
+running (1m40.0s), 080/140 VUs, 1316 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
 spike      [  75% ] 80/80 VUs  30.0s/40s  60.00 iters/s
 
-running (1m41.0s), 072/140 VUs, 713 complete and 0 interrupted iterations
+running (1m41.0s), 078/140 VUs, 1341 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  77% ] 72/80 VUs  31.0s/40s  54.22 iters/s
+spike      [  77% ] 78/80 VUs  31.0s/40s  54.11 iters/s
 
-running (1m42.0s), 080/140 VUs, 737 complete and 0 interrupted iterations
+running (1m42.0s), 080/140 VUs, 1376 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  80% ] 80/80 VUs  32.0s/40s  48.25 iters/s
+spike      [  80% ] 80/80 VUs  32.0s/40s  48.12 iters/s
 
-running (1m43.0s), 080/140 VUs, 750 complete and 0 interrupted iterations
+running (1m43.0s), 080/140 VUs, 1403 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  82% ] 80/80 VUs  33.0s/40s  42.28 iters/s
+spike      [  82% ] 80/80 VUs  33.0s/40s  42.14 iters/s
 
-running (1m44.0s), 080/140 VUs, 750 complete and 0 interrupted iterations
+running (1m44.0s), 078/140 VUs, 1433 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  85% ] 80/80 VUs  34.0s/40s  36.33 iters/s
+spike      [  85% ] 78/80 VUs  34.0s/40s  36.17 iters/s
 
-running (1m45.0s), 080/140 VUs, 751 complete and 0 interrupted iterations
+running (1m45.0s), 073/140 VUs, 1471 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  87% ] 80/80 VUs  35.0s/40s  30.20 iters/s
+spike      [  87% ] 73/80 VUs  35.0s/40s  30.20 iters/s
 
-running (1m46.0s), 080/140 VUs, 754 complete and 0 interrupted iterations
+running (1m46.0s), 078/140 VUs, 1493 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  90% ] 80/80 VUs  36.0s/40s  24.25 iters/s
+spike      [  90% ] 78/80 VUs  36.0s/40s  24.25 iters/s
 
-running (1m47.0s), 076/140 VUs, 765 complete and 0 interrupted iterations
+running (1m47.0s), 067/140 VUs, 1525 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  92% ] 76/80 VUs  37.0s/40s  18.33 iters/s
+spike      [  92% ] 67/80 VUs  37.0s/40s  18.00 iters/s
 
-running (1m48.0s), 080/140 VUs, 776 complete and 0 interrupted iterations
+running (1m48.0s), 050/140 VUs, 1557 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  95% ] 80/80 VUs  38.0s/40s  12.00 iters/s
+spike      [  95% ] 50/80 VUs  38.0s/40s  12.00 iters/s
 
-running (1m49.0s), 078/140 VUs, 787 complete and 0 interrupted iterations
+running (1m49.0s), 036/140 VUs, 1580 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [  97% ] 78/80 VUs  39.0s/40s  05.98 iters/s
+spike      [  97% ] 36/80 VUs  39.0s/40s  05.98 iters/s
 
-running (1m50.0s), 078/140 VUs, 789 complete and 0 interrupted iterations
+running (1m50.0s), 020/140 VUs, 1599 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s    
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s       01.00 iters/s
-spike      [ 100% ] 78/80 VUs  40.0s/40s  03.35 iters/s
+spike      [ 100% ] 20/80 VUs  40.0s/40s  03.35 iters/s
 
-running (1m51.0s), 066/140 VUs, 801 complete and 0 interrupted iterations
+running (1m51.0s), 007/140 VUs, 1612 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s  01.00 iters/s
-spike    ↓ [ 100% ] 77/80 VUs  40s   03.35 iters/s
+spike    ↓ [ 100% ] 20/80 VUs  40s   03.35 iters/s
 
-running (1m52.0s), 035/140 VUs, 832 complete and 0 interrupted iterations
+running (1m52.0s), 001/140 VUs, 1618 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s  01.00 iters/s
-spike    ↓ [ 100% ] 77/80 VUs  40s   03.35 iters/s
-
-running (1m53.0s), 012/140 VUs, 855 complete and 0 interrupted iterations
-baseline ✓ [ 100% ] 0/5 VUs    15.03s
-ramp     ✓ [ 100% ] 00/60 VUs  1m0s  01.00 iters/s
-spike    ↓ [ 100% ] 77/80 VUs  40s   03.35 iters/s
+spike    ↓ [ 100% ] 20/80 VUs  40s   03.35 iters/s
      ✓ login ok
      ✓ /api/stats 2xx
      ✓ /api/scans?limit=20 2xx
@@ -589,30 +583,29 @@ spike    ↓ [ 100% ] 77/80 VUs  40s   03.35 iters/s
      ✓ /api/notifications 2xx
      ✓ scan ok
 
-     api_latency..........................: avg=255.09ms min=4.22ms  med=70.79ms  max=5.57s    p(90)=656.34ms p(95)=1.02s   
-     checks...............................: 100.00% ✓ 6069      ✗ 0    
-     data_received........................: 86 MB   763 kB/s
-     data_sent............................: 2.4 MB  21 kB/s
-     dropped_iterations...................: 1377    12.17117/s
-     http_errors..........................: 0.00%   ✓ 0         ✗ 5202 
-     http_req_blocked.....................: avg=16.55µs  min=1.32µs  med=5.71µs   max=3.88ms   p(90)=7.96µs   p(95)=15.32µs 
-     http_req_connecting..................: avg=8.4µs    min=0s      med=0s       max=3.81ms   p(90)=0s       p(95)=0s      
-     http_req_duration....................: avg=473.9ms  min=4.22ms  med=110.01ms max=9.01s    p(90)=1.51s    p(95)=2.39s   
-       { expected_response:true }.........: avg=473.9ms  min=4.22ms  med=110.01ms max=9.01s    p(90)=1.51s    p(95)=2.39s   
-     ✗ { name:GET /api/stats }............: avg=486.74ms min=8.15ms  med=100.82ms max=5.57s    p(90)=1.5s     p(95)=2.85s   
-     ✓ { name:POST /api/scans/snippet }...: avg=244.18ms min=12.77ms med=105.12ms max=5.82s    p(90)=465.87ms p(95)=683.74ms
-   ✓ http_req_failed......................: 0.00%   ✓ 0         ✗ 6069 
-     http_req_receiving...................: avg=1.93ms   min=14.72µs med=135.65µs max=577.94ms p(90)=5.01ms   p(95)=10.21ms 
-     http_req_sending.....................: avg=21.86µs  min=4.77µs  med=16.52µs  max=5.12ms   p(90)=28.63µs  p(95)=37.78µs 
-     http_req_tls_handshaking.............: avg=0s       min=0s      med=0s       max=0s       p(90)=0s       p(95)=0s      
-     http_req_waiting.....................: avg=471.94ms min=4.06ms  med=108.27ms max=9s       p(90)=1.51s    p(95)=2.39s   
-     http_reqs............................: 6069    53.643303/s
-     iteration_duration...................: avg=5.82s    min=2.85s   med=5.19s    max=16.91s   p(90)=10.66s   p(95)=11.22s  
-     iterations...........................: 867     7.663329/s
-     vus..................................: 12      min=0       max=80 
+     api_latency..........................: avg=15.45ms  min=2.61ms  med=7.65ms  max=1.29s    p(90)=23.94ms  p(95)=49.21ms 
+     checks...............................: 100.00% ✓ 9854      ✗ 0    
+     data_received........................: 160 MB  1.4 MB/s
+     data_sent............................: 4.2 MB  38 kB/s
+     dropped_iterations...................: 627     5.589978/s
+     http_errors..........................: 0.00%   ✓ 0         ✗ 9714 
+     http_req_blocked.....................: avg=9.06µs   min=925ns   med=4.53µs  max=1.02ms   p(90)=5.85µs   p(95)=7.89µs  
+     http_req_connecting..................: avg=3.32µs   min=0s      med=0s      max=969.95µs p(90)=0s       p(95)=0s      
+     http_req_duration....................: avg=23.12ms  min=2.61ms  med=8.92ms  max=1.69s    p(90)=32.08ms  p(95)=66.22ms 
+       { expected_response:true }.........: avg=23.12ms  min=2.61ms  med=8.92ms  max=1.69s    p(90)=32.08ms  p(95)=66.22ms 
+     ✓ { name:GET /api/stats }............: avg=21.62ms  min=5.19ms  med=10.52ms max=668.06ms p(90)=24.96ms  p(95)=56.2ms  
+     ✓ { name:POST /api/scans/snippet }...: avg=22.84ms  min=8.15ms  med=13.17ms max=991.33ms p(90)=40.42ms  p(95)=70.2ms  
+   ✓ http_req_failed......................: 0.00%   ✓ 0         ✗ 9854 
+     http_req_receiving...................: avg=212.44µs min=13.31µs med=88.46µs max=180.39ms p(90)=256.77µs p(95)=544.83µs
+     http_req_sending.....................: avg=14.32µs  min=3.49µs  med=12.61µs max=615.2µs  p(90)=18.48µs  p(95)=23.02µs 
+     http_req_tls_handshaking.............: avg=0s       min=0s      med=0s      max=0s       p(90)=0s       p(95)=0s      
+     http_req_waiting.....................: avg=22.89ms  min=2.51ms  med=8.79ms  max=1.69s    p(90)=31.62ms  p(95)=65.82ms 
+     http_reqs............................: 9854    87.852705/s
+     iteration_duration...................: avg=2.64s    min=2.53s   med=2.56s   max=4.77s    p(90)=2.78s    p(95)=2.85s   
+     iterations...........................: 1619    14.434091/s
+     vus..................................: 1       min=0       max=80 
      vus_max..............................: 140     min=140     max=140
-running (1m53.1s), 000/140 VUs, 867 complete and 0 interrupted iterations
+running (1m52.2s), 000/140 VUs, 1619 complete and 0 interrupted iterations
 baseline ✓ [ 100% ] 0/5 VUs    15.03s
 ramp     ✓ [ 100% ] 00/60 VUs  1m0s  01.00 iters/s
 spike    ✓ [ 100% ] 00/80 VUs  40s   03.35 iters/s
-time="2026-12-26T10:41:15Z" level=error msg="thresholds on metrics 'http_req_duration{name:GET /api/stats}' have been crossed"
