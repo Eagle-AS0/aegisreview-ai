@@ -177,8 +177,16 @@ def main() -> int:
             page.fill("#auth-name", "Jordan Poe")
             page.fill("#auth-email", "jordan@shots.dev")
             page.fill("#auth-password", "Sh0ts-Test-Pass!")
+            page.fill("#auth-confirm", "Sh0ts-Test-Pass!")
+            page.check("#auth-terms")
             page.click("#auth-submit")
             page.wait_for_url("**/app/onboarding**", timeout=20000)
+            # first-signin welcome overlay: its only buttons navigate away,
+            # so dismiss it the way a user's escape would, then shoot the wizard
+            page.wait_for_timeout(600)
+            page.evaluate(
+                "() => document.querySelectorAll('.welcome-overlay')"
+                ".forEach(el => el.remove())")
             shot(page, "02-onboarding")
         except Exception as e:
             warned.append(f"02-onboarding: {e}")
