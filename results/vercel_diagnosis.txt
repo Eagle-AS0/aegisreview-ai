@@ -1,27 +1,28 @@
-=== vercel diagnosis 2026-12-26T18:17Z ===
+=== vercel diagnosis 2026-12-26T18:19Z ===
 === SCOPE: personal ===
-project prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1  aegisreview-ai  latestCreated=1798309024795  target=production
+project prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1  aegisreview-ai  latestCreated=1798309158916  target=production
 --- domains of project prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1 ---
 domain aegisreview-ai.vercel.app  verified=true
 --- latest 5 deployments of prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1 (with commit + alias state) ---
+deploy 1798309158916  BUILDING  target=production  sha=746fbdc8df16efc84ba414622ae15e0b70a032e4  ref=main  aliasAssigned=?  aliasError=-  aegisreview-5u9xwcfxw-amansaiyeddev-3325.vercel.app
+deploy 1798309150487  READY  target=-  sha=1ed918b56ded3cf3612fcdd8601bb62ad503628c  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798309169008  aliasError=-  aegisreview-f7q6zekmc-amansaiyeddev-3325.vercel.app
+deploy 1798309059287  READY  target=-  sha=80ac129bdbc698b6bf2eb71ce06b9687e5c02008  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798309076534  aliasError=-  aegisreview-mf464izkb-amansaiyeddev-3325.vercel.app
 deploy 1798309024795  READY  target=production  sha=99911ac56d0a18984efe014f3a74817ea3492f77  ref=main  aliasAssigned=?  aliasError=-  aegisreview-47497qmqn-amansaiyeddev-3325.vercel.app
 deploy 1798309014381  READY  target=-  sha=220f8bb178d41a0b61dbdb2e90ec5a86797f69d8  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798309030770  aliasError=-  aegisreview-kc2lma50e-amansaiyeddev-3325.vercel.app
 deploy 1798308906489  READY  target=-  sha=0c38872efb98c9b3e6553af4ef0e06e43775c275  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798308930649  aliasError=-  aegisreview-6o9xpm5q9-amansaiyeddev-3325.vercel.app
-deploy 1798308871558  READY  target=production  sha=ce35e93a9f3c922798f47fc1d256fecd15251005  ref=main  aliasAssigned=?  aliasError=-  aegisreview-fxu50l3u4-amansaiyeddev-3325.vercel.app
-deploy 1798308863026  READY  target=-  sha=7367354f47d70e1b34847cec1475ed7ae3e661a5  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798308880341  aliasError=-  aegisreview-d15yqzeth-amansaiyeddev-3325.vercel.app
-deploy 1798308751072  READY  target=-  sha=ca1af218a88b49b534186ef708662cc210f8f8be  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798308767739  aliasError=-  aegisreview-ig1cm52oj-amansaiyeddev-3325.vercel.app
 === SCOPE: teamId=team_bMglxcZPeMGgGY9gGtUKGjO7 ===
-project prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1  aegisreview-ai  latestCreated=1798309024795  target=production
+project prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1  aegisreview-ai  latestCreated=1798309158916  target=production
 --- domains of project prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1 ---
 domain aegisreview-ai.vercel.app  verified=true
 --- latest 5 deployments of prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1 (with commit + alias state) ---
+deploy 1798309158916  BUILDING  target=production  sha=746fbdc8df16efc84ba414622ae15e0b70a032e4  ref=main  aliasAssigned=?  aliasError=-  aegisreview-5u9xwcfxw-amansaiyeddev-3325.vercel.app
+deploy 1798309150487  READY  target=-  sha=1ed918b56ded3cf3612fcdd8601bb62ad503628c  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798309169008  aliasError=-  aegisreview-f7q6zekmc-amansaiyeddev-3325.vercel.app
+deploy 1798309059287  READY  target=-  sha=80ac129bdbc698b6bf2eb71ce06b9687e5c02008  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798309076534  aliasError=-  aegisreview-mf464izkb-amansaiyeddev-3325.vercel.app
 deploy 1798309024795  READY  target=production  sha=99911ac56d0a18984efe014f3a74817ea3492f77  ref=main  aliasAssigned=?  aliasError=-  aegisreview-47497qmqn-amansaiyeddev-3325.vercel.app
 deploy 1798309014381  READY  target=-  sha=220f8bb178d41a0b61dbdb2e90ec5a86797f69d8  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798309030770  aliasError=-  aegisreview-kc2lma50e-amansaiyeddev-3325.vercel.app
 deploy 1798308906489  READY  target=-  sha=0c38872efb98c9b3e6553af4ef0e06e43775c275  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798308930649  aliasError=-  aegisreview-6o9xpm5q9-amansaiyeddev-3325.vercel.app
-deploy 1798308871558  READY  target=production  sha=ce35e93a9f3c922798f47fc1d256fecd15251005  ref=main  aliasAssigned=?  aliasError=-  aegisreview-fxu50l3u4-amansaiyeddev-3325.vercel.app
-deploy 1798308863026  READY  target=-  sha=7367354f47d70e1b34847cec1475ed7ae3e661a5  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798308880341  aliasError=-  aegisreview-d15yqzeth-amansaiyeddev-3325.vercel.app
-deploy 1798308751072  READY  target=-  sha=ca1af218a88b49b534186ef708662cc210f8f8be  ref=arena/38483fe4-aegisreview-ai  aliasAssigned=1798308767739  aliasError=-  aegisreview-ig1cm52oj-amansaiyeddev-3325.vercel.app
 === production deployment history (last 20) ===
+prod 1798309158916  BUILDING  sha=746fbdc8df16efc84ba414622ae15e0b70a032e4[0:8]  aegisreview-5u9xwcfxw-amansaiyeddev-3325.vercel.app
 prod 1798309024795  READY  sha=99911ac56d0a18984efe014f3a74817ea3492f77[0:8]  aegisreview-47497qmqn-amansaiyeddev-3325.vercel.app
 prod 1798308871558  READY  sha=ce35e93a9f3c922798f47fc1d256fecd15251005[0:8]  aegisreview-fxu50l3u4-amansaiyeddev-3325.vercel.app
 prod 1798308716559  READY  sha=764822433f9c4a6f941c22ccee533c5959a3af4d[0:8]  aegisreview-3vn6ha9ky-amansaiyeddev-3325.vercel.app
@@ -41,8 +42,11 @@ prod 1798279314651  READY  sha=2e01b2fb394806f5df97d504b2335da2aa31eb3e[0:8]  ae
 prod 1798279142626  READY  sha=50e9103bb7d609b079a2281c70bd660af5e0b21d[0:8]  aegisreview-e6dqx10og-amansaiyeddev-3325.vercel.app
 prod 1798278683570  READY  sha=5e5f8d4a83ccdd69437b454182ff32c1dd277bb6[0:8]  aegisreview-6riblcuts-amansaiyeddev-3325.vercel.app
 prod 1798278537693  READY  sha=eae8d589630ee57dc249e6b022cca823250ef22a[0:8]  aegisreview-myslbqg22-amansaiyeddev-3325.vercel.app
-prod 1798278211275  READY  sha=75a1cd6420a53999c435b29843d071f0c7572d8a[0:8]  aegisreview-mm6xi17d1-amansaiyeddev-3325.vercel.app
 === count by state ===
+{
+  "state": "BUILDING",
+  "n": 1
+}
 {
   "state": "ERROR",
   "n": 1
@@ -51,3 +55,10 @@ prod 1798278211275  READY  sha=75a1cd6420a53999c435b29843d071f0c7572d8a[0:8]  ae
   "state": "READY",
   "n": 77
 }
+=== domain record (raw) ===
+{"domains":[{"name":"aegisreview-ai.vercel.app","apexName":"vercel.app","projectId":"prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1","redirect":null,"gitBranch":null,"customEnvironmentId":null,"updatedAt":1797518940150,"createdAt":1797518940150,"verified":true}],"pagination":{"count":1,"next":null,"prev":1797518940150}}
+=== project ssoProtection + git settings ===
+{"name":"aegisreview-ai","ssoProtection":{"deploymentType":"all_except_custom_domains"},"gitForkProtected":null,"skipDeployments":null,"autoExposeSystemEnvs":true,"serverlessFunctionRegion":"iad1","linkedGitRepo":null}
+=== newest production deployment detail (alias fields) ===
+detail-of: dpl_HyiNfzW1aNDAvyda2MB4pAiuZGUF
+{"readyState":"BUILDING","aliasState":null,"aliasError":null,"alias":["aegisreview-ai-amansaiyeddev-3325.vercel.app","aegisreview-ai-git-main-amansaiyeddev-3325.vercel.app"],"aliasAssigned":false,"autoAliasDisabled":null,"url":"aegisreview-5u9xwcfxw-amansaiyeddev-3325.vercel.app","meta":{"sha":"746fbdc8df16efc84ba414622ae15e0b70a032e4","ref":"main","message":"Merge pull request #64 from Eagle-AS0/arena/38483fe4-aegisreview-ai\n\nops: alias-state diagnosis (verified patch)"}}
