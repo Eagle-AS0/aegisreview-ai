@@ -76,8 +76,10 @@ jobs:
           import json
           h = json.load(open("/tmp/health.json"))
           assert h["database_engine"] == "postgresql", h
-          assert h["redis"] in ("enabled", "connected"), h
-          print("postgres + redis confirmed:", h["database_engine"], h["redis"])
+          assert h["redis"] == "ok", f"redis not healthy: {h['redis']} ({h})"
+          assert h["background_jobs"]["enabled"] is True, h["background_jobs"]
+          print("postgres + redis + queue confirmed:",
+                h["database_engine"], h["redis"], h["background_jobs"])
           PY
 
       - name: Seed baseline data
