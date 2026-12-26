@@ -4,59 +4,12 @@ PASS login_probe_account: existing QA account logged in
 PASS duplicate_signup_rejected: status=409
 PASS profile_readable: status=200 role=user name='QA Probe (automated)'
 PASS project_create: status=409 id=81dd175c0c644c709e3b32bb7ea2ee45 (reused=True)
-FAIL snippet_scan: status=500 findings=0
--- diagnostics --
-[
-  {
-    "time": "2026-12-26T18:23:56Z",
-    "method": "POST",
-    "route": "/api/scans/snippet",
-    "request_id": "ad08bf421adf4a8a8109ef87b70d02b3",
-    "exception": "ProgrammingError",
-    "message": "(psycopg2.errors.UndefinedColumn) column \"verification_state\" of relation \"findings\" does not exist LINE 1: ...ags_json, references_json, evidence_json, status, verificati... ^ [SQL: INSERT INTO findi"
-  }
-]
-FAIL zip_upload: status=500 files_scanned=None findings=0
--- diagnostics --
-[
-  {
-    "time": "2026-12-26T18:23:58Z",
-    "method": "POST",
-    "route": "/api/scans/upload",
-    "request_id": "6cd49df10b4b4f04a08a9bb38e27562f",
-    "exception": "ProgrammingError",
-    "message": "(psycopg2.errors.UndefinedColumn) column \"verification_state\" of relation \"findings\" does not exist LINE 1: ...ags_json, references_json, evidence_json, status, verificati... ^ [SQL: INSERT INTO findi"
-  },
-  {
-    "time": "2026-12-26T18:23:56Z",
-    "method": "POST",
-    "route": "/api/scans/snippet",
-    "request_id": "ad08bf421adf4a8a8109ef87b70d02b3",
-    "exception": "ProgrammingError",
-    "message": "(psycopg2.errors.UndefinedColumn) column \"verification_state\" of relation \"findings\" does not exist LINE 1: ...ags_json, references_json, evidence_json, status, verificati... ^ [SQL: INSERT INTO findi"
-  }
-]
-FAIL report_generate: status=500 
--- diagnostics --
-[
-  {
-    "time": "2026-12-26T18:23:58Z",
-    "method": "POST",
-    "route": "/api/scans/upload",
-    "request_id": "6cd49df10b4b4f04a08a9bb38e27562f",
-    "exception": "ProgrammingError",
-    "message": "(psycopg2.errors.UndefinedColumn) column \"verification_state\" of relation \"findings\" does not exist LINE 1: ...ags_json, references_json, evidence_json, status, verificati... ^ [SQL: INSERT INTO findi"
-  },
-  {
-    "time": "2026-12-26T18:23:56Z",
-    "method": "POST",
-    "route": "/api/scans/snippet",
-    "request_id": "ad08bf421adf4a8a8109ef87b70d02b3",
-    "exception": "ProgrammingError",
-    "message": "(psycopg2.errors.UndefinedColumn) column \"verification_state\" of relation \"findings\" does not exist LINE 1: ...ags_json, references_json, evidence_json, status, verificati... ^ [SQL: INSERT INTO findi"
-  }
-]
-FAIL findings_endpoint: status=500 rows=-
-FAIL dashboard_stats: status=200 total_scans=0 by_severity={'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'info': 0}
+PASS snippet_scan: status=200 findings=2
+PASS zip_upload: status=200 files_scanned=2 findings=2
+PASS report_generate: status=200 <!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=de
+PASS findings_endpoint: status=200 rows=4
+PASS dashboard_stats: status=200 total_scans=2 by_severity={'critical': 2, 'high': 2, 'medium': 0, 'low': 0, 'info': 0}
 
-5/10 steps passed
+10/10 steps passed
