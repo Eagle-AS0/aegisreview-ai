@@ -1,10 +1,10 @@
 {
-  "http_reqs_total": 6069,
-  "http_req_rate_per_s": 53.64,
+  "http_reqs_total": 9854,
+  "http_req_rate_per_s": 87.85,
   "failed_ratio": 0,
-  "p50_ms": 110,
-  "p95_ms": 2400,
-  "max_ms": 9011,
-  "checks_passed": 6069,
+  "p50_ms": 9,
+  "p95_ms": 66,
+  "max_ms": 1698,
+  "checks_passed": 9854,
   "checks_failed": 0
 }
