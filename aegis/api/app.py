@@ -82,7 +82,7 @@ from ..engine import rules as rule_registry
 from ..engine.analyzer import ENGINE_VERSION, analyze_source, scan_path
 from ..engine.exporters import export as export_report
 from ..engine.languages import EXT_MAP, SUPPORTED as ENGINE_LANGUAGES
-from ..engine.models import ScanResult
+from ..engine.models import ScanResult, FileReport
 from ..engine.policy import Policy
 from ..engine.rules import RULES
 from .. import repofetch
@@ -1106,21 +1106,50 @@ async def scan_upload(
         upload_type = "zip"
         tmp = Path(tempfile.mkdtemp(prefix="aegis_"))
         try:
+            # zip-bomb / count-abuse guard: extract at most MAX_ZIP_FILES
+            # files; per-member size is capped by MAX_REPO_MB below and the
+            # whole payload by the 413 check above. Nested archives are
+            # never extracted (the engine treats .zip/.gz/.tar as binary).
+            extracted = 0
+            skipped_beyond_cap = 0
+            slip_blocked: list[str] = []
             with zipfile.ZipFile(io.BytesIO(data)) as zf:
                 for member in zf.infolist():
+                    if member.is_dir():
+                        continue
                     target = (tmp / member.filename).resolve()
                     if not str(target).startswith(str(tmp.resolve())):
-                        continue  # zip-slip guard
-                    if member.is_dir():
-                        target.mkdir(parents=True, exist_ok=True)
+                        # zip-slip guard: never extract outside the temp root
+                        if len(slip_blocked) < 5:
+                            slip_blocked.append(member.filename)
+                        continue
+                    if extracted >= settings.MAX_ZIP_FILES:
+                        skipped_beyond_cap += 1
                         continue
                     if member.file_size > settings.MAX_REPO_MB * 1024 * 1024:
                         continue
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with zf.open(member) as src, open(target, "wb") as dst:
                         shutil.copyfileobj(src, dst)
+                    extracted += 1
             result = scan_path(tmp, include_tests=False)
             kind, target_name = "archive", name
+            if skipped_beyond_cap:
+                result.files.append(FileReport(
+                    path=f"[archive] {name}", language="unknown", lines=0,
+                    skipped=f"{skipped_beyond_cap} file(s) beyond the "
+                            f"{settings.MAX_ZIP_FILES}-file archive limit",
+                ))
+            for slip in slip_blocked:
+                result.files.append(FileReport(
+                    path=f"[blocked] {slip}", language="unknown", lines=0,
+                    skipped="zip-slip path rejected",
+                ))
+            if slip_blocked or skipped_beyond_cap:
+                log_action(db, user, "scan.upload_guard",
+                           f"ZIP guard on {name}: {len(slip_blocked)} zip-slip "
+                           f"path(s) rejected, {skipped_beyond_cap} file(s) "
+                           f"beyond the archive limit", request)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     else:
