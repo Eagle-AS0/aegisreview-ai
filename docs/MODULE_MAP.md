@@ -6,7 +6,7 @@ registry). For deeper detail see [`01-architecture.md`](01-architecture.md),
 [`06-scanning-engine.md`](06-scanning-engine.md) and
 [`REDIS_ARCHITECTURE.md`](REDIS_ARCHITECTURE.md).
 
-Totals: **153 API routes** (144 in `app.py`, 9 across the OAuth/email
+Totals: **150 API routes** (141 in `app.py`, 9 across the OAuth/email
 routers) · **53 deterministic rules** across **22 languages** mapped to
 **43 CWE classes** · **28 DB tables** · **20 SPA views**.
 
@@ -34,7 +34,7 @@ when configured server-side) → `jobsStatus()` (queue UI only when enabled) →
 
 | # | Module | Role |
 |---|---|---|
-| 9 | `app.py` | 144 routes: auth · projects (6) · scans (10) · reports (3) · reviews (12) · chat (3) · tickets (7) · support (6) · notifications (3) · developer (4) · admin (29) · AI (9) · jobs (4) · insights/meta (4) · CI gate (1) · v1 public API (8) |
+| 9 | `app.py` | 141 routes: auth · projects (6) · scans (10) · reports (3) · reviews (12) · chat (3) · tickets (7) · support (6) · notifications (3) · developer (4) · admin (29) · AI (9) · jobs (4) · insights/meta (4) · CI gate (1) · v1 public API (8) |
 | 10 | `oauth.py` | Google/GitHub/Microsoft/Apple redirect flow (PKCE + signed state cookie, 60 s code exchange) and Google Identity Services ID-token path (server-side JWKS RS256 validation, aud/iss/exp, 5-min signed nonce, `email_verified` required) |
 | 11 | `auth_email.py` | Email verification + forgot/reset password — single-use hashed tokens, expiry |
 | 12 | `mail.py` | SMTP sending; degrades gracefully when SMTP is unconfigured |
