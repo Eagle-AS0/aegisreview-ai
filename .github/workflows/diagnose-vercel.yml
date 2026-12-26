@@ -61,6 +61,23 @@ jobs:
           curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
             "$API/v6/deployments?projectId=$PID&target=production&limit=100" \
             | jq -r '.deployments | group_by(.readyState) | map({state: .[0].readyState, n: length}) | .[]'
+          echo "=== domain record (raw) ==="
+          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$API/v9/projects/$PID/domains?limit=20" | jq -c '.'
+          echo "=== project ssoProtection + git settings ==="
+          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$API/v9/projects/$PID" \
+            | jq -c '. | {name, ssoProtection, gitForkProtected: .gitForkProtected, skipDeployments: .skipDeployments, autoExposeSystemEnvs: .autoExposeSystemEnvs, serverlessFunctionRegion: .serverlessFunctionRegion, linkedGitRepo: (.linkedGitRepository // null)}'
+          echo "=== newest production deployment detail (alias fields) ==="
+          DPL_ID=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$API/v6/deployments?projectId=$PID&target=production&limit=1" \
+            | jq -r '.deployments[0].id // empty')
+          echo "detail-of: $DPL_ID"
+          if [ -n "$DPL_ID" ]; then
+            curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+              "$API/v13/deployments/$DPL_ID" \
+              | jq -c '. | {readyState, aliasState, aliasError, alias: .alias, aliasAssigned, autoAliasDisabled, url, meta: {sha: .meta.githubCommitSha, ref: .meta.githubCommitRef, message: .meta.githubCommitMessage}}'
+          fi
           } | tee /tmp/diag.txt
 
       - name: Commit the report to the requested branch
