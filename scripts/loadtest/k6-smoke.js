@@ -21,6 +21,7 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 import { Rate, Trend } from 'k6/metrics';
+import { textSummary } from 'https://jslib.k6.io/k6-summary/0.0.3/index.js';
 
 const BASE = __ENV.BASE || 'http://127.0.0.1:8123';
 const EMAIL = __ENV.DEMO_EMAIL || 'demo@aegis.dev';
@@ -102,6 +103,16 @@ function login() {
     { headers: { 'Content-Type': 'application/json' }, tags: { name: 'POST /api/auth/login' } });
   check(res, { 'login ok': (r) => r.status === 200 });
   return res.json('access_token');
+}
+
+/* k6 v1.x: end-of-test export via handleSummary (CLI --summary-export was
+   removed). Writes summary.json next to the script invocation for the CI
+   packaging step, plus the human-readable text summary to stdout. */
+export function handleSummary(data) {
+  return {
+    'summary.json': JSON.stringify(data, null, 2),
+    stdout: textSummary(data, { indent: ' ', enableColors: false }),
+  };
 }
 
 export function browse() {

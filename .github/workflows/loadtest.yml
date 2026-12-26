@@ -114,27 +114,38 @@ jobs:
           N_USERS: "30"
           DURATION: "30"
         run: |
-          ./k6 run scripts/loadtest/k6-smoke.js --summary-export /tmp/k6-summary.json 2>&1 | tee /tmp/k6-out.txt
-          grep -E "^    (http_req_duration|http_req_failed|http_reqs)" /tmp/k6-out.txt | head -20 || true
+          ./k6 run scripts/loadtest/k6-smoke.js 2>&1 | tee /tmp/k6-out.txt
+          test -f summary.json || { echo "::error::summary.json not produced"; exit 1; }
 
       - name: Package results
         run: |
           mkdir -p results
-          cp /tmp/k6-summary.json results/k6-summary.json
+          cp summary.json results/k6-summary.json
           cp /tmp/k6-out.txt results/k6-output.txt
           cp /tmp/health.json results/health.json
           python - <<'PY'
           import json
           s = json.load(open("results/k6-summary.json"))
-          m = s["metrics"]
+          m = s.get("metrics", {})
+          def val(metric, key, default=None):
+              return m.get(metric, {}).get("values", {}).get(key, default)
           out = {
-              "http_reqs_total": m["http_reqs"]["count"],
-              "http_req_rate_per_s": round(m["http_reqs"]["rate"], 2),
-              "failed_ratio": round(m["http_req_failed"]["values"]["rate"], 4),
-              "p50_ms": round(m["http_req_duration"]["values"]["med"]),
-              "p95_ms": round(m["http_req_duration"]["values"]["p(95)"]),
-              "max_ms": round(m["http_req_duration"]["values"]["max"]),
+              "http_reqs_total": val("http_reqs", "count"),
+              "http_req_rate_per_s": val("http_reqs", "rate"),
+              "failed_ratio": val("http_req_failed", "rate"),
+              "p50_ms": val("http_req_duration", "med"),
+              "p95_ms": val("http_req_duration", "p(95)"),
+              "max_ms": val("http_req_duration", "max"),
+              "checks_passed": val("checks", "passes"),
+              "checks_failed": val("checks", "fails"),
           }
+          if out["http_req_rate_per_s"] is not None:
+              out["http_req_rate_per_s"] = round(out["http_req_rate_per_s"], 2)
+          if out["failed_ratio"] is not None:
+              out["failed_ratio"] = round(out["failed_ratio"], 4)
+          for k in ("p50_ms", "p95_ms", "max_ms"):
+              if out[k] is not None:
+                  out[k] = round(out[k])
           json.dump(out, open("results/summary.json", "w"), indent=2)
           print(json.dumps(out, indent=2))
           PY
@@ -154,7 +165,7 @@ jobs:
           git fetch origin "${{ inputs.commit_to_branch }}"
           git checkout "${{ inputs.commit_to_branch }}"
           mkdir -p results
-          cp /tmp/k6-summary.json results/k6-summary.json
+          cp summary.json results/k6-summary.json
           cp /tmp/health.json results/health.json
           git add results/
           if git diff --cached --quiet; then
