@@ -53,10 +53,14 @@ jobs:
                 | jq -r '.deployments[]? | "deploy \(.createdAt)  \(.readyState)  target=\(.target // "-")  sha=\(.meta.githubCommitSha // "?")  ref=\(.meta.githubCommitRef // "?")  aliasAssigned=\(.aliasAssigned // "?")  aliasError=\(.aliasError.message // "-")  \(.url)"'
             fi
           done
-          echo "=== deployment lookup by app=aegisreview-ai (production) ==="
+          echo "=== production deployment history (last 20) ==="
           curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-            "$API/v13/deployments?app=aegisreview-ai&limit=5&target=production" \
-            | jq -r '.deployments[]? | "proddeploy \(.createdAt)  \(.readyState)  project=\(.projectId)  \(.url)"'
+            "$API/v6/deployments?projectId=$PID&target=production&limit=20" \
+            | jq -r '.deployments[]? | "prod \(.createdAt)  \(.readyState)  sha=\(.meta.githubCommitSha // "?")[0:8]  \(.url)"'
+          echo "=== count by state ==="
+          curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$API/v6/deployments?projectId=$PID&target=production&limit=100" \
+            | jq -r '.deployments | group_by(.readyState) | map({state: .[0].readyState, n: length}) | .[]'
           } | tee /tmp/diag.txt
 
       - name: Commit the report to the requested branch
