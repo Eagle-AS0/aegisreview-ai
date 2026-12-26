@@ -218,6 +218,43 @@ def main() -> int:
             shot(page, "10-finding-detail")
         except Exception as e:
             warned.append(f"10-finding-detail: {e}")
+        # expand the findings on the open scan result to expose the
+        # source→sink data-flow trace, then shoot it
+        try:
+            for head in page.locator("[data-finding] .finding-head").all():
+                try:
+                    head.click()
+                    page.wait_for_timeout(250)
+                except Exception:
+                    pass
+            trace = page.locator("[data-finding] .trace").first
+            trace.wait_for(timeout=8000)
+            trace.scroll_into_view_if_needed()
+            shot(page, "taint-trace")
+        except Exception as e:
+            warned.append(f"taint-trace: {e}")
+        # repository scan form
+        try:
+            nav(page, "scan")
+            page.click('[data-mode="repo"]')
+            shot(page, "repo-form")
+        except Exception as e:
+            warned.append(f"repo-form: {e}")
+        # repository scan result — dogfood: scan this repository itself
+        try:
+            page.fill("#repo-url", "https://github.com/Eagle-AS0/aegisreview-ai")
+            page.click("#run-repo")
+            page.wait_for_url("**/app/scan/**", timeout=120000)
+            shot(page, "repo-result")
+        except Exception as e:
+            warned.append(f"repo-result: {e}")
+        # light theme (same dashboard, theme toggle)
+        try:
+            nav(page, "dashboard")
+            page.click('[data-theme-set="light"]')
+            shot(page, "light-theme")
+        except Exception as e:
+            warned.append(f"light-theme: {e}")
         try:
             nav(page, "aiprovider")
             shot(page, "11-ai-config")
