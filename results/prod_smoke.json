@@ -1,0 +1,56 @@
+{
+  "base": "https://aegisreview-ai.vercel.app",
+  "time": "2026-12-26T18:04:34Z",
+  "results": [
+    {
+      "step": "health",
+      "ok": true,
+      "detail": "status=200 db=postgresql fallback=False super_admin=True"
+    },
+    {
+      "step": "login_probe_account",
+      "ok": true,
+      "detail": "existing QA account logged in"
+    },
+    {
+      "step": "duplicate_signup_rejected",
+      "ok": true,
+      "detail": "status=409"
+    },
+    {
+      "step": "profile_readable",
+      "ok": true,
+      "detail": "status=200 role=user name='QA Probe (automated)'"
+    },
+    {
+      "step": "project_create",
+      "ok": false,
+      "detail": "status=409 id=None"
+    },
+    {
+      "step": "snippet_scan",
+      "ok": false,
+      "detail": "status=500 findings=0"
+    },
+    {
+      "step": "zip_upload",
+      "ok": false,
+      "detail": "status=500 files_scanned=None findings=0"
+    },
+    {
+      "step": "report_generate",
+      "ok": false,
+      "detail": "status=500 "
+    },
+    {
+      "step": "findings_endpoint",
+      "ok": false,
+      "detail": "status=404 rows=-"
+    },
+    {
+      "step": "dashboard_stats",
+      "ok": false,
+      "detail": "status=200 total_scans=0 by_severity={'critical': 0, 'high': 0, 'medium': 0, 'low': 0, 'info': 0}"
+    }
+  ]
+}
