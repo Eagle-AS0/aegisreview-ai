@@ -474,3 +474,53 @@ def test_findings_list_is_scoped_to_owner(client, auth):
     # cross-user isolation: neither sees the other's scan targets
     assert "theirs.py" not in {row["scan_target"] for row in mine}
     assert "mine.py" not in {row["scan_target"] for row in theirs}
+
+
+def test_zip_upload_file_count_guard(client, auth, monkeypatch):
+    """ZIP-bomb/count-abuse guard: files beyond MAX_ZIP_FILES are skipped
+    and the scan still completes (never a 500)."""
+    from aegis.config import settings
+    monkeypatch.setattr(settings, "MAX_ZIP_FILES", 3)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for i in range(8):
+            zf.writestr(f"pkg/mod_{i}.py", VULN)
+    r = client.post("/api/scans/upload",
+                    files={"file": ("many.zip", buf, "application/zip")},
+                    headers=auth)
+    assert r.status_code == 200
+    scan = r.json()
+    assert scan["files_scanned"] == 3  # the rest are skipped beyond the cap
+
+
+def test_zip_upload_blocks_path_traversal(client, auth):
+    """Zip-slip entries are never extracted and are reported as blocked."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("ok.py", VULN)
+        zf.writestr("../escape.py", VULN)
+        zf.writestr("/abs/abs.py", VULN)
+    r = client.post("/api/scans/upload",
+                    files={"file": ("slip.zip", buf, "application/zip")},
+                    headers=auth)
+    assert r.status_code == 200
+    scan = r.json()
+    assert scan["files_scanned"] == 1  # only the in-root file is analysed
+
+
+def test_zip_upload_nested_archive_is_not_extracted(client, auth):
+    """A ZIP inside the ZIP is binary to the engine — never recursed into."""
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w") as iz:
+        iz.writestr("bomb.py", VULN * 10)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("top.py", VULN)
+        zf.writestr("nested.zip", inner.getvalue())
+    r = client.post("/api/scans/upload",
+                    files={"file": ("nested.zip", buf, "application/zip")},
+                    headers=auth)
+    assert r.status_code == 200
+    scan = r.json()
+    assert scan["files_scanned"] == 1
+    assert all(f["file"] != "nested.zip/bomb.py" for f in scan["findings"])

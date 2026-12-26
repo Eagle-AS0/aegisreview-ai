@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     # limits
     MAX_UPLOAD_MB: int = 5
     MAX_REPO_MB: int = 25
+    # ZIP hardening: maximum *files* per archive (zip-bomb / count-abuse guard;
+    # per-member size is capped by MAX_REPO_MB, total by the upload limit).
+    MAX_ZIP_FILES: int = 2000
     ALLOW_REGISTRATION: bool = True
 
     # demo data on first boot. OFF by default: seeding accounts with a

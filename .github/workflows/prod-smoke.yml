@@ -1,0 +1,53 @@
+name: Production smoke test
+
+# Executes the real user journey against the LIVE production deployment
+# (health, registration, profile provisioning, project, snippet scan, ZIP
+# upload, report, findings, stats) using a labeled QA account, then commits
+# results/prod_smoke.json back to the requested branch as evidence.
+# Read/write scope: only the QA probe account's own data.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_to_branch:
+        description: "Optional branch to commit results into (results/)."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install httpx
+
+      - name: Run production smoke test
+        env:
+          BASE: "https://aegisreview-ai.vercel.app"
+        run: python scripts/prod_smoke.py
+
+      - name: Commit results to the requested branch
+        if: ${{ inputs.commit_to_branch != '' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin "${{ inputs.commit_to_branch }}"
+          git checkout "${{ inputs.commit_to_branch }}"
+          git add results/
+          if git diff --cached --quiet; then
+            echo "No result changes to commit."
+          else
+            git commit -m "prod-smoke: verified live deployment ($(date -u +%Y-%m-%dT%H:%MZ))"
+            git push origin "${{ inputs.commit_to_branch }}"
+          fi
