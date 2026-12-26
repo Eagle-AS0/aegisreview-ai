@@ -47,10 +47,10 @@ jobs:
               curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
                 "$API/v9/projects/$PID/domains?${SCOPE:+$SCOPE&}limit=20" \
                 | jq -r '.domains[]? | "domain \(.name)  verified=\(.verified)"'
-              echo "--- latest 5 deployments of $PID ---"
+              echo "--- latest 5 deployments of $PID (with commit + alias state) ---"
               curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
-                "$API/v6/deployments?projectId=$PID&limit=5${SCOPE:+&$SCOPE}" \
-                | jq -r '.deployments[]? | "deploy \(.createdAt)  \(.readyState)  target=\(.target // "-")  \(.url)"'
+                "$API/v6/deployments?projectId=$PID&limit=6${SCOPE:+&$SCOPE}" \
+                | jq -r '.deployments[]? | "deploy \(.createdAt)  \(.readyState)  target=\(.target // "-")  sha=\(.meta.githubCommitSha // "?")  ref=\(.meta.githubCommitRef // "?")  aliasAssigned=\(.aliasAssigned // "?")  aliasError=\(.aliasError.message // "-")  \(.url)"'
             fi
           done
           echo "=== deployment lookup by app=aegisreview-ai (production) ==="
