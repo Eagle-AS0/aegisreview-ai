@@ -1,0 +1,163 @@
+name: Load test (ephemeral staging)
+
+# §H of the performance brief: controlled load testing in a staging
+# environment. This workflow boots a throwaway instance with REAL Postgres
+# and REAL Redis as service containers, then runs the k6 scenarios from
+# scripts/loadtest/k6-smoke.js against it. It never touches production or
+# any third-party AI service. Results are uploaded as an artifact and —
+# when commit_to_branch is provided — committed to that branch so the
+# numbers land in docs/performance/LOAD_TEST_REPORT.md without relying on
+# artifact downloads.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_to_branch:
+        description: "Optional branch to commit results JSON into (results/). Empty = artifact only."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  loadtest:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aegis
+          POSTGRES_PASSWORD: aegis-loadtest
+          POSTGRES_DB: aegis
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aegis"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install k6
+        run: |
+          curl -sL https://github.com/grafana/k6/releases/download/v1.4.0/k6-v1.4.0-linux-amd64.tar.gz | tar xz --strip-components=1
+          ./k6 version
+
+      - name: Boot the app (Postgres + Redis, demo seed)
+        env:
+          DATABASE_URL: "postgresql://aegis:aegis-loadtest@127.0.0.1:5432/aegis"
+          REDIS_URL: "redis://127.0.0.1:6379/0"
+          SECRET_KEY: "loadtest-secret"
+          SEED_DEMO: "true"
+          SUPER_ADMIN_EMAIL: "owner@loadtest.dev"
+          SUPER_ADMIN_PASSWORD: "L0adTest-Super-Pass!"
+          JOBS_DATA_DIR: "/tmp/job_artifacts"
+        run: |
+          python -m uvicorn aegis.api.app:app --host 127.0.0.1 --port 8123 --workers 2 > /tmp/uvicorn.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8123/api/health > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8123/api/health | tee /tmp/health.json
+          python - <<'PY'
+          import json
+          h = json.load(open("/tmp/health.json"))
+          assert h["database_engine"] == "postgresql", h
+          assert h["redis"] in ("enabled", "connected"), h
+          print("postgres + redis confirmed:", h["database_engine"], h["redis"])
+          PY
+
+      - name: Seed baseline data
+        env:
+          BASE: "http://127.0.0.1:8123"
+        run: |
+          python - <<'PY'
+          import httpx, os
+          B = os.environ["BASE"]
+          tok = httpx.post(B + "/api/auth/login",
+                           json={"email": "demo@aegis.dev",
+                                 "password": "aegis-demo-2024"},
+                           timeout=30).json()["access_token"]
+          H = {"Authorization": "Bearer " + tok}
+          VULN = open("scripts/loadtest/sample_vuln.py").read()
+          for i in range(12):
+              p = httpx.post(B + "/api/projects", headers=H,
+                             json={"name": f"LoadSvc-{i:02d}", "language": "python"},
+                             timeout=60)
+              pid = p.json()["id"] if p.status_code in (200, 201) else None
+              for j in range(5):
+                  body = {"code": VULN, "filename": f"m{i}_{j}.py", "language": "python"}
+                  if pid:
+                      body["project_id"] = pid
+                  httpx.post(B + "/api/scans/snippet", headers=H, json=body, timeout=120)
+          print("seeded 12 projects / 60 scans")
+          PY
+
+      - name: Run k6 scenarios
+        env:
+          BASE: "http://127.0.0.1:8123"
+          N_USERS: "30"
+          DURATION: "30"
+        run: |
+          ./k6 run scripts/loadtest/k6-smoke.js --summary-export /tmp/k6-summary.json 2>&1 | tee /tmp/k6-out.txt
+          grep -E "^    (http_req_duration|http_req_failed|http_reqs)" /tmp/k6-out.txt | head -20 || true
+
+      - name: Package results
+        run: |
+          mkdir -p results
+          cp /tmp/k6-summary.json results/k6-summary.json
+          cp /tmp/k6-out.txt results/k6-output.txt
+          cp /tmp/health.json results/health.json
+          python - <<'PY'
+          import json
+          s = json.load(open("results/k6-summary.json"))
+          m = s["metrics"]
+          out = {
+              "http_reqs_total": m["http_reqs"]["count"],
+              "http_req_rate_per_s": round(m["http_reqs"]["rate"], 2),
+              "failed_ratio": round(m["http_req_failed"]["values"]["rate"], 4),
+              "p50_ms": round(m["http_req_duration"]["values"]["med"]),
+              "p95_ms": round(m["http_req_duration"]["values"]["p(95)"]),
+              "max_ms": round(m["http_req_duration"]["values"]["max"]),
+          }
+          json.dump(out, open("results/summary.json", "w"), indent=2)
+          print(json.dumps(out, indent=2))
+          PY
+
+      - name: Upload results artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: loadtest-results
+          path: results/*
+          retention-days: 7
+
+      - name: Commit results to the requested branch
+        if: ${{ inputs.commit_to_branch != '' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin "${{ inputs.commit_to_branch }}"
+          git checkout "${{ inputs.commit_to_branch }}"
+          mkdir -p results
+          cp /tmp/k6-summary.json results/k6-summary.json
+          cp /tmp/health.json results/health.json
+          git add results/
+          if git diff --cached --quiet; then
+            echo "No result changes to commit."
+          else
+            git commit -m "loadtest: k6 results from ephemeral Postgres+Redis staging run"
+            git push origin "${{ inputs.commit_to_branch }}"
+          fi

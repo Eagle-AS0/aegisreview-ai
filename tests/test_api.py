@@ -427,3 +427,50 @@ def test_demo_role_accounts_seeded(client):
                                                  "password": "aegis-demo-2024"})
         assert r.status_code == 200, f"{email} cannot log in"
         assert r.json()["user"]["role"] == role, email
+
+
+# --------------------------------------------------------------------------- #
+# cross-scan findings list (GET /api/findings) — perf optimization endpoint
+# --------------------------------------------------------------------------- #
+def test_findings_list_returns_lite_rows_across_scans(client, auth):
+    s1 = client.post("/api/scans/snippet", json={"code": VULN, "filename": "a.py"},
+                     headers=auth).json()
+    s2 = client.post("/api/scans/snippet", json={"code": VULN, "filename": "b.py"},
+                     headers=auth).json()
+    r = client.get("/api/findings?limit=500", headers=auth)
+    assert r.status_code == 200
+    rows = r.json()
+    ids = {row["id"] for row in rows}
+    assert any(f["id"] in ids for f in s1["findings"])
+    assert any(f["id"] in ids for f in s2["findings"])
+    row = rows[0]
+    # lite shape: list columns only — no detail payload bloat
+    assert {"id", "scan_id", "scan_target", "rule_id", "title", "severity",
+            "file", "line", "status"} <= set(row)
+    assert "why" not in row and "evidence" not in row and "fix_example" not in row
+
+
+def test_findings_list_severity_filter_and_limit(client, auth):
+    client.post("/api/scans/snippet", json={"code": VULN, "filename": "f.py"}, headers=auth)
+    r = client.get("/api/findings?severity=critical", headers=auth)
+    assert r.status_code == 200
+    assert r.json() and all(row["severity"] == "critical" for row in r.json())
+    r2 = client.get("/api/findings?limit=1", headers=auth)
+    assert r2.status_code == 200 and len(r2.json()) == 1
+
+
+def test_findings_list_is_scoped_to_owner(client, auth):
+    client.post("/api/scans/snippet", json={"code": VULN, "filename": "mine.py"},
+                headers=auth)
+    other = client.post("/api/auth/register", json={
+        "email": "findscope@example.com", "full_name": "Other User",
+        "password": "Find-Scope-Pass1", "role": "user"}).json()
+    oheaders = {"Authorization": "Bearer " + other["access_token"]}
+    client.post("/api/scans/snippet", json={"code": VULN, "filename": "theirs.py"},
+                headers=oheaders)
+    mine = client.get("/api/findings?limit=500", headers=auth).json()
+    theirs = client.get("/api/findings?limit=500", headers=oheaders).json()
+    assert mine and theirs
+    # cross-user isolation: neither sees the other's scan targets
+    assert "theirs.py" not in {row["scan_target"] for row in mine}
+    assert "mine.py" not in {row["scan_target"] for row in theirs}

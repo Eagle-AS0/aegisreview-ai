@@ -201,35 +201,44 @@ optional Redis upgrades background processing without changing the product.
 
 ```mermaid
 flowchart TB
-    subgraph Client["Browser (vanilla-JS SPA)"]
+    Browser["Browser (vanilla-JS SPA)"] --> EDGE
+
+    subgraph EDGE["Vercel Edge — platform-managed distribution<br/>global TLS · autoscaled function instances · no extra LB needed"]
         UI["aegis/static — app shell, dashboards, auth screens"]
-    end
-    subgraph Vercel["Vercel serverless (Python 3.11, region fra1)"]
-        API["FastAPI app — aegis/api/app.py<br/>auth · projects · scans · findings · reports<br/>chat · tickets · reviews · admin · API product"]
-        SEC["security.py — JWT issue/verify, RBAC deps,<br/>permission checks (server-side only)"]
-        subgraph Engine["Scanning engine — aegis/engine/"]
-            RULES["53 rules · 22 languages · 43 CWEs<br/>taint tracing · scoring · exporters (SARIF/PDF)"]
+        subgraph Vercel["Vercel serverless (Python 3.11)"]
+            API["FastAPI app — aegis/api/app.py<br/>auth · projects · scans · findings · reports<br/>chat · tickets · reviews · admin · API product"]
+            SEC["security.py — JWT issue/verify, RBAC deps,<br/>permission checks (server-side only)"]
+            METRICS["metrics.py — /api/metrics Prometheus exposition<br/>HTTP latency histograms · job gauges · AI outcomes"]
+            RL["ratelimit.py — fixed-window counters<br/>(Redis global, in-process fallback)"]
+            subgraph Engine["Scanning engine — aegis/engine/"]
+                RULES["53 rules · 22 languages · 43 CWEs<br/>taint tracing · scoring · exporters (SARIF/PDF)"]
+            end
+            AI["BYOK AI layer — provider catalog,<br/>Fernet-encrypted keys, sanitized errors, timeouts"]
+            OAUTH["OAuth + GIS — Google/GitHub/Microsoft/Apple<br/>PKCE + state + JWKS validation"]
+            JOBS["jobs.py — enqueue + progress tracking<br/>(DB rows are the source of truth)"]
         end
-        AI["BYOK AI layer — provider catalog,<br/>Fernet-encrypted keys, sanitized errors"]
-        OAUTH["OAuth + GIS — Google/GitHub/Microsoft/Apple<br/>PKCE + state + JWKS validation"]
-        JOBS["jobs.py + worker — optional Redis queue,<br/>retries, heartbeats, dead-letter"]
     end
-    DB[("PostgreSQL / Supabase<br/>28 tables · 47 FKs · RLS deny-by-default")]
+    DB[("PostgreSQL / Supabase<br/>28 tables · 47 FKs · RLS deny-by-default<br/>hot paths indexed · aggregates in SQL")]
     STORE[("Transient upload staging<br/>(JOBS_DATA_DIR) — payloads discarded after analysis")]
-    REDIS[("Redis (optional)<br/>queue + rate limits")]
+    REDIS[("Redis (optional)<br/>queue + retry schedule + rate-limit counters<br/>never the source of truth")]
+    W["Self-hosted workers — aegis/worker.py<br/>N competing consumers on one queue<br/>atomic claims · heartbeats · SIGTERM drain"]
     Google["Google / GitHub / Microsoft / Apple<br/>identity providers"]
 
     UI -->|"HTTPS /api/* (Bearer JWT)"| API
     API --> SEC
+    API --> METRICS
+    API --> RL
     SEC -->|"SQLAlchemy 2, owner role"| DB
     API --> RULES
     API --> AI
-    AI -->|"TLS, user's own key"| Providers["AI providers (OpenAI-compatible)"]
+    AI -->|"TLS, user's own key, timeout"| Providers["AI providers (OpenAI-compatible)"]
     API --> OAUTH
     OAUTH --> Google
     API --> JOBS
     JOBS -.->|"only when REDIS_URL set"| REDIS
     JOBS --> DB
+    W -->|"BRPOP + claim lock"| REDIS
+    W -->|"persist results"| DB
     API -->|"analyse → discard"| STORE
     UI -.->|"never touches DB/services directly"| DB
 ```
@@ -613,7 +622,7 @@ exercised by CI. Nothing is listed because a config file exists.
 | Deployment | Vercel serverless (`api/index.py`, `vercel.json`: fra1, maxDuration 300) | `vercel.json` | Hosting |
 | Infra code | Dockerfile + compose, Kubernetes manifests, Terraform (Upstash/Vercel modules) | `docs/INFRASTRUCTURE.md` | **Present & CI-validated; not confirmed deployed in production** — classified honestly |
 | CI | GitHub Actions — 10 suites (tests, ruff, pip-audit, secret scan, Docker smoke, Redis+worker integration, jsdom UI harnesses, Terraform/K8s validation, dogfooding self-scan) | `.github/workflows/ci.yml` | Every push |
-| Testing | pytest (470 tests), jsdom harnesses, E2E script | `tests/`, `deploy/e2e.py` | Quality gates |
+| Testing | pytest (474 tests), jsdom harnesses, E2E script | `tests/`, `deploy/e2e.py` | Quality gates |
 | Monitoring | `/api/health` (incl. DB-fallback state), `/api/metrics`, structured JSON logs, request IDs | `aegis/api/app.py` | Observability |
 
 ---
@@ -718,7 +727,7 @@ More: [`docs/09-troubleshooting.md`](docs/09-troubleshooting.md).
 
 | Suite | Command | Last verified result (2026-12-25) |
 |---|---|---|
-| Backend/API/unit (incl. RBAC matrix, OAuth+GIS, onboarding, BYOK, database schema/cascades, PDF) | `python -m pytest` | **470 passed**, 2 warnings, ruff clean |
+| Backend/API/unit (incl. RBAC matrix, OAuth+GIS, onboarding, BYOK, database schema/cascades, PDF) | `python -m pytest` | **474 passed**, 2 warnings, ruff clean |
 | Database schema & integrity | `pytest tests/test_database.py` (25) | cascades, `SET NULL`, uniques, enums, init idempotency, manifest agreement |
 | Live-database probes (Supabase PG 17) | 13 SQL probes | FK/CHECK/UNIQUE/enum/NOT NULL violations, cascade & SET NULL deletes, RLS denials — all pass ([report](docs/database/DATABASE_TEST_REPORT.md)) |
 | Schema parity (models ⇄ live PG) | catalog diff via `scripts/schema_manifest.py` | 0 mismatches: 284 cols, 47 FKs, 10 UQ, 66 IX |
@@ -867,7 +876,7 @@ enum/CHECK semantics differ — hence live-database probes); transient uploads
 isolation, manual overhead). Each trade-off is recorded in [§6](#6-engineering-decisions--system-design-considerations)
 rather than hidden.
 
-**6. Testing as the definition of done.** 470 automated tests across API,
+**6. Testing as the definition of done.** 474 automated tests across API,
 RBAC, OAuth/GIS, engine, database integrity, and UI harnesses; the dogfood
 job scans AegisReview's own source in CI (SARIF uploaded) — the scanner
 eats its own cooking. Where automation can't reach (real Google accounts,

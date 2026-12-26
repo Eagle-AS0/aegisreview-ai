@@ -238,6 +238,27 @@ class FindingOut(BaseModel):
         return out
 
 
+class FindingLiteOut(BaseModel):
+    """One row of the cross-scan findings list — the columns the UI list
+    renders, without the heavy detail fields (why/fix/evidence/examples).
+    ``GET /api/findings`` returns these in one grouped query; the old UI
+    fetched up to nine full ``ScanDetail`` responses to build the same list."""
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    scan_id: str
+    scan_target: str
+    rule_id: str
+    title: str
+    severity: str
+    confidence: str
+    cwe: str
+    file: str
+    language: str
+    line: int
+    status: str
+    verification_state: str = "automated"
+
+
 class ScanSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
