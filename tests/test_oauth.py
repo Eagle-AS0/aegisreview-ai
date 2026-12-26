@@ -258,3 +258,231 @@ def test_unverified_provider_email_cannot_take_over_account(google, monkeypatch)
     r = callback(google, state)
     assert "not verified" in oauth_error(r)
     assert "otc=" not in r.headers["location"], "no session for an unverified claim"
+
+
+# --------------------------------------------------------------------------- #
+# Google Identity Services (GIS / FedCM): ID-token sign-in.
+# The network seam (_fetch_google_jwks) is monkeypatched to a test keypair,
+# exactly like the redirect-flow seams above; every validation step runs.
+# --------------------------------------------------------------------------- #
+
+import json as _json
+
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jose import jwt as jose_jwt
+
+GIS_CLIENT_ID = "test-client-id"
+GIS_SUB = "gis-sub-fixed-1"
+GIS_EMAIL = "gis-user@test.dev"
+
+_KID = "gis-test-kid"
+
+
+def _b64url_uint(v: int) -> str:
+    import base64
+    raw = v.to_bytes((v.bit_length() + 7) // 8, "big")
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def _jwk_from_private(priv, kid: str) -> dict:
+    """Public JWK dict for a private RSA key (manual, version-proof)."""
+    pub = priv.public_key().public_numbers()
+    return {"kty": "RSA", "kid": kid, "alg": "RS256", "use": "sig",
+            "n": _b64url_uint(pub.n), "e": _b64url_uint(pub.e)}
+
+
+def _pem(priv) -> bytes:
+    from cryptography.hazmat.primitives import serialization
+    return priv.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+
+
+_RSA = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_OTHER_RSA = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_GIS_JWKS = {"keys": [_jwk_from_private(_RSA, _KID)]}
+_GIS_SIGN_KEY = _pem(_RSA)
+_OTHER_SIGN_KEY = _pem(_OTHER_RSA)
+
+
+@pytest.fixture
+def gis(google, monkeypatch):
+    """GIS environment: google configured + JWKS seam returns the test key."""
+    monkeypatch.setattr(oauth, "_fetch_google_jwks", lambda: _GIS_JWKS)
+    oauth._google_jwks_cache.update({"jwks": None, "fetched_at": None})
+    return google
+
+
+def _gis_token(nonce=None, **overrides):
+    now = int(__import__("datetime").datetime.now(__import__("datetime").timezone.utc).timestamp())
+    claims = {
+        "iss": "https://accounts.google.com", "azp": GIS_CLIENT_ID, "aud": GIS_CLIENT_ID,
+        "sub": GIS_SUB, "email": GIS_EMAIL, "email_verified": True, "name": "GIS User",
+        "iat": now, "exp": now + 3600,
+    }
+    if nonce is not None:
+        claims["nonce"] = nonce
+    claims.update(overrides)
+    key = overrides.pop("_key", _GIS_SIGN_KEY)
+    if key is None:  # sign with an unrelated key → bad signature
+        key = _OTHER_SIGN_KEY
+    return jose_jwt.encode(claims, key, algorithm="RS256", headers={"kid": _KID})
+
+
+def _gis_nonce(client) -> str:
+    return client.get("/api/auth/google/gis-nonce").json()["nonce"]
+
+
+def _gis_call(client, token, nonce):
+    return client.post("/api/auth/google/gis",
+                       json={"credential": token, "nonce": nonce})
+
+
+def _gis_ok(client, **overrides):
+    """The full happy-path handshake: server nonce → Google token carrying
+    that nonce → POST. Returns the JSON session response."""
+    nonce = _gis_nonce(client)
+    token = _gis_token(nonce=nonce, **overrides)
+    r = _gis_call(client, token, nonce)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_gis_providers_expose_public_client_id(gis):
+    body = gis.get("/api/auth/oauth/providers").json()
+    assert body["google"] is True and body["google_client_id"] == GIS_CLIENT_ID
+    assert "client_secret" not in _json.dumps(body)
+
+
+def test_gis_nonce_is_signed_shortlived(gis):
+    claims = oauth.decode(_gis_nonce(gis), expect="gis_nonce")
+    assert claims and claims["sub"] == "google-gis"
+
+
+def test_gis_new_user_created_with_user_role(gis):
+    d = _gis_ok(gis)
+    assert d["user"]["email"] == GIS_EMAIL
+    assert d["user"]["role"] == "user"           # social sign-up is always User
+    assert d["access_token"] and d["refresh_token"]
+    me = gis.get("/api/auth/me", headers={"Authorization": f"Bearer {d['access_token']}"})
+    assert me.status_code == 200 and me.json()["email"] == GIS_EMAIL
+
+
+def test_gis_returning_user_no_duplicate(gis):
+    d1 = _gis_ok(gis)
+    d2 = _gis_ok(gis)
+    assert d1["user"]["id"] == d2["user"]["id"]
+    db = SessionLocal()
+    try:
+        n = len(db.query(UserIdentity).filter_by(
+            provider="google", provider_sub=GIS_SUB).all())
+        assert n == 1
+    finally:
+        db.close()
+
+
+def test_gis_links_existing_account_by_verified_email(gis):
+    """§7: an existing e-mail account is signed into (identity linked), not
+    duplicated; §8: the existing role is preserved untouched. (Own sub so the
+    identity lookup misses and the verified-e-mail link path runs.)"""
+    LINK_EMAIL, LINK_SUB = "gis-link@test.dev", "gis-sub-link-1"
+    reg = gis.post("/api/auth/register", json={
+        "email": LINK_EMAIL, "full_name": "Pre-existing", "password": "Password!234",
+    })
+    assert reg.status_code == 201
+    existing_id = reg.json()["user"]["id"]
+    d = _gis_ok(gis, sub=LINK_SUB, email=LINK_EMAIL)
+    assert d["user"]["id"] == existing_id
+    db = SessionLocal()
+    try:
+        u = db.get(User, existing_id)
+        assert u.role.value == "user"            # role unchanged by Google
+        assert len(u.identities) == 1
+    finally:
+        db.close()
+
+
+def test_gis_developer_role_preserved(gis):
+    DEV_EMAIL, DEV_SUB = "gis-dev@test.dev", "gis-sub-dev-1"
+    reg = gis.post("/api/auth/register", json={
+        "email": DEV_EMAIL, "full_name": "Dev", "password": "Password!234",
+    })
+    assert reg.status_code == 201
+    uid = reg.json()["user"]["id"]
+    db = SessionLocal()
+    try:
+        u = db.get(User, uid); u.role = __import__("aegis.db", fromlist=["UserRole"]).UserRole.DEVELOPER
+        db.commit()
+    finally:
+        db.close()
+    d = _gis_ok(gis, sub=DEV_SUB, email=DEV_EMAIL)
+    assert d["user"]["role"] == "developer"
+
+
+def test_gis_rejects_wrong_audience(gis):
+    r = _gis_call(gis, _gis_token(nonce=_gis_nonce(gis), aud="someone-elses-client"), _gis_nonce(gis))
+    assert r.status_code == 401
+
+
+def test_gis_rejects_wrong_issuer(gis):
+    r = _gis_call(gis, _gis_token(nonce=_gis_nonce(gis), iss="https://evil.example"), _gis_nonce(gis))
+    assert r.status_code == 401
+
+
+def test_gis_rejects_bad_signature(gis):
+    r = _gis_call(gis, _gis_token(nonce=_gis_nonce(gis), _key=None), _gis_nonce(gis))
+    assert r.status_code == 401
+
+
+def test_gis_rejects_expired_token(gis):
+    r = _gis_call(gis, _gis_token(nonce=_gis_nonce(gis), exp=1), _gis_nonce(gis))
+    assert r.status_code == 401
+
+
+def test_gis_rejects_unverified_email(gis):
+    UNV_EMAIL, UNV_SUB = "gis-unverified@test.dev", "gis-sub-unv-1"
+    r = _gis_call(gis, _gis_token(nonce=_gis_nonce(gis), email_verified=False,
+                                  sub=UNV_SUB, email=UNV_EMAIL), _gis_nonce(gis))
+    assert r.status_code == 401
+    db = SessionLocal()
+    try:
+        assert db.query(User).filter_by(email=UNV_EMAIL).first() is None
+        assert db.query(UserIdentity).filter_by(provider_sub=UNV_SUB).first() is None
+    finally:
+        db.close()
+
+
+def test_gis_rejects_missing_nonce(gis):
+    token = _gis_token(nonce=_gis_nonce(gis))
+    # an empty nonce field is a malformed request → 400 (server never trusts it)
+    assert _gis_call(gis, token, "").status_code == 400
+
+
+def test_gis_rejects_foreign_nonce(gis):
+    other = create_token("not-gis", "gis_nonce", timedelta(minutes=5))
+    assert _gis_call(gis, _gis_token(nonce=other), other).status_code == 401
+
+
+def test_gis_rejects_expired_nonce(gis):
+    stale = create_token("google-gis", "gis_nonce", timedelta(seconds=-10))
+    assert _gis_call(gis, _gis_token(nonce=stale), stale).status_code == 401
+
+
+def test_gis_rejects_nonce_not_in_token(gis):
+    """Server-issued nonce + token that carries no nonce claim → mismatch."""
+    r = _gis_call(gis, _gis_token(), _gis_nonce(gis))
+    assert r.status_code == 401
+
+
+def test_gis_unconfigured_returns_401_not_crash(google, monkeypatch):
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", "", raising=False)
+    r = _gis_call(google, "x.y.z", _gis_nonce(google))
+    assert r.status_code == 401
+    assert "not configured" in r.json()["detail"].lower()
+
+
+def test_gis_missing_fields_400(gis):
+    assert gis.post("/api/auth/google/gis", json={}).status_code == 400
+    assert gis.post("/api/auth/google/gis", json={"credential": "x"}).status_code == 400

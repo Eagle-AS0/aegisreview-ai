@@ -71,6 +71,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
         "userinfo": "https://openidconnect.googleapis.com/v1/userinfo",
+        "jwks": "https://www.googleapis.com/oauth2/v3/certs",
         "scope": "openid email profile",
         "pkce": True,
     },
@@ -430,9 +431,17 @@ def consume_exchange_code(code: str) -> User | None:
 # routes
 # --------------------------------------------------------------------------- #
 @router.get("/oauth/providers")
-def oauth_providers() -> dict[str, bool]:
-    """Which sign-in buttons are actually usable (never guess client-side)."""
-    return configured_map()
+def oauth_providers() -> dict[str, Any]:
+    """Which sign-in buttons are actually usable (never guess client-side).
+
+    ``google_client_id`` is public by design (Google Identity Services
+    initializes in the browser with it); secrets are never included. The
+    boolean map stays first so existing consumers keep working unchanged.
+    """
+    out: dict[str, Any] = configured_map()
+    if settings.GOOGLE_CLIENT_ID:
+        out["google_client_id"] = settings.GOOGLE_CLIENT_ID
+    return out
 
 
 @router.get("/oauth/{provider}")
@@ -548,3 +557,137 @@ def _user_out(user: User) -> dict[str, Any]:
     return UserOut.model_validate(user).model_dump(mode="json")
 
 
+
+
+# --------------------------------------------------------------------------- #
+# Google Identity Services (GIS) — ID-token sign-in (FedCM)
+#
+# The redirect flow above is one real Google path; GIS is the second,
+# complementary one: Google renders its official button in-page (FedCM),
+# the browser receives an ID token (credential), and THIS backend validates
+# it exactly like Apple's id_token — full JWKS signature check, audience,
+# issuer, expiry, nonce — then resolves the account through the same
+# find-or-create/linking rules and issues a normal AegisReview session.
+# No Supabase-Auth session is involved; the app's own auth architecture
+# stays the single source of sessions (see docs/GOOGLE_AUTH_SETUP.md).
+# --------------------------------------------------------------------------- #
+
+_GIS_NONCE_TTL = timedelta(minutes=5)
+_JWKS_TTL = timedelta(hours=1)
+_google_jwks_cache: dict[str, Any] = {"jwks": None, "fetched_at": None}
+
+
+def _fetch_google_jwks() -> dict[str, Any]:
+    """Google's public signing keys (seam monkeypatched in tests)."""
+    if _HTTPX_MISSING:
+        raise OAuthError("Social sign-in is unavailable on this deployment "
+                         "(server dependency missing: httpx).")
+    resp = httpx.get(PROVIDERS["google"]["jwks"], timeout=20)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def _google_jwks(kid: str) -> dict[str, Any] | None:
+    """Cached JWKS lookup; refreshes on cache miss so key rotations land."""
+    now = datetime.now(timezone.utc)
+    cached = _google_jwks_cache["jwks"]
+    fresh = (
+        _google_jwks_cache["fetched_at"] is not None
+        and now - _google_jwks_cache["fetched_at"] < _JWKS_TTL
+    )
+    if cached is None or not fresh or not any(
+        k.get("kid") == kid for k in cached.get("keys", [])
+    ):
+        cached = _fetch_google_jwks()
+        _google_jwks_cache["jwks"] = cached
+        _google_jwks_cache["fetched_at"] = now
+    return next(
+        (k for k in cached.get("keys", []) if k.get("kid") == kid), None
+    )
+
+
+def issue_gis_nonce() -> str:
+    """Single-purpose signed nonce (stateless, serverless-safe).
+
+    A plain random nonce would need shared storage across serverless
+    instances; instead the nonce IS a short-lived JWT signed with the app's
+    own key (kind ``gis_nonce``), so freshness is verifiable anywhere without
+    a round-trip. It binds the browser's token request to this backend and
+    closes the classic GIS replay window to 5 minutes.
+    """
+    return create_token("google-gis", "gis_nonce", _GIS_NONCE_TTL)
+
+
+def _validate_google_id_token(id_token: str, nonce: str) -> dict[str, Any]:
+    """Full validation of a Google Identity Services credential (ID token).
+
+    Enforced: RS256 signature against Google's published JWKS, audience ==
+    our client id, issuer, expiry (python-jose), the server-issued nonce,
+    presence of sub/email, and a verified e-mail (required by the linking
+    rules below). A forged or misdirected token can never mint a session.
+    """
+    client_id, _ = credentials("google") or ("", "")
+    if not client_id:
+        raise OAuthError("Google sign-in is not configured on this deployment.")
+    try:
+        header = jose_jwt.get_unverified_header(id_token)
+    except JWTError as exc:
+        raise OAuthError("Google returned an invalid identity token.") from exc
+    key_dict = _google_jwks(str(header.get("kid") or ""))
+    if key_dict is None:
+        raise OAuthError("Google returned an unknown signing key.")
+    try:
+        key = jose_jwk.construct(key_dict)
+        claims = jose_jwt.decode(
+            id_token, key, algorithms=["RS256"], audience=client_id,
+        )
+    except OAuthError:
+        raise
+    except (JWTError, KeyError, ValueError) as exc:
+        raise OAuthError("Google returned an invalid identity token.") from exc
+    if str(claims.get("iss") or "") not in (
+        "accounts.google.com", "https://accounts.google.com"
+    ):
+        raise OAuthError("Google returned an unexpected issuer.")
+    nonce_claims = decode(nonce, expect="gis_nonce") if nonce else None
+    if not nonce_claims or nonce_claims.get("sub") != "google-gis":
+        raise OAuthError("This sign-in attempt expired. Please try again.")
+    if not hmac.compare_digest(str(claims.get("nonce") or ""), nonce):
+        raise OAuthError("Sign-in could not be verified (nonce mismatch). Please try again.")
+    sub = str(claims.get("sub") or "")
+    email = str(claims.get("email") or "").lower()
+    if not sub or not email:
+        raise OAuthError("Google did not return an email address for this account.")
+    if claims.get("email_verified") is not True:
+        raise OAuthError("Your Google account email is not verified.")
+    return {"sub": sub, "email": email, "email_verified": True,
+            "name": claims.get("name") or ""}
+
+
+@router.get("/google/gis-nonce")
+def google_gis_nonce() -> dict[str, str]:
+    """Server-issued nonce for the GIS credential request."""
+    return {"nonce": issue_gis_nonce()}
+
+
+@router.post("/google/gis")
+def google_gis(payload: dict):
+    """Google Identity Services sign-in: validate the credential, then
+    resolve/link the account exactly like the redirect flow and return a
+    normal session (same response shape as ``POST /api/auth/login``)."""
+    credential = str(payload.get("credential") or "")
+    nonce = str(payload.get("nonce") or "")
+    if not credential or not nonce:
+        raise HTTPException(400, "Missing Google credential.")
+    try:
+        ident = _validate_google_id_token(credential, nonce)
+        user = find_or_create_user("google", ident)
+    except OAuthError as exc:
+        raise HTTPException(401, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 — never leak internals
+        raise HTTPException(401, "Google sign-in failed. Please try again.") from exc
+    return {
+        "access_token": access_token(user),
+        "refresh_token": refresh_token(user),
+        "user": _user_out(user),
+    }

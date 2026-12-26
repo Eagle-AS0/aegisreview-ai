@@ -4211,6 +4211,56 @@ curl -s ${base}/api/scans/snippet \\
           btn.classList.add('hide');
         }
       });
+      /* Google Identity Services: official Google-rendered button (FedCM).
+         Enabled only when the server reports Google configured AND exposes
+         its public client id; the redirect-based Google button above is then
+         hidden so exactly one Google flow is offered. */
+      if (prov.google && prov.google_client_id) {
+        anyOn = true;
+        document.querySelector('.oauth-btn[data-provider="google"]')?.classList.add('hide');
+        const gisEl = document.getElementById('gis-button');
+        gisEl.classList.remove('hide');
+        let gisBusy = false;                       /* no duplicate auth requests */
+        const gisError = (msg) => showLoginError(msg || 'Google sign-in failed. Please try again.');
+        const gisCallback = async (response) => {
+          if (gisBusy) return;
+          if (!response || !response.credential) return;  /* user dismissed the prompt */
+          gisBusy = true;
+          gisEl.style.opacity = '0.6';
+          try {
+            const { nonce } = await AegisAPI.gisNonce();
+            const d = await AegisAPI.googleGis(response.credential, nonce);
+            UI.toast('Signed in with Google', 'ok');
+            showApp();
+          } catch (err) {
+            gisError(err && err.message);
+          } finally {
+            gisBusy = false;
+            gisEl.style.opacity = '';
+          }
+        };
+        try {
+          const s = document.createElement('script');
+          s.src = 'https://accounts.google.com/gsi/client';
+          s.async = true; s.defer = true;
+          s.onload = () => {
+            if (!(window.google && google.accounts && google.accounts.id)) return;
+            google.accounts.id.initialize({
+              client_id: prov.google_client_id,
+              callback: gisCallback,
+              use_fedcm_for_prompt: true,          /* FedCM-based, per Google's current guidance */
+              auto_select: true,                  /* returning users: one-click re-auth */
+            });
+            google.accounts.id.renderButton(gisEl, {
+              type: 'standard', theme: 'outline', size: 'large',
+              text: 'continue_with', shape: 'pill', logo_alignment: 'left',
+              width: gisEl.clientWidth > 60 ? Math.min(gisEl.clientWidth, 400) : 320,
+            });
+          };
+          s.onerror = () => { gisEl.classList.add('hide'); };  /* blocked CDN → redirect flow still available */
+          document.head.appendChild(s);
+        } catch { gisEl.classList.add('hide'); }
+      }
       state.oauthAny = anyOn;
     } catch {
       state.oauthAny = false; /* endpoint unreachable → no social buttons */

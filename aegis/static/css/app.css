@@ -995,3 +995,8 @@ code.inline {
   .onb-actions { flex-direction: column; }
   .onb-actions .btn { width: 100%; }
 }
+
+/* Google Identity Services: the official button container (renderButton
+   draws its own branded markup; we only size/center the slot) */
+#gis-button { display: flex; justify-content: center; margin: 10px 0 2px; min-height: 40px; }
+#gis-button.hide { display: none; }
