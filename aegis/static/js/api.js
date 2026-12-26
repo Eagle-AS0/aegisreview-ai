@@ -129,6 +129,7 @@ const AegisAPI = (() => {
       return raw('/scans/upload', { method: 'POST', body: fd });
     },
     scans: (limit = 50) => raw(`/scans?limit=${limit}`),
+    findings: (limit = 200, severity = '') => raw(`/findings?limit=${limit}${severity ? `&severity=${severity}` : ''}`),
     scan: (id) => raw(`/scans/${id}`),
     deleteScan: (id) => raw(`/scans/${id}`, { method: 'DELETE' }),
     triage: (id, status, note) => raw(`/findings/${id}`, { method: 'PATCH', body: JSON.stringify({ status, note }) }),

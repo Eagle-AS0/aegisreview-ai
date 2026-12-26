@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -127,6 +127,7 @@ from .schemas import (
     ApiKeyCreatedOut,
     ApiKeyOut,
     FindingOut,
+    FindingLiteOut,
     LoginIn,
     ProjectAssignIn,
     ProjectIn,
@@ -1223,6 +1224,43 @@ def list_scans(db: Db, user: CurrentUser, project_id: str | None = None, limit: 
     return [ScanSummary.model_validate(s) for s in q.order_by(Scan.created_at.desc()).limit(limit)]
 
 
+@app.get("/api/findings", response_model=list[FindingLiteOut], tags=["scans"])
+def list_findings(db: Db, user: CurrentUser, limit: int = 200,
+                  severity: str | None = None):
+    """Cross-scan findings list for the Findings page — one query.
+
+    The page previously fetched 30 scan summaries plus up to 8 full
+    ``ScanDetail`` payloads (each carrying every finding, metadata and
+    rule breakdown) just to render 120 list rows. This endpoint returns
+    the lite columns the list needs across the user's scans in a single
+    grouped query. Access follows the same rules as scans: owners see
+    their scans; developers additionally see scans of assigned projects.
+    """
+    conds = [Scan.owner_id == user.id]
+    if user.role == UserRole.DEVELOPER:
+        conds.append(Scan.project_id.in_(
+            db.query(Project.id)
+            .filter(Project.assigned_to_id == user.id)
+            .scalar_subquery()
+        ))
+    q = db.query(Finding, Scan.target.label("scan_target")) \
+        .join(Scan, Finding.scan_id == Scan.id).filter(or_(*conds))
+    if severity:
+        q = q.filter(Finding.severity == severity)
+    limit = max(1, min(limit, 500))
+    rows = (q.with_entities(Finding, Scan.target.label("scan_target"))
+            .order_by(Scan.created_at.desc()).limit(limit).all())
+    return [
+        FindingLiteOut(
+            id=f.id, scan_id=f.scan_id, scan_target=target, rule_id=f.rule_id,
+            title=f.title, severity=f.severity, confidence=f.confidence,
+            cwe=f.cwe, file=f.file, language=f.language, line=f.line,
+            status=f.status, verification_state=f.verification_state or "automated",
+        )
+        for f, target in rows
+    ]
+
+
 @app.get("/api/scans/{scan_id}", response_model=ScanDetail, tags=["scans"])
 def get_scan(scan_id: str, db: Db, user: CurrentUser):
     return scan_to_detail(accessible_scan(db, scan_id, user))
@@ -1319,16 +1357,29 @@ async def ci_gate(
 # --------------------------------------------------------------------------- #
 # projects
 # --------------------------------------------------------------------------- #
-def _project_out(db: Session, p: Project, names: dict[str, str] | None = None) -> ProjectOut:
-    latest = db.query(Scan).filter(Scan.project_id == p.id).order_by(Scan.created_at.desc()).first()
-    open_findings = (
-        db.query(func.count(Finding.id)).join(Scan)
-        .filter(Scan.project_id == p.id, Finding.status == "open").scalar() or 0
-    )
+def _project_out(db: Session, p: Project, names: dict[str, str] | None = None,
+                 pre: dict[str, dict] | None = None) -> ProjectOut:
+    """Serialize one project. ``pre`` carries per-project aggregates computed
+    once for a whole list (scan_count / open_findings / latest score+grade);
+    when absent — single-project callers — the three scalar queries run here
+    exactly as before."""
+    if pre is not None:
+        agg = pre.get(p.id, {})
+        latest_score, latest_grade = agg.get("latest", (None, None))
+        scan_count = agg.get("scan_count", 0)
+        open_findings = agg.get("open_findings", 0)
+    else:
+        latest = db.query(Scan).filter(Scan.project_id == p.id).order_by(Scan.created_at.desc()).first()
+        latest_score, latest_grade = (latest.score, latest.grade) if latest else (None, None)
+        scan_count = db.query(func.count(Scan.id)).filter(Scan.project_id == p.id).scalar() or 0
+        open_findings = (
+            db.query(func.count(Finding.id)).join(Scan)
+            .filter(Scan.project_id == p.id, Finding.status == "open").scalar() or 0
+        )
     item = ProjectOut.model_validate(p)
-    item.latest_score = latest.score if latest else None
-    item.latest_grade = latest.grade if latest else None
-    item.scan_count = db.query(func.count(Scan.id)).filter(Scan.project_id == p.id).scalar() or 0
+    item.latest_score = latest_score
+    item.latest_grade = latest_grade
+    item.scan_count = scan_count
     item.open_findings = open_findings
     if p.assigned_to_id:
         if names is None:
@@ -1336,6 +1387,42 @@ def _project_out(db: Session, p: Project, names: dict[str, str] | None = None) -
             names = {p.assigned_to_id: u.full_name} if u else {}
         item.assigned_to_name = names.get(p.assigned_to_id)
     return item
+
+
+def _project_aggregates(db: Session, ids: set[str]) -> dict[str, dict]:
+    """Three grouped queries covering a whole project list — replaces the
+    3-per-project scalar queries (the measured list endpoint issued
+    3N+1 queries; this issues 3 regardless of N)."""
+    if not ids:
+        return {}
+    pre: dict[str, dict] = {pid: {} for pid in ids}
+    counts = dict(
+        db.query(Scan.project_id, func.count(Scan.id))
+        .filter(Scan.project_id.in_(ids)).group_by(Scan.project_id).all()
+    )
+    opens = dict(
+        db.query(Scan.project_id, func.count(Finding.id))
+        .join(Scan, Finding.scan_id == Scan.id)
+        .filter(Scan.project_id.in_(ids), Finding.status == "open")
+        .group_by(Scan.project_id).all()
+    )
+    maxq = (
+        db.query(Scan.project_id, func.max(Scan.created_at).label("mx"))
+        .filter(Scan.project_id.in_(ids)).group_by(Scan.project_id).subquery()
+    )
+    latest_rows = (
+        db.query(Scan.project_id, Scan.score, Scan.grade)
+        .join(maxq, and_(Scan.project_id == maxq.c.project_id,
+                         Scan.created_at == maxq.c.mx)).all()
+    )
+    latest: dict[str, tuple] = {}
+    for pid, score, grade in latest_rows:
+        latest.setdefault(pid, (score, grade))
+    for pid in ids:
+        pre[pid] = {"scan_count": counts.get(pid, 0),
+                    "open_findings": opens.get(pid, 0),
+                    "latest": latest.get(pid, (None, None))}
+    return pre
 
 
 @app.get("/api/projects", response_model=list[ProjectOut], tags=["projects"])
@@ -1351,7 +1438,8 @@ def list_projects(db: Db, user: CurrentUser):
     names: dict[str, str] = {}
     if ids:
         names = dict(db.query(User.id, User.full_name).filter(User.id.in_(ids)).all())
-    return [_project_out(db, p, names) for p in projects]
+    pre = _project_aggregates(db, {p.id for p in projects})
+    return [_project_out(db, p, names, pre) for p in projects]
 
 
 @app.post("/api/projects", response_model=ProjectOut, status_code=201, tags=["projects"])
@@ -3291,33 +3379,65 @@ def set_review_status(review_id: str, payload: ReviewStatusIn, db: Db, user: Cur
 # --------------------------------------------------------------------------- #
 @app.get("/api/stats", response_model=StatsOut, tags=["insights"])
 def stats(db: Db, user: CurrentUser):
-    scans = db.query(Scan).filter(Scan.owner_id == user.id).order_by(Scan.created_at.asc()).all()
+    """Dashboard aggregates, computed in SQL.
+
+    The previous implementation loaded **every** scan of the user and
+    lazy-iterated ``scan.findings`` per row — 1 + N_scans + N_findings
+    queries per dashboard visit (58 queries at 56 scans in the measured
+    harness). Aggregation now happens in five GROUP BY queries regardless
+    of how many scans the user has; response shape is unchanged.
+    """
+    owner = Scan.owner_id == user.id
+
+    # 1 — totals: count, average score, files scanned, severity sums
+    sums = db.query(
+        func.count(Scan.id),
+        func.avg(Scan.score),
+        func.sum(Scan.files_scanned),
+        func.sum(Scan.n_critical),
+        func.sum(Scan.n_high),
+        func.sum(Scan.n_medium),
+        func.sum(Scan.n_low),
+        func.sum(Scan.n_info),
+    ).filter(owner).first()
+    total_scans = sums[0] or 0
+    avg_score = int(round(sums[1])) if (sums[1] is not None and total_scans) else 100
+    files_scanned = sums[2] or 0
+    sev = {"critical": sums[3] or 0, "high": sums[4] or 0, "medium": sums[5] or 0,
+           "low": sums[6] or 0, "info": sums[7] or 0}
+
+    # 2 — score trend: the last 30 scans, columns only (no full entities)
+    trend_rows = db.query(
+        Scan.id, Scan.created_at, Scan.score, Scan.target, Scan.n_critical, Scan.n_high,
+    ).filter(owner).order_by(Scan.created_at.desc()).limit(30).all()
     trend = [
-        {"id": s.id, "date": s.created_at.isoformat(), "score": s.score,
-         "target": s.target, "critical": s.n_critical, "high": s.n_high}
-        for s in scans[-30:]
+        {"id": t.id, "date": t.created_at.isoformat(), "score": t.score,
+         "target": t.target, "critical": t.n_critical, "high": t.n_high}
+        for t in reversed(trend_rows)
     ]
-    sev = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
-    triage: dict[str, int] = {}
-    langs: dict[str, int] = {}
-    top: dict[str, dict] = {}
-    for s in scans:
-        for k in sev:
-            sev[k] += getattr(s, f"n_{k}")
-        for f in s.findings:
-            triage[f.status] = triage.get(f.status, 0) + 1
-            langs[f.language] = langs.get(f.language, 0) + 1
-            row = top.setdefault(f.rule_id, {"rule_id": f.rule_id, "title": f.title, "count": 0})
-            row["count"] += 1
+
+    # 3/4/5 — finding-level aggregates over the user's scans
+    fbase = db.query(Finding).join(Scan, Finding.scan_id == Scan.id).filter(owner)
+    triage_rows = fbase.with_entities(Finding.status, func.count(Finding.id)).group_by(Finding.status).all()
+    triage = {status: n for status, n in triage_rows}
+    langs_rows = fbase.with_entities(Finding.language, func.count(Finding.id)).group_by(Finding.language).all()
+    langs = {lang: n for lang, n in langs_rows}
+    top_rows = (
+        fbase.with_entities(Finding.rule_id, Finding.title, func.count(Finding.id))
+        .group_by(Finding.rule_id, Finding.title)
+        .order_by(func.count(Finding.id).desc()).limit(8).all()
+    )
+    top = [{"rule_id": rule_id, "title": title, "count": n} for rule_id, title, n in top_rows]
+
     return StatsOut(
-        total_scans=len(scans),
-        avg_score=int(round(sum(s.score for s in scans) / len(scans))) if scans else 100,
+        total_scans=total_scans,
+        avg_score=avg_score,
         trend=trend,
         by_severity=sev,
-        top_rules=sorted(top.values(), key=lambda r: -r["count"])[:8],
+        top_rules=top,
         languages=langs,
         rules_available=len(RULES),
-        files_scanned=sum(s.files_scanned for s in scans),
+        files_scanned=files_scanned,
         remediation={
             "total": sum(triage.values()),
             "open": triage.get("open", 0),

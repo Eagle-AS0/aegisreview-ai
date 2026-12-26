@@ -2060,10 +2060,10 @@ def restore():
    * findings (cross-scan)
    * ------------------------------------------------------------------ */
   async function renderFindings(host) {
-    const scans = await AegisAPI.scans(30);
-    const details = await Promise.all(scans.slice(0, 8).map(s => AegisAPI.scan(s.id).catch(() => null)));
-    const all = [];
-    details.filter(Boolean).forEach(s => s.findings.forEach(f => all.push({ ...f, scanId: s.id, scanTarget: s.target })));
+    /* one lite request replaces the old 1 + 8 full ScanDetail fetches */
+    const all = (await AegisAPI.findings(200))
+      .map(f => ({ ...f, scanId: f.scan_id, scanTarget: f.scan_target }));
+    const nScans = new Set(all.map(f => f.scanId)).size;
 
     const order = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
     all.sort((a, b) => order[a.severity] - order[b.severity]);
@@ -2072,7 +2072,7 @@ def restore():
     host.innerHTML = `<div class="view">
       <div class="panel">
         <div class="panel-head"><h3>${UI.icon('alert', 15)} All findings</h3>
-          <span class="sub">${all.length} across ${scans.length} scans</span></div>
+          <span class="sub">${all.length} across ${nScans} scans</span></div>
         <div class="filters">
           <div class="row wrap" style="gap:6px" id="g-sev">
             <button class="chip on" data-sev="all">All <span class="n">${all.length}</span></button>
