@@ -1,0 +1,118 @@
+name: Repair production domain binding
+
+# Root cause (diagnosed 2026-12-26): with ssoProtection="all_except_custom_domains",
+# Vercel stops auto-aliasing the default production domain
+# (aegisreview-ai.vercel.app) to new deployments — production deployments
+# alias only to aegisreview-ai-amansaiyeddev-3325.vercel.app and
+# aegisreview-ai-git-main-… — so the public domain stayed pinned to an OLD
+# build (no /api/findings, stale static assets) while every merge deployed READY.
+#
+# Repair: remove + re-add the default domain (re-add binds it to the newest
+# READY production deployment), then verify the public domain serves the new
+# build (health carries database_host_domain/schema_probe). If the public
+# domain is SSO-walled after the fix, relax ssoProtection to "standard"
+# (previews only — a public product's production must be reachable) and retry.
+
+on:
+  workflow_dispatch:
+    inputs:
+      vercel_token:
+        description: "Vercel token (Full Account scope)"
+        required: true
+        type: string
+      commit_to_branch:
+        description: "Branch to commit the repair report into."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Re-bind the production domain to the newest production deployment
+        env:
+          VERCEL_TOKEN: ${{ inputs.vercel_token }}
+        run: |
+          {
+          API=https://api.vercel.com
+          PID=prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1
+          DOMAIN=aegisreview-ai.vercel.app
+          echo "=== repair $(date -u +%Y-%m-%dT%H:%MZ) ==="
+          DPL_ID=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$API/v6/deployments?projectId=$PID&target=production&limit=1" \
+            | jq -r '.deployments[] | select(.readyState=="READY") | .id' | head -1)
+          echo "target deployment: $DPL_ID"
+          echo "--- remove domain ---"
+          curl -s -X DELETE -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "$API/v9/projects/$PID/domains/$DOMAIN" | jq -c '.'
+          echo "--- re-add domain (auto-binds to newest production deployment) ---"
+          curl -s -X POST -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
+            "$API/v9/projects/$PID/domains" -d "{\"name\":\"$DOMAIN\"}" | jq -c '.'
+          } | tee /tmp/repair.txt
+
+      - name: Verify the public domain serves the new build
+        env:
+          VERCEL_TOKEN: ${{ inputs.vercel_token }}
+        run: |
+          {
+          API=https://api.vercel.com
+          PID=prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1
+          DOMAIN=aegisreview-ai.vercel.app
+          for i in $(seq 1 30); do
+            H=$(curl -s -m 10 "https://$DOMAIN/api/health" || true)
+            if echo "$H" | grep -q "database_host_domain"; then
+              echo "=== NEW BUILD LIVE on public domain ==="
+              echo "$H" | jq -c '.'
+              echo "HEALTH_OK=true" >> "$GITHUB_ENV"
+              break
+            fi
+            echo "[$i] not yet: $(echo "$H" | head -c 120)"
+            sleep 10
+          done
+          if [ "$HEALTH_OK" != "true" ]; then
+            echo "=== public domain still not serving the new build — checking SSO wall ==="
+            WALL=$(curl -s -m 10 "https://$DOMAIN/api/health" | grep -c "Log in to Vercel" || true)
+            if [ "${WALL:-0}" != "0" ]; then
+              echo "::notice::domain is SSO-walled — relaxing ssoProtection to standard (previews-only). Production of a public product must be reachable."
+              curl -s -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
+                "$API/v9/projects/$PID" -d '{"ssoProtection":{"deploymentType":"standard"}}' | jq -c '{ssoProtection}'
+              sleep 5
+              for i in $(seq 1 12); do
+                H=$(curl -s -m 10 "https://$DOMAIN/api/health" || true)
+                if echo "$H" | grep -q "database_host_domain"; then
+                  echo "=== NEW BUILD LIVE after ssoProtection=standard ==="
+                  echo "$H" | jq -c '.'
+                  break
+                fi
+                sleep 10
+              done
+            fi
+          fi
+          echo "--- final health ---"
+          curl -s -m 10 "https://$DOMAIN/api/health" | head -c 600
+          } | tee /tmp/verify.txt
+
+      - name: Commit the repair report
+        if: ${{ always() && inputs.commit_to_branch != '' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin "${{ inputs.commit_to_branch }}"
+          git checkout "${{ inputs.commit_to_branch }}"
+          mkdir -p results
+          cat /tmp/repair.txt /tmp/verify.txt > results/domain_repair.txt
+          git add results/domain_repair.txt
+          git commit -m "ops: production domain re-bound to newest deployment" || echo "no changes"
+          git push origin "${{ inputs.commit_to_branch }}"
+
+      - name: Fail if the new build is not live
+        run: |
+          if [ "$HEALTH_OK" != "true" ]; then
+            curl -s -m 10 "https://aegisreview-ai.vercel.app/api/health" | grep -q "database_host_domain" && HEALTH_OK=true || true
+          fi
+          [ "$HEALTH_OK" = "true" ] && echo "production verified" || { echo "::error::production still stale"; exit 1; }

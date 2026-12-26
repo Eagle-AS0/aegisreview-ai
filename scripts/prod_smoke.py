@@ -24,6 +24,8 @@ import httpx
 BASE = os.environ.get("BASE", "https://aegisreview-ai.vercel.app")
 QA_EMAIL = os.environ.get("QA_EMAIL", "qa-probe@aegis.dev")
 QA_PASSWORD = os.environ.get("QA_PASSWORD", "Qa-Pr0be-Pass-2026!")
+SA_EMAIL = os.environ.get("SUPER_ADMIN_EMAIL", "")
+SA_PASSWORD = os.environ.get("SUPER_ADMIN_PASSWORD", "")
 QA_NAME = "QA Probe (automated)"
 
 VULN = '''
@@ -41,7 +43,27 @@ def run(cmd):
 results: list[dict] = []
 
 
-def step(name: str, ok: bool, detail: str) -> None:
+SA = {"Authorization": ""}  # super-admin header, set when creds provided
+
+
+def capture_diagnostics(c: httpx.Client) -> str:
+    """When any 5xx occurs, pull the admin diagnostics ring (exception class
+    + route + message) so the root cause lands in the evidence file."""
+    if not SA.get("Authorization"):
+        return ""
+    try:
+        r = c.get("/api/admin/diagnostics", headers=SA, timeout=30)
+        if r.status_code == 200:
+            errs = r.json().get("errors", [])[:10]
+            return json.dumps(errs, indent=2)
+        return f"diagnostics endpoint: {r.status_code}"
+    except Exception as e:  # noqa: BLE001
+        return f"diagnostics unavailable: {e!r}"
+
+
+def step(name: str, ok: bool, detail: str, c: httpx.Client | None = None) -> None:
+    if not ok and c is not None:
+        detail += "\n-- diagnostics --\n" + capture_diagnostics(c)
     results.append({"step": name, "ok": bool(ok), "detail": detail})
     print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}", flush=True)
 
@@ -74,7 +96,15 @@ def main() -> int:
          f"status={r.status_code} db={h.get('database_engine')} "
          f"fallback={h.get('database_fallback')} super_admin={h.get('super_admin_exists')}")
 
-    # 2. login or register the QA probe account
+    # 0. optional super-admin session for /api/admin/diagnostics on failures
+    if SA_EMAIL and SA_PASSWORD:
+        r = c.post("/api/auth/login",
+                   json={"email": SA_EMAIL, "password": SA_PASSWORD})
+        if r.status_code == 200:
+            SA["Authorization"] = "Bearer " + r.json()["access_token"]
+            print("super-admin session for diagnostics: ok", flush=True)
+
+    # 1. health
     tok = None
     r = c.post("/api/auth/login", json={"email": QA_EMAIL, "password": QA_PASSWORD})
     if r.status_code == 200:
@@ -108,13 +138,17 @@ def main() -> int:
     step("profile_readable", r.status_code == 200 and me.get("email") == QA_EMAIL,
          f"status={r.status_code} role={me.get('role')} name={me.get('full_name')!r}")
 
-    # 5. project creation
+    # 5. project creation (idempotent: reuse the probe project if it exists)
     r = c.post("/api/projects", headers=A,
                json={"name": "QA Smoke Project", "language": "python",
                      "description": "Automated production smoke test"})
     pid = r.json().get("id") if r.status_code in (200, 201) else None
-    step("project_create", r.status_code in (200, 201),
-         f"status={r.status_code} id={pid}")
+    if pid is None:
+        mine = c.get("/api/projects", headers=A).json()
+        pid = next((p["id"] for p in mine
+                    if p["name"] == "QA Smoke Project"), None)
+    step("project_create", pid is not None,
+         f"status={r.status_code} id={pid} (reused={r.status_code == 409})")
 
     # 6. snippet scan with findings
     r = c.post("/api/scans/snippet", headers=A,
@@ -123,7 +157,7 @@ def main() -> int:
     scan_ok = r.status_code in (200, 201)
     n_findings = len(r.json().get("findings", [])) if scan_ok else 0
     step("snippet_scan", scan_ok and n_findings > 0,
-         f"status={r.status_code} findings={n_findings}")
+         f"status={r.status_code} findings={n_findings}", c=c)
 
     # 7. ZIP upload with findings
     buf = io.BytesIO()
@@ -137,14 +171,14 @@ def main() -> int:
     zf_scan = r.json() if zip_ok else {}
     step("zip_upload", zip_ok and len(zf_scan.get("findings", [])) > 0,
          f"status={r.status_code} files_scanned={zf_scan.get('files_scanned')} "
-         f"findings={len(zf_scan.get('findings', []))}")
+         f"findings={len(zf_scan.get('findings', []))}", c=c)
 
     # 8. report generation (HTML) — POST /api/scans/{scan_id}/reports
     r = (c.post(f"/api/scans/{zf_scan.get('id')}/reports", headers=A,
                 json={"format": "html"})
          if zip_ok else httpx.Response(500, request=None))
     step("report_generate", r.status_code in (200, 201),
-         f"status={r.status_code} {r.text[:100]}")
+         f"status={r.status_code} {r.text[:100]}", c=c)
 
     # 9. findings listing (the optimized endpoint)
     r = c.get("/api/findings?limit=10", headers=A)
