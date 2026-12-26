@@ -25,6 +25,14 @@ on:
         description: "Optional fallback bootstrap display name (prefer the repository secret)."
         required: false
         default: ""
+      google_client_id:
+        description: "Optional Google OAuth Client ID (enables Google Identity Services sign-in). Prefer the Vercel dashboard."
+        required: false
+        default: ""
+      google_client_secret:
+        description: "Optional Google Client Secret (redirect flow only). Prefer the Vercel dashboard; rotate if it transited chat."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -38,6 +46,8 @@ jobs:
       SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL || inputs.super_admin_email }}
       SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD || inputs.super_admin_password }}
       SUPER_ADMIN_NAME: ${{ secrets.SUPER_ADMIN_NAME || inputs.super_admin_name }}
+      GOOGLE_CLIENT_ID_IN: ${{ secrets.GOOGLE_CLIENT_ID || inputs.google_client_id }}
+      GOOGLE_CLIENT_SECRET_IN: ${{ secrets.GOOGLE_CLIENT_SECRET || inputs.google_client_secret }}
       VERCEL_API: https://api.vercel.com
     steps:
       - name: Resolve scope (team or personal) and project
@@ -160,6 +170,15 @@ jobs:
             '[ {key:"SUPER_ADMIN_EMAIL", value:$e, type:"encrypted", target:["production"], gitBranch:null},
                {key:"SUPER_ADMIN_PASSWORD", value:$p, type:"encrypted", target:["production"], gitBranch:null},
                {key:"SUPER_ADMIN_NAME", value:$n, type:"encrypted", target:["production"], gitBranch:null} ]')
+          # optional Google sign-in variables (GIS needs only the client id)
+          if [ -n "$GOOGLE_CLIENT_ID_IN" ]; then
+            BODY=$(echo "$BODY" | jq --arg cid "$GOOGLE_CLIENT_ID_IN" \
+              '. + [{key:"GOOGLE_CLIENT_ID", value:$cid, type:"encrypted", target:["production"], gitBranch:null}]')
+            if [ -n "$GOOGLE_CLIENT_SECRET_IN" ]; then
+              BODY=$(echo "$BODY" | jq --arg cs "$GOOGLE_CLIENT_SECRET_IN" \
+                '. + [{key:"GOOGLE_CLIENT_SECRET", value:$cs, type:"encrypted", target:["production"], gitBranch:null}]')
+            fi
+          fi
           curl -s -X POST -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
             "$(url "$VERCEL_API/v10/projects/$PROJECT_ID/env?upsert=true")" -d "$BODY" \
             | jq -r 'if type=="array" then .[] | "\(.key): created/updated" else "response: \(.)" end'

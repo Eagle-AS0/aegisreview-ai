@@ -111,6 +111,9 @@ const AegisAPI = (() => {
     /* multi-auth: providers + one-time exchange + e-mail flows */
     oauthProviders: () => raw('/auth/oauth/providers'),
     oauthExchange: (code) => raw('/auth/oauth/exchange', { method: 'POST', body: JSON.stringify({ code }) }),
+    /* Google Identity Services (FedCM): official button → ID token → server validation */
+    gisNonce: () => raw('/auth/google/gis-nonce'),
+    googleGis: (credential, nonce) => raw('/auth/google/gis', { method: 'POST', body: JSON.stringify({ credential, nonce }) }).then(d => (setAuth(d), d)),
     forgot: (email) => raw('/auth/forgot', { method: 'POST', body: JSON.stringify({ email }) }),
     resetPassword: (token, password) => raw('/auth/reset', { method: 'POST', body: JSON.stringify({ token, password }) }),
     verifyEmail: (token) => raw('/auth/verify', { method: 'POST', body: JSON.stringify({ token }) }),
