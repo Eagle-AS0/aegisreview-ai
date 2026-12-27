@@ -24,6 +24,8 @@ Last updated: 2026-12-27T07:25Z (PR-009 closed by owner decision).
 | PR-009 | critical | database | Prod DATABASE_URL points to a Supabase project other than the dashboard-connected one | VERIFIED (closed by owner decision) |
 | PR-012 | high | deployment | Owner-provided Vercel token lost scope access (`forbidden, saml:true`) — SSO relaxation + domain re-bind BLOCKED; #69–#71 builds (headers, cache-busting) ready but not aliased | BLOCKED (owner action) |
 | PR-014 | critical | deployment | vercel.json buildCommand 497 chars > 256 schema limit → ALL deploys since #69 failed validation | FIX MERGED (PR #73); delivery to prod BLOCKED by PR-012 (no API visibility) |
+| PR-015 | critical | security | Super-admin credentials hardcoded in prod-smoke.yml (exposed in git history since #65) | REMEDIATED (code); ROTATION = owner env action |
+| PR-016 | medium | qa-pipeline | Smoke lacked independent PDF-report and scan-history verification | VERIFIED (new steps pdf_report + project_history) |
 | PR-013 | medium | qa-pipeline | repair-domain freshness gate too weak (health fields exist since #66 → false "success") | VERIFIED (fixed: `?v=` marker + headers gate) |
 | PR-010 | high | auth | Three legitimate Super Admin accounts exist; brief demands exactly one | OPEN DECISION |
 | PR-011 | low | diagnostics | repair workflow GITHUB_ENV not visible within same step (cosmetic misfire of SSO-wall check) | VERIFIED (harmless) |
@@ -192,3 +194,45 @@ Last updated: 2026-12-27T07:25Z (PR-009 closed by owner decision).
      SAML scope (`amansaiyeddev-3325`); I then run `repair-domain.yml`
      (relaxes protection to preview-only + re-binds + verifies with the
      strict fresh-build gate).
+
+### PR-015 — SECURITY INCIDENT: hardcoded super-admin credentials (2026-12-27)
+- **Exposure:** `.github/workflows/prod-smoke.yml` contained
+  `SUPER_ADMIN_EMAIL: "superadmin@aegis.dev"` and
+  `SUPER_ADMIN_PASSWORD: "<literal>"` (added in PR #65 so failure evidence
+  could include the admin diagnostics ring). The literal is in git history
+  (commits from #65 through #71) — public repo, therefore compromised.
+- **Remediation (code, merged):** credentials removed; smoke no longer uses
+  any super-admin account (QA probe account only — dedicated, role=user,
+  owns only its own smoke data); `tests/test_repo_hygiene.py` (3 tests)
+  permanently enforces: incident literal absent, no literal credentials in
+  any workflow config (parsed-structure scan with documented ephemeral-CI
+  allowlist), smoke never references SUPER_ADMIN.
+- **Rotation — MUST be an owner action (code-proven):**
+  `ensure_admin_from_env()` → `_ensure_env_account()` re-syncs the account's
+  password hash from the `SUPER_ADMIN_PASSWORD` env var on every cold start,
+  so an API-side password change would be silently reverted. The effective
+  rotation is: **Vercel dashboard → project → Settings → Environment
+  Variables → update `SUPER_ADMIN_PASSWORD`** (then redeploy). Until then
+  the exposed password remains valid on prod — residual risk owned by the
+  delay. `SUPER_ADMIN_EMAIL` is not secret material; no rotation needed.
+- **GitHub Actions Secrets:** `gh secret set` denied (403 — integration
+  lacks secrets admin). Owner can optionally add `QA_EMAIL`/`QA_PASSWORD`
+  repo secrets; the workflow already consumes them
+  (`${{ secrets.QA_PASSWORD }}` with probe-account default when unset).
+  QA probe default stays in the script deliberately: zero-privilege
+  disposable account.
+- **Scope review:** grep + structural scan found NO other occurrence of the
+  prod password. Additional literals in ci.yml / capture-screenshots.yml /
+  loadtest.yml bootstrap servers that exist only inside the workflow run
+  (ephemeral test infra) and share nothing with production — documented and
+  allowlisted in the hygiene test.
+
+### PR-016 — smoke coverage extended (independent per-workflow checks)
+- New steps in the 10-step journey: `pdf_report` (POST report format=pdf →
+  200 + `%PDF-` magic bytes; generate_report returns inline bytes — verified
+  in code) and `project_history` (GET /api/scans?project_id= → both smoke
+  scans visible, ownership-scoped). Full journey now 12 steps.
+- P2 exact-assertion answer for run 52078482839 (`headers_and_busting`):
+  failed assertions were `x-content-type-options == "nosniff"` (got None)
+  and `"/static/js/app.js?v=" in body` (absent) — prod serves the pre-#69
+  build (PR-012/PR-014 chain; all functional steps PASS).
