@@ -43,6 +43,18 @@ jobs:
           PID=prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1
           DOMAIN=aegisreview-ai.vercel.app
           echo "=== repair $(date -u +%Y-%m-%dT%H:%MZ) ==="
+          # SYSTEMIC FIX (2026-12-27): ssoProtection=all_except_custom_domains
+          # stops auto-aliasing of the default production domain on every new
+          # deployment (the domain is .vercel.app, not a custom domain).
+          # Relax to "standard" (preview-only authentication) so production
+          # deploys alias automatically again. Public production must be
+          # reachable; previews stay protected.
+          echo "--- relax ssoProtection to standard ---"
+          curl -s -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" \
+            -H "Content-Type: application/json" \
+            "$API/v9/projects/$PID" \
+            -d '{"ssoProtection":{"deploymentType":"standard"}}' \
+            | jq -c '{ssoProtection, error: .error.code}'
           DPL_ID=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
             "$API/v6/deployments?projectId=$PID&target=production&limit=1" \
             | jq -r '.deployments[] | select(.readyState=="READY") | .id' | head -1)
