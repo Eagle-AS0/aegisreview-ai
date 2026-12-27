@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = ""
+    # HTTP email transport (Resend API) — works where raw SMTP does not,
+    # e.g. Vercel serverless functions block outbound SMTP ports. When set,
+    # outbound email uses the Resend HTTP API instead of SMTP.
+    RESEND_API_KEY: str = ""
+    RESEND_FROM: str = ""
     # Absolute origin used only when building links inside emails
     # (reset / verify): https://aegisreview-ai.vercel.app or
     # http://127.0.0.1:8124 for local development.
@@ -135,6 +140,11 @@ class Settings(BaseSettings):
     @property
     def smtp_configured(self) -> bool:
         return bool(self.SMTP_HOST and self.SMTP_FROM)
+
+    @property
+    def email_configured(self) -> bool:
+        """Any outbound-email transport available (SMTP or HTTP provider)."""
+        return self.smtp_configured or bool(self.RESEND_API_KEY.strip())
 
     # ------------------------------------------------------------------ #
     # AI-assisted reviews — BRING YOUR OWN KEY (BYOK).

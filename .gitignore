@@ -31,6 +31,7 @@ node_modules/
 
 # Local runtime artifacts
 job_artifacts/
+dev_mailbox/
 
 # Vercel build output (scripts/vercel_build.sh)
 public/
