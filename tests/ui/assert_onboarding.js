@@ -63,12 +63,22 @@ async function loadApp(path, auth, flags = {}) {
   window.FormData = globalThis.FormData;
   window.AbortController = globalThis.AbortController;
   await new Promise(r => window.addEventListener('load', r));
-  await new Promise(r => setTimeout(r, 1500));
+  await new Promise(r => setTimeout(r, 3000));
   return { window, jsErrors };
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const uniq = () => 'onb-ui-' + Math.random().toString(36).slice(2, 10);
+/* Poll until fn() is truthy (max ~8s) — fixed sleeps flake on loaded CI
+   runners; conditions don't. Returns the truthy value or null. */
+async function waitFor(fn, timeoutMs = 8000) {
+  const t0 = Date.now();
+  for (;;) {
+    try { const v = fn(); if (v) return v; } catch { /* keep polling */ }
+    if (Date.now() - t0 > timeoutMs) return null;
+    await sleep(100);
+  }
+}
 
 (async () => {
   /* ---------- A. login screen honesty + §A requirements ---------- */
@@ -185,13 +195,11 @@ const uniq = () => 'onb-ui-' + Math.random().toString(36).slice(2, 10);
     const auth = await api('POST', '/api/auth/login', null, { email, password: 'correct-horse-9' });
     const { window } = await loadApp('/app', auth.data);
     const d = window.document;
-    await sleep(500);
-
-    const onb = d.querySelector('.onb-wrap');
+    const onb = await waitFor(() => d.querySelector('.onb-wrap'));
     T('fresh user is routed into onboarding', !!onb);
     const dots = d.querySelectorAll('.onb-dot').length;
     T('progress indicator present (dots)', dots >= 3, `dots=${dots}`);
-    T('account-type step asks User vs Developer', d.getElementById('onb-body').textContent.includes('Which describes you?'));
+    T('account-type step asks User vs Developer', d.getElementById('onb-body')?.textContent.includes('Which describes you?'));
 
     /* choose user → profile step */
     const cards = [...d.querySelectorAll('.type-card')];
@@ -199,12 +207,12 @@ const uniq = () => 'onb-ui-' + Math.random().toString(36).slice(2, 10);
     d.getElementById('onb-next').click();
     await sleep(120);
     T('profile step shows display name + optional markers',
-      d.getElementById('onb-display') && d.getElementById('onb-body').textContent.includes('optional'));
+      d.getElementById('onb-display') && d.getElementById('onb-body')?.textContent.includes('optional'));
     d.getElementById('onb-display').value = 'Freshy';
     d.getElementById('onb-org').value = 'Acme Corp';
     d.getElementById('onb-save').click();
     await sleep(600);
-    const doneText = d.getElementById('onb-body').textContent;
+    const doneText = d.getElementById('onb-body')?.textContent || '';
     T('final step greets and explains next actions',
       doneText.includes("You're set") && doneText.includes('Create a project'));
     T('wizard offers a direct dashboard action', !!d.getElementById('onb-go'));
@@ -241,11 +249,11 @@ const uniq = () => 'onb-ui-' + Math.random().toString(36).slice(2, 10);
     const auth = await api('POST', '/api/auth/login', null, { email, password: 'correct-horse-9' });
     const { window } = await loadApp('/app', auth.data);
     const d = window.document;
-    await sleep(600);
+    await waitFor(() => d.querySelector('.onb-wrap, .dev-status-banner'));
     /* skip onboarding to reach the dashboard */
     const skip = d.querySelector('#onb-skip, #onb-skip2');
     if (skip) { skip.click(); await sleep(400); }
-    const banner = d.querySelector('.dev-status-banner');
+    const banner = await waitFor(() => d.querySelector('.dev-status-banner'));
     T('dashboard shows pending-approval banner', !!banner);
     T('banner explains the gate honestly',
       banner?.textContent.includes('Pending approval') && banner?.textContent.includes('locked'));
