@@ -4,6 +4,19 @@ Append-only log of engineering iterations. Each entry: discovered →
 implemented → tested → verified → next. Historical detail for the recovery
 phase lives in `PRODUCTION_RECOVERY_TRACKER.md` and `docs/recovery/`.
 
+## Iteration 6 — 2026-12-27: Google client ID received; activation attempted
+
+Owner provided the production Web client ID. Local preview restarted with
+it — `providers` → google:true + real ID, nonce 200 (real configured state).
+Vercel connector env-write attempted → denied both scopes (PR-012 family;
+not retried per connector guidance). Client ID recorded in
+docs/GOOGLE_AUTH_SETUP.md (public by design). Remaining: owner pastes the
+env var into Vercel + adds the authorized JS origin in Google Cloud (§9);
+then prod verification (providers true + fresh-build marker + real-account
+consent flow).
+
+---
+
 ## Iteration 5 — 2026-12-27: Google OAuth + Forgot Password (audit → complete)
 
 **Feature 1 — Google login/signup:** audited fully in Iteration 4 (PR #82):
