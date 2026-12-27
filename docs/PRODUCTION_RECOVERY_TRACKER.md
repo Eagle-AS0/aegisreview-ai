@@ -26,6 +26,7 @@ Last updated: 2026-12-27T07:25Z (PR-009 closed by owner decision).
 | PR-014 | critical | deployment | vercel.json buildCommand 497 chars > 256 schema limit → ALL deploys since #69 failed validation | FIX MERGED (PR #73); delivery to prod BLOCKED by PR-012 (no API visibility) |
 | PR-015 | critical | security | Super-admin credentials hardcoded in prod-smoke.yml (exposed in git history since #65) | REMEDIATED (code); ROTATION = owner env action |
 | PR-016 | medium | qa-pipeline | Smoke lacked independent PDF-report and scan-history verification | VERIFIED (new steps pdf_report + project_history) |
+| PR-017 | medium | auth-ux | GIS-only deployment reported google:false → Google button never appeared | VERIFIED (providers flag fixed; both config states tested live) |
 | PR-013 | medium | qa-pipeline | repair-domain freshness gate too weak (health fields exist since #66 → false "success") | VERIFIED (fixed: `?v=` marker + headers gate) |
 | PR-010 | high | auth | Three legitimate Super Admin accounts exist; brief demands exactly one | OPEN DECISION |
 | PR-011 | low | diagnostics | repair workflow GITHUB_ENV not visible within same step (cosmetic misfire of SSO-wall check) | VERIFIED (harmless) |

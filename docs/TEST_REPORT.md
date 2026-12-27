@@ -2,6 +2,12 @@
 
 Current test status with evidence. Updated per iteration.
 
+## Iteration 4 — 2026-12-27 (Google Sign-In)
+
+- **491 passed** (+6 OAuth integration tests). OAuth suite now 34 tests.
+- Live verification: preview in GIS-only and full configuration states;
+  prod honestly `google:false` until the owner sets GOOGLE_CLIENT_ID.
+
 ## Iteration 3 — 2026-12-27 (security response)
 
 - Suite green including 3 new repo-hygiene tests (485 total).
