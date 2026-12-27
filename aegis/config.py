@@ -183,20 +183,33 @@ class Settings(BaseSettings):
         database (mode 0600) rather than minting a fresh key per process. A
         per-process key silently invalidates every session on restart, which
         looks like an auth bug to users and trains them to re-login blindly.
-        In production set SECRET_KEY explicitly.
+        On serverless filesystems the cwd is read-only, so /tmp is tried as
+        the next candidate (stable for the life of a warm instance). In
+        production set SECRET_KEY explicitly — without it, concurrent
+        instances can still disagree and invalidate each other's tokens.
         """
         if not self.SECRET_KEY:
-            key_file = self._key_file()
-            if key_file.exists():
-                self.SECRET_KEY = key_file.read_text(encoding="utf-8").strip()
-            else:
-                self.SECRET_KEY = secrets.token_urlsafe(48)
+            import sys as _sys
+            print("WARNING: SECRET_KEY env is unset; using a generated key "
+                  "file. Set SECRET_KEY in production (see .env.example).",
+                  file=_sys.stderr)
+            for key_file in self._key_file_candidates():
                 try:
-                    key_file.parent.mkdir(parents=True, exist_ok=True)
-                    key_file.write_text(self.SECRET_KEY, encoding="utf-8")
-                    os.chmod(key_file, 0o600)
+                    if key_file.exists():
+                        self.SECRET_KEY = key_file.read_text(encoding="utf-8").strip()
+                        break
                 except OSError:
-                    pass  # read-only FS: fall back to an ephemeral key
+                    continue
+            if not self.SECRET_KEY:
+                self.SECRET_KEY = secrets.token_urlsafe(48)
+                for key_file in self._key_file_candidates():
+                    try:
+                        key_file.parent.mkdir(parents=True, exist_ok=True)
+                        key_file.write_text(self.SECRET_KEY, encoding="utf-8")
+                        os.chmod(key_file, 0o600)
+                        break
+                    except OSError:
+                        continue  # read-only FS: try the next candidate
         return self.SECRET_KEY
 
     def _key_file(self) -> Path:
@@ -205,6 +218,12 @@ class Settings(BaseSettings):
             db_path = Path(self.DATABASE_URL.split("///", 1)[-1])
             return db_path.parent / ".aegis_secret"
         return Path(".aegis_secret")
+
+    def _key_file_candidates(self) -> list[Path]:
+        """Where a generated key may live, best first (cwd, then /tmp)."""
+        primary = self._key_file()
+        tmp = Path("/tmp") / primary.name
+        return [primary] if primary == tmp else [primary, tmp]
 
     @property
     def cors_origins(self) -> list[str]:
@@ -231,3 +250,13 @@ def _resolve_database_url(s: Settings) -> None:
 
 settings = Settings()
 _resolve_database_url(settings)
+# Absolute origin for links inside e-mails. An explicit PUBLIC_ORIGIN always
+# wins; on Vercel the project's production domain is provided automatically,
+# so password-reset links work without a second manual env var.
+if not settings.PUBLIC_ORIGIN:
+    _vercel_prod = os.environ.get("VERCEL_PROJECT_PRODUCTION_URL", "").strip()
+    if _vercel_prod:
+        settings.PUBLIC_ORIGIN = (
+            _vercel_prod if _vercel_prod.startswith("http")
+            else f"https://{_vercel_prod}"
+        )

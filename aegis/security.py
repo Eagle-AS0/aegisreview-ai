@@ -79,6 +79,25 @@ def decode(token: str, expect: str = "access") -> dict[str, Any] | None:
 # --------------------------------------------------------------------------- #
 # dependencies
 # --------------------------------------------------------------------------- #
+def require_real_db() -> None:
+    """Refuse auth writes when the engine silently fell back to ephemeral
+    SQLite because the configured Postgres URL was unreachable.
+
+    Operating on the fallback would create accounts, reset tokens and
+    sessions in a throwaway file that vanishes on the next cold start —
+    indistinguishable from "login keeps breaking". Failing loudly with 503
+    (and the reason on /api/health) is the honest behaviour. Local SQLite
+    deployments never trip this: the flag is set only when a *configured*
+    URL failed its probe.
+    """
+    if settings.DATABASE_URL_FAILED:
+        raise HTTPException(
+            status_code=503,
+            detail="Sign-in is temporarily unavailable because the server "
+                   "database could not be reached. Please try again later.",
+        )
+
+
 def get_db():
     db = SessionLocal()
     try:

@@ -1,7 +1,6 @@
 # Test Report
 
-Latest full validation run: **2026-12-27 (developer approval &
-permission management, branch `arena/f62f434b-aegisreview-ai`)**. Environment: Python 3.11 venv (`requirements-dev.txt`),
+Latest full validation run: **2026-12-27 (engineering recovery: prod auth incident, branch `arena/f62f434b-aegisreview-ai`, PR #81)**. Environment: Python 3.11 venv (`requirements-dev.txt`),
 Node 22, SQLite test DB unless noted. Sandbox network is restricted to
 GitHub/PyPI/npm — anything needing `api.vercel.com` or Google Fonts is
 marked accordingly.
@@ -24,6 +23,9 @@ marked accordingly.
 | Supabase Storage policies | `pg_policies` full predicates (2026-12-27) | **Bug found & fixed live**: original `aegis_storage` policies had `bucket_id='<policy name>'` (format `%1$s` bug); corrective migration `20261227080227` applied via Supabase migration history and re-verified — all 4 now `bucket_id='<bucket>'`, owner-folder predicate intact, zero `anon` policies, 0 objects affected. Repo regression test added |
 | Supabase RLS (all public tables) | `pg_class.relrowsecurity` + grants audit (2026-12-27) | Advisor lint 0013 flagged `public.projects`; live check showed all 29 public tables already RLS-enabled with no anon/authenticated DML grants (lint requires RLS off **and** REST SELECT — cannot fire on this DB; stale cache/other DB). Dynamic migration `20261227080558` applied anyway (ENABLE RLS via `pg_class` loop on every public table, REVOKE ALL + default-privileges revoke for REST roles) and verified: 0 tables without RLS, 0 REST-role grants, db/rest/auth healthy. No FORCE by design (postgres is BYPASSRLS; backend is the authz layer). `init_db()` now enforces at startup on PostgreSQL; regression tests added |
 | Production site | `GET https://aegisreview-ai.vercel.app/api/health` | `status ok`, v2.6.0, PostgreSQL pooler, no fallback (pre-fix build — this branch not yet merged) |
+| Auth recovery regressions (new) | `tests/test_auth_recovery.py` (3) + `tests/ui/assert_superadmin_spa.js` (7 jsdom) | **All passed** — forgot sends real mail without PUBLIC_ORIGIN; DB-fallback auth writes 503; health scrubs DSN host; super_admin SPA console renders |
+| Real-HTTP auth matrix (recovery) | booted server + local SMTP sink (`/tmp/repro_auth.py`, not committed) | **25/25** — register/login/refresh/logout-all epoch, super-admin login + API, forgot→mailed token→reset→old pw dead/new pw works/single-use, unknown-email uniformity, GIS garbage rejected |
+| Real-HTTP product smoke (recovery) | booted server (`/tmp/repro_product.py`, not committed) | **16/16** — project persist, snippet+ZIP scans w/ findings, real %PDF + history, cross-user isolation |
 | Developer approvals (new) | `tests/test_developer_approvals.py` (15 tests) | **All passed** — register→pending→approve (subset/defaults) → effective-permission enforcement (review queue, AI support, diagnostics, verdicts) → granular revoke → suspend/reactivate → full revoke + re-apply; Super-Admin-only guards, self-approval block, cross-user isolation, suspended assignment exclusion |
 | Lint | `ruff check aegis tests api` | Clean |
 

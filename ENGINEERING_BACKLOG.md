@@ -76,3 +76,10 @@ overrides, suspension/revocation lifecycle, audit events, notifications,
 and SPA + admin-panel management UI. Production migration
 `20261227085423` applied. Follow-up candidates (not blocking): per-developer
 permission preset templates; bulk actions in the management table.
+
+## Recovery follow-ups (2026-12-27)
+- ⛔ Owner: Vercel env `DATABASE_URL`/`SECRET_KEY`/`SMTP_*`/`GOOGLE_*` + Google console origins (PF-01/02/03/06 in `PRODUCTION_FAILURES.md`); decide canonical Supabase project.
+- Post-env-fix: production verification pass (login all roles, Google sign-in, reset mail, scan+PDF) and flip `PRODUCTION_READINESS.md` gates.
+- Playwright visual/regression pass (sandbox has no Chrome; jsdom covers behavior).
+- Exactly-one-Super-Admin cleanup (3 exist in prod DB; owner decision — PR-010).
+- `supabase/config.toml` for CLI parity.

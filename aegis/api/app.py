@@ -239,7 +239,8 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=200)
 
 # multi-factor sign-in: OAuth providers + e-mail flows (docs/11-auth-setup.md)
-from .auth_email import email_ready, router as auth_email_router  # noqa: E402
+from .auth_email import _origin as _email_origin, email_ready, router as auth_email_router  # noqa: E402
+from ..security import require_real_db  # noqa: E402
 from .oauth import router as oauth_router  # noqa: E402
 
 app.include_router(oauth_router)
@@ -645,6 +646,7 @@ def seed_supported_languages() -> None:
 # --------------------------------------------------------------------------- #
 @app.post("/api/auth/register", response_model=TokenOut, status_code=201, tags=["auth"])
 def register(payload: RegisterIn, db: Db, request: Request):
+    require_real_db()
     if not settings.ALLOW_REGISTRATION:
         raise HTTPException(403, "Registration is disabled")
     if db.query(User).filter(func.lower(User.email) == payload.email.lower()).first():
@@ -704,7 +706,7 @@ def register(payload: RegisterIn, db: Db, request: Request):
     if verify_required:
         from ..security import create_token as _mk
         token = _mk(user.id, "verify", timedelta(hours=24))
-        link = f"{settings.PUBLIC_ORIGIN.rstrip('/')}/app?verify={token}"
+        link = f"{_email_origin(request)}/app?verify={token}"
         try:
             from .mail import send_mail
             send_mail(user.email, "Verify your AegisReview email",
@@ -756,6 +758,7 @@ _DUMMY_PASSWORD_HASH = (
 
 @app.post("/api/auth/login", response_model=TokenOut, tags=["auth"])
 def login(payload: LoginIn, db: Db, request: Request):
+    require_real_db()
     _rl_key = (request.client.host if request.client else "unknown", payload.email.lower())
     if _login_blocked(_rl_key):
         raise HTTPException(429, "Too many failed sign-in attempts. Please wait a minute and try again.")
@@ -4598,6 +4601,21 @@ def health(db: Db):
         db.execute(text("SELECT 1 FROM scans LIMIT 1"))
     except Exception:
         schema_probe = "error"
+    import re as _re
+    _reason = settings.DATABASE_URL_ERROR if settings.DATABASE_URL_FAILED else ""
+    # the public reason must not leak which project/host the DSN points at —
+    # keep the error class + message; full detail stays in server logs
+    _reason = _re.sub(r"@[^\s:/?#]+", "@<db-host>", _reason)
+    _reason = _re.sub(r"[\w\-]+\.(?:pooler\.supabase\.com|supabase\.co)", "<db-host>", _reason)
+    config_warnings = []
+    if settings.DATABASE_URL_FAILED:
+        config_warnings.append("database_fallback")
+    if not (settings.SECRET_KEY or "").strip():
+        config_warnings.append("secret_key_unset")
+    if not settings.smtp_configured:
+        config_warnings.append("smtp_unconfigured")
+    if not settings.PUBLIC_ORIGIN:
+        config_warnings.append("public_origin_unset")
     return {
         "status": "ok",
         "version": settings.VERSION,
@@ -4605,9 +4623,8 @@ def health(db: Db):
         "rules": len(RULES),
         "database_engine": database_engine,
         "database_fallback": bool(settings.DATABASE_URL_FAILED),
-        "database_fallback_reason": (
-            settings.DATABASE_URL_ERROR if settings.DATABASE_URL_FAILED else ""
-        ),
+        "database_fallback_reason": _reason,
+        "config_warnings": config_warnings,
         "database_host_domain": db_host,
         "schema_probe": schema_probe,
         "redis": redis_state,

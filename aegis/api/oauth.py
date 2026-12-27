@@ -49,7 +49,7 @@ from ..db import OAuthCode, User, UserIdentity, UserRole, SessionLocal
 
 # Unusable password marker for OAuth-only accounts (see User.has_password).
 _OAUTH_PW_MARKER = "oauth-no-password$"
-from ..security import access_token, create_token, decode, refresh_token
+from ..security import access_token, create_token, decode, refresh_token, require_real_db
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -446,6 +446,11 @@ def oauth_providers() -> dict[str, Any]:
 
 @router.get("/oauth/{provider}")
 def oauth_start(provider: str, request: Request):
+    if settings.DATABASE_URL_FAILED:
+        return JSONResponse(status_code=503, content={
+            "detail": "Sign-in is temporarily unavailable because the server "
+                      "database could not be reached. Please try again later."
+        })
     if provider not in PROVIDERS:
         raise HTTPException(404, "Unknown provider.")
     creds = credentials(provider)
@@ -510,6 +515,9 @@ async def oauth_callback(provider: str, request: Request):
         state = q.get("state", "")
         provider_error = q.get("error", "")
 
+    if settings.DATABASE_URL_FAILED:
+        return fail("Sign-in is temporarily unavailable because the server "
+                    "database could not be reached. Please try again later.")
     if provider_error:
         return fail(f"{PROVIDERS[provider]['label']} sign-in was cancelled or denied.")
     if not code or not state:
@@ -543,6 +551,7 @@ async def oauth_callback(provider: str, request: Request):
 @router.post("/oauth/exchange")
 def oauth_exchange(payload: dict):
     """Redeem the single-use callback code for a normal AegisReview session."""
+    require_real_db()
     code = str(payload.get("code") or "")
     if not code:
         raise HTTPException(400, "Missing exchange code.")
@@ -679,6 +688,7 @@ def google_gis(payload: dict):
     """Google Identity Services sign-in: validate the credential, then
     resolve/link the account exactly like the redirect flow and return a
     normal session (same response shape as ``POST /api/auth/login``)."""
+    require_real_db()
     credential = str(payload.get("credential") or "")
     nonce = str(payload.get("nonce") or "")
     if not credential or not nonce:

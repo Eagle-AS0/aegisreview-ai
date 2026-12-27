@@ -144,10 +144,14 @@
     ],
   };
 
+  /* The Super Admin gets the full admin surface (the server still enforces
+     every permission; this only decides what the SPA renders/links to). */
+  ROLE_NAV.super_admin = ROLE_NAV.admin;
+
   /* Utility views every role may open (profile button, bell, quick scan) —
      everything else must appear in that role's own sidebar. */
   const UTILITY_VIEWS = ['profile', 'notifications', 'scan', 'apikeys', 'aiprovider', 'onboarding'];
-  const ROLE_HOME = { admin: 'admin', developer: 'developer', support: 'support', user: 'dashboard' };
+  const ROLE_HOME = { admin: 'admin', super_admin: 'admin', developer: 'developer', support: 'support', user: 'dashboard' };
   const SLUG = Object.fromEntries(Object.keys(PAGES).map(k => [k, k]));
   SLUG.dashboard = 'overview';
   SLUG.aiprovider = 'settings/ai-provider';
@@ -905,7 +909,7 @@ def restore():
   async function renderReviews(host) {
     const role = roleOf();
     const reviews = await AegisAPI.reviews();
-    const isStaff = role === 'admin' || role === 'support';
+    const isStaff = role === 'admin' || role === 'super_admin' || role === 'support';
     const isDev = role === 'developer';
     const intro = isDev
       ? 'Reviews assigned to you. Only you can record verdicts on them — being a Developer does not grant sight of anyone else\u2019s code.'
@@ -2216,7 +2220,7 @@ def restore():
   async function renderTickets(host) {
     const tickets = await AegisAPI.tickets();
     const user = AegisAPI.user() || {};
-    const isSupport = user.role === 'support' || user.role === 'admin';
+    const isSupport = user.role === 'support' || user.role === 'admin' || user.role === 'super_admin';
     state.tickets = tickets;
 
     host.innerHTML = `<div class="view">
@@ -2272,7 +2276,7 @@ def restore():
     try { t = await AegisAPI.ticket(id); }
     catch (e) { return UI.toast(e.message, 'err'); }
     const user = AegisAPI.user() || {};
-    const isSupport = user.role === 'support' || user.role === 'admin';
+    const isSupport = user.role === 'support' || user.role === 'admin' || user.role === 'super_admin';
     const canRespond = isSupport && t.status !== 'closed';
     const box = host.querySelector('#ticket-detail');
     box.innerHTML = `
@@ -2591,7 +2595,7 @@ def restore():
 
   async function renderAdmin(host) {
     const user = AegisAPI.user() || {};
-    if (user.role !== 'admin') {
+    if (user.role !== 'admin' && user.role !== 'super_admin') {
       host.innerHTML = `<div class="view">${UI.empty('Admin privileges required', 'Your role is ' + (user.role || 'unknown'))}</div>`;
       return;
     }
@@ -2905,7 +2909,7 @@ def restore():
 
   async function renderDeveloper(host) {
     const me = AegisAPI.user() || {};
-    if (me.role !== 'developer' && me.role !== 'admin') {
+    if (me.role !== 'developer' && me.role !== 'admin' && me.role !== 'super_admin') {
       host.innerHTML = `<div class="view">${UI.empty('Developer role required', 'Your role is ' + (me.role || 'unknown'))}</div>`;
       return;
     }
@@ -3080,7 +3084,7 @@ def restore():
    * ------------------------------------------------------------------ */
   async function renderSupport(host) {
     const me = AegisAPI.user() || {};
-    if (me.role !== 'support' && me.role !== 'admin') {
+    if (me.role !== 'support' && me.role !== 'admin' && me.role !== 'super_admin') {
       host.innerHTML = `<div class="view">${UI.empty('Support role required', 'Your role is ' + (me.role || 'unknown'))}</div>`;
       return;
     }

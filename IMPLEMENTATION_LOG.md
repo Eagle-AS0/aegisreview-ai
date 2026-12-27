@@ -3,6 +3,23 @@
 Chronological record of engineering iterations. Findings/evidence detail:
 `PROJECT_AUDIT.md`. Test evidence: `TEST_REPORT.md`.
 
+## 2026-12-27 — Engineering recovery: production auth incident
+
+Live `/api/health` showed production on ephemeral SQLite fallback
+(`database_fallback: true`): Vercel `DATABASE_URL` pointed at a stale
+Supabase project (`koidvejsmviqocbkclgr`) with a dead password — the root
+cause behind "admin login breaks / data vanishes / forgot password dead".
+Fixes shipped: Public-origin derivation for reset/verify mail (forgot
+worked end-to-end over real SMTP locally), `require_real_db()` 503 guard
+on auth writes during fallback, `/tmp` secret-key fallback, health
+`config_warnings` + DSN-host scrubbing, SPA `super_admin` lockout fix
+(ROLE_HOME/ROLE_NAV/guards + jsdom regression harness in CI), Supabase
+Auth site-url/allowlist correction. Production env fixes (DATABASE_URL,
+SECRET_KEY, SMTP_*, GOOGLE_*) remain owner actions — see
+`PRODUCTION_FAILURES.md`. Evidence: 25/25 real-HTTP auth matrix, 16/16
+product checks, **522 pytest**, jsdom 23/23 + 47/47 + superadmin 7/7.
+Full audit set: `FULL_PROJECT_AUDIT.md` + 6 companions.
+
 ## 2026-12-27 — Developer Approval & Permission Management
 
 Implemented the full approval workflow on the existing RBAC (no parallel

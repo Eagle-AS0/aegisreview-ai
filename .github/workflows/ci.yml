@@ -157,6 +157,10 @@ jobs:
             grep -iE "fail|error" /tmp/app_e2e.log | head -8 | cut -c1-280 | sed 's/^/::error::app-e2e: /'
             exit 1
           }
+      - name: Super Admin SPA harness (admin console access regression)
+        env:
+          BASE: "http://127.0.0.1:8123"
+        run: node tests/ui/assert_superadmin_spa.js
       - name: Landing/UI harness (public pages)
         env:
           BASE: "http://127.0.0.1:8123"
