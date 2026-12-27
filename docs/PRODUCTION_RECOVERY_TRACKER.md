@@ -23,6 +23,7 @@ Last updated: 2026-12-27T07:25Z (PR-009 closed by owner decision).
 | PR-008 | high | upload | ZIP extraction lacked file-count cap and zip-slip reporting | VERIFIED |
 | PR-009 | critical | database | Prod DATABASE_URL points to a Supabase project other than the dashboard-connected one | VERIFIED (closed by owner decision) |
 | PR-012 | high | deployment | Owner-provided Vercel token lost scope access (`forbidden, saml:true`) — SSO relaxation + domain re-bind BLOCKED; #69–#71 builds (headers, cache-busting) ready but not aliased | BLOCKED (owner action) |
+| PR-014 | critical | deployment | vercel.json buildCommand 497 chars > 256 schema limit → ALL deploys since #69 failed validation | FIX MERGED (PR #73); delivery to prod BLOCKED by PR-012 (no API visibility) |
 | PR-013 | medium | qa-pipeline | repair-domain freshness gate too weak (health fields exist since #66 → false "success") | VERIFIED (fixed: `?v=` marker + headers gate) |
 | PR-010 | high | auth | Three legitimate Super Admin accounts exist; brief demands exactly one | OPEN DECISION |
 | PR-011 | low | diagnostics | repair workflow GITHUB_ENV not visible within same step (cosmetic misfire of SSO-wall check) | VERIFIED (harmless) |
@@ -165,3 +166,29 @@ Last updated: 2026-12-27T07:25Z (PR-009 closed by owner decision).
 - The old gate accepted any post-#66 health payload and could claim success
   while a stale build was aliased. Gate now requires the `?v=` cache-bust
   marker + security headers on `/app` (unique to #69+ builds).
+
+### PR-014 — vercel.json schema failure (found 2026-12-27 via owner dashboard report) — FIX MERGED
+- `buildCommand` (inlined in #69) was 497 chars → schema validation failed →
+  every deploy after #69 never built. Correction of the iteration-1
+  attribution: the schema error, not only aliasing, kept prod on the #66
+  build.
+- **Fix (PR #73, merged):** build logic moved verbatim to
+  `scripts/build_static.sh`; `buildCommand = "bash scripts/build_static.sh"`
+  (28 chars); functions/headers/regions preserved. Validated locally (two
+  runs: bust + idempotency + SHA override); CI success on main
+  (653a316); 482 tests green.
+- **Delivery to prod still blocked by PR-012:** the token cannot read the
+  Vercel API (`saml:true`), so the deployment state of 653a316 is not
+  externally observable. Prod smoke run 52078482839: functional steps 10/10
+  PASS on the (old) aliased build; fresh-build marker still absent ~6 min
+  after merge.
+- **Owner actions (choose either):**
+  1. Vercel dashboard → project `aegisreview-ai` → **Deployments**: check
+     the commit `653a316` ("fix(deploy): vercel.json schema-valid again").
+     If READY → Settings → Deployment Protection → **Only Preview
+     Deployments** (restores auto-aliasing; one-time action).
+     If ERROR → share the build log line.
+  2. **Or** provide a fresh Full-Account Vercel token authorized for the
+     SAML scope (`amansaiyeddev-3325`); I then run `repair-domain.yml`
+     (relaxes protection to preview-only + re-binds + verifies with the
+     strict fresh-build gate).
