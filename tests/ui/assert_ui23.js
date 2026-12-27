@@ -165,12 +165,13 @@ async function load(path) {
   // C21 — footer columns
   const cols = Array.from(d.querySelectorAll('.l-foot-links .l-foot-col'));
   const heads = cols.map(c => c.querySelector('.l-foot-head').textContent.trim());
-  T(21, 'footer organised into 3 categorized columns', cols.length === 3 &&
-    JSON.stringify(heads) === JSON.stringify(['Product', 'Developers', 'Company']), heads.join(' / '));
+  T(21, 'footer organised into 4 categorized columns', cols.length === 4 &&
+    JSON.stringify(heads) === JSON.stringify(['Product', 'Developers', 'Company', 'Legal']), heads.join(' / '));
   const allLinks = cols.flatMap(c => Array.from(c.querySelectorAll('a')).map(a => a.getAttribute('href')));
   T(21, 'every original footer destination still present',
     ['/app', '/features', '/how-it-works', '/api', '/documentation', '/docs', '/security-guide',
-     'https://github.com/Eagle-AS0/aegisreview-ai', '/about', '/contact', '/trust'].every(h => allLinks.includes(h)),
+     'https://github.com/Eagle-AS0/aegisreview-ai', '/about', '/contact', '/trust',
+     '/terms', '/privacy'].every(h => allLinks.includes(h)),
     allLinks.length + ' links');
   T(21, 'column layout CSS present', /\.l-foot-links \{[^}]*display: grid/s.test(cssLanding) && /grid-template-columns: repeat\(3/.test(cssLanding));
 
