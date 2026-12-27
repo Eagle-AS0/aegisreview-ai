@@ -13,7 +13,7 @@ production verified via health probe + smoke run 51990442516 (10/10).
 
 | Area | Depth | Result | Evidence |
 |------|-------|--------|----------|
-| Deployment pipeline (Vercel) | deep | domain-pin incident found & fixed; alias diagnostics automated | tracker PR-001; `results/vercel_diagnosis.txt` |
+| Deployment pipeline (Vercel) | deep | domain-pin fixed; **Iteration 2: inlined buildCommand broke schema (>256 chars) — logic moved to scripts/build_static.sh** | tracker PR-001/PR-014; owner dashboard report |
 | Database schema vs models | deep | drift incident found & fixed; generic reconciler + regression tests | tracker PR-002; `tests/test_schema_drift.py` |
 | Prod DB identity | resolved | `koidvejsmviqocbkclgr` (owner-confirmed); dashboard project is staging | tracker PR-009 |
 | Upload/ZIP security | deep | caps, zip-slip, nested-archive guards verified | `tests/test_api.py` ZIP suite |

@@ -3,7 +3,7 @@
   "regions": [
     "fra1"
   ],
-  "buildCommand": "mkdir -p public/static && cp -r aegis/static/. public/static/ && cp aegis/static/landing.html public/index.html && cp aegis/static/index.html public/app.html && cp aegis/static/admin.html public/admin.html && V=\"${VERCEL_GIT_COMMIT_SHA:-$(date -u +%Y%m%d%H%M%S)}\"; for f in public/index.html public/app.html public/admin.html public/superadmin.html public/404.html; do [ -f \"$f\" ] && sed -E -i \"s#(/static/[A-Za-z0-9_./-]+[.](js|css|png|svg|jpeg|jpg|ico|webp))([\\\"'])#\\1?v=$V\\3#g\" \"$f\"; done; true",
+  "buildCommand": "bash scripts/build_static.sh",
   "functions": {
     "api/index.py": {
       "maxDuration": 300,

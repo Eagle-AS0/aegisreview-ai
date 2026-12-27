@@ -31,3 +31,4 @@ node_modules/
 
 # Local runtime artifacts
 job_artifacts/
+public
