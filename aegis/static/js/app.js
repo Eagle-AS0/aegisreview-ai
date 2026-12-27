@@ -3860,8 +3860,10 @@ curl -s ${base}/api/scans/snippet \\
        server-side — the login screen stays minimal otherwise */
     const showSocial = (isLogin || isRegister) && !!state.oauthAny;
     document.getElementById('oauth-block').classList.toggle('hide', !showSocial);
-    document.getElementById('pw-strength').classList.toggle('hide', !isRegister);
-    document.getElementById('pw-strength').classList.toggle('show', isRegister);
+    /* strength meter helps on BOTH new-password modes (register + reset) */
+    const wantsStrength = isRegister || isReset;
+    document.getElementById('pw-strength').classList.toggle('hide', !wantsStrength);
+    document.getElementById('pw-strength').classList.toggle('show', wantsStrength);
       document.getElementById('auth-error').classList.remove('show');
       document.getElementById('resend-line').classList.add('hide');
       document.getElementById('email-field').classList.toggle('hide', isReset);

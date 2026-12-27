@@ -213,7 +213,7 @@ def _setup_mail(monkeypatch, sent):
     monkeypatch.setattr(settings, "SMTP_FROM", "no-reply@test")
     monkeypatch.setattr(settings, "PUBLIC_ORIGIN", "http://testserver")
     monkeypatch.setattr("aegis.api.auth_email.send_mail",
-                        lambda to, subj, body: sent.update(to=to, subj=subj, body=body))
+                        lambda to, subj, body, html=None: sent.update(to=to, subj=subj, body=body))
 
 
 def test_forgot_password_is_uniform_and_sends_link(client, monkeypatch):

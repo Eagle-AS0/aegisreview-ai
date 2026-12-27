@@ -2,6 +2,13 @@
 
 Current test status with evidence. Updated per iteration.
 
+## Iteration 5 — 2026-12-27 (Google + Forgot Password completion)
+
+- **494 passed** (+4: branded mail content, replay-after-use, weak-password
+  422; +2 seam-updated flows). ruff clean.
+- Live preview: forgot honest-unconfigured; 422 on short password; GIS-only
+  providers true. Real SMTP delivery untestable from sandbox (no outbound).
+
 ## Iteration 4 — 2026-12-27 (Google Sign-In)
 
 - **491 passed** (+6 OAuth integration tests). OAuth suite now 34 tests.

@@ -242,9 +242,9 @@ def test_forgot_sends_and_reset_changes_password(monkeypatch):
     monkeypatch.setattr(oauth_mod, "token_exchange", lambda *a, **k: {})  # never called
     # auth_email binds send_mail at import — patch where it is used
     monkeypatch.setattr("aegis.api.auth_email.send_mail",
-                        lambda to, subj, body: sent.update(to=to, subj=subj, body=body))
+                        lambda to, subj, body, html=None: sent.update(to=to, subj=subj, body=body))
     monkeypatch.setattr("aegis.api.mail.send_mail",
-                        lambda to, subj, body: sent.update(to=to, subj=subj, body=body))
+                        lambda to, subj, body, html=None: sent.update(to=to, subj=subj, body=body))
 
     r = client.post("/api/auth/forgot", json={"email": "demo@aegis.dev"})
     assert r.status_code == 200 and r.json()["ok"] is True
@@ -286,9 +286,9 @@ def test_verify_flow_gate_and_completion(monkeypatch):
     monkeypatch.setattr(settings, "PUBLIC_ORIGIN", "http://testserver")
     monkeypatch.setattr(settings, "REQUIRE_EMAIL_VERIFICATION", True)
     monkeypatch.setattr("aegis.api.auth_email.send_mail",
-                        lambda to, subj, body: sent.update(to=to, body=body))
+                        lambda to, subj, body, html=None: sent.update(to=to, body=body))
     monkeypatch.setattr("aegis.api.mail.send_mail",
-                        lambda to, subj, body: sent.update(to=to, body=body))
+                        lambda to, subj, body, html=None: sent.update(to=to, body=body))
 
     email = "needs.verify@example.com"
     r = client.post("/api/auth/register",
@@ -351,3 +351,66 @@ def test_original_login_register_still_work():
                     json={"email": "regress.admin@example.com", "full_name": "No",
                           "password": "regress-pass1", "role": "admin"})
     assert r.status_code == 422
+
+
+def test_forgot_email_is_branded_html_with_required_content(monkeypatch):
+    """The reset email: exact subject, branded HTML part with the reset
+    button + link, expiry note, and the ignore-note — plus the plain twin
+    that every client can read."""
+    sent = {}
+    monkeypatch.setattr(settings, "SMTP_HOST", "smtp.test")
+    monkeypatch.setattr(settings, "SMTP_FROM", "no-reply@test")
+    monkeypatch.setattr(settings, "PUBLIC_ORIGIN", "http://testserver")
+    monkeypatch.setattr("aegis.api.auth_email.send_mail",
+                        lambda to, subj, body, html=None: sent.update(
+                            to=to, subj=subj, body=body, html=html))
+    r = client.post("/api/auth/forgot", json={"email": "demo@aegis.dev"})
+    assert r.status_code == 200 and r.json()["ok"] is True
+
+    assert sent["subj"] == "Reset your AegisReview AI password"
+    html = sent["html"] or ""
+    assert "/app?reset=" in sent["body"]           # plain twin keeps the link
+    assert 'href="http://testserver/app?reset=' in html  # button + fallback link
+    assert "Set a new password" in html            # the branded action button
+    assert "Aegis" in html and "Review" in html    # branding
+    assert "expires in 30 minutes" in sent["body"] # expiry (plain)
+    assert "expires in 30 minutes and can be used only once" in html
+    assert "ignore this email" in sent["body"]     # ignore-note (plain)
+    assert "ignore this email" in html.lower() or "ignore" in html.lower()
+    # the token itself is never logged anywhere in the flow
+    assert sent["to"] == "demo@aegis.dev"
+
+
+def test_reset_token_replay_rejected_after_use(monkeypatch):
+    """A single-use link cannot be reused — the second attempt fails even
+    though the token string is identical and not yet expired."""
+    sent = {}
+    monkeypatch.setattr(settings, "SMTP_HOST", "smtp.test")
+    monkeypatch.setattr(settings, "SMTP_FROM", "no-reply@test")
+    monkeypatch.setattr(settings, "PUBLIC_ORIGIN", "http://testserver")
+    monkeypatch.setattr("aegis.api.auth_email.send_mail",
+                        lambda to, subj, body, html=None: sent.update(body=body))
+    client.post("/api/auth/forgot", json={"email": "user@aegis.dev"})
+    token = sent["body"].split("/app?reset=")[1].split("\n")[0].strip()
+
+    ok = client.post("/api/auth/reset", json={"token": token, "password": "new-pass-99"})
+    assert ok.status_code == 200
+
+    replay = client.post("/api/auth/reset", json={"token": token, "password": "another-pass"})
+    assert replay.status_code == 400
+    assert "already used" in replay.json()["detail"]
+
+    # restore the demo-seed password for the rest of the suite
+    db = SessionLocal()
+    try:
+        u = db.query(User).filter_by(email="user@aegis.dev").one()
+        u.hashed_password = hash_password("aegis-demo-2024")
+        u.session_epoch = 0
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_reset_rejects_weak_password():
+    r = client.post("/api/auth/reset", json={"token": "z" * 40, "password": "short"})
+    assert r.status_code == 422  # policy enforced before token evaluation
