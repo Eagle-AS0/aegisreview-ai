@@ -30,7 +30,8 @@ def call(method, path, token=None, expect=None, **kw):
 
 def register(email, password=PW):
     call("POST", "/api/auth/register", json={
-        "email": email, "full_name": "T " + email.split("@")[0], "password": password})
+        "email": email, "full_name": "T " + email.split("@")[0], "password": password,
+        "accept_terms": True})
     r2 = call("POST", "/api/auth/login", json={"email": email, "password": password})
     tok = r2.json()["access_token"]
     # seeded fixtures represent EXISTING users — mark onboarding complete so

@@ -321,6 +321,35 @@ class DeveloperRequest(Base):
     user = relationship("User", back_populates="developer_request", foreign_keys=[user_id])
 
 
+class LegalConsent(Base):
+    """Server-side record of legal-document acceptance (Terms + Privacy).
+
+    Append-only audit log: one row per acceptance event. Versions come from
+    aegis/legal.py; consent_method ∈ {signup, oauth_onboarding, renewal}.
+    Written only by the server on an authenticated/registration path —
+    there is no endpoint that lets a user write another user's row, and no
+    personal data beyond the user id is stored. Existing users registered
+    before this feature simply have no rows yet (they are never blocked
+    from login); the current-version check is exposed via
+    GET /api/auth/consent so the UI can request renewal where appropriate.
+    """
+
+    __tablename__ = "consent_records"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    terms_version: Mapped[str] = mapped_column(String(16))
+    privacy_version: Mapped[str] = mapped_column(String(16))
+    consent_method: Mapped[str] = mapped_column(String(24), default="signup")
+    accepted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+    user = relationship("User", foreign_keys=[user_id])
+
+
 class PasswordResetToken(Base):
     """Server-side single-use enforcement for password-reset links (§17-B).
 

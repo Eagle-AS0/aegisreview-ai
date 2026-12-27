@@ -15,7 +15,8 @@ def make_user(client, tag="upg"):
     email = f"{tag}-{uuid.uuid4().hex[:8]}@test.dev"
     r = client.post(
         "/api/auth/register",
-        json={"email": email, "full_name": "Upgrade Tester", "password": "password123"},
+        json={"email": email, "full_name": "Upgrade Tester", "password": "password123",
+              "accept_terms": True},
     )
     assert r.status_code == 201, r.text
     return r.json()["access_token"]

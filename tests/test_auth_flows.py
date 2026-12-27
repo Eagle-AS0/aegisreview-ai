@@ -293,7 +293,7 @@ def test_verify_flow_gate_and_completion(monkeypatch):
     email = "needs.verify@example.com"
     r = client.post("/api/auth/register",
                     json={"email": email, "full_name": "Veri",
-                          "password": "verify-pass1"})
+                          "password": "verify-pass1", "accept_terms": True})
     assert r.status_code == 201, r.text
     assert "/app?verify=" in sent.get("body", "")
 
@@ -323,7 +323,8 @@ def test_default_registration_still_auto_verifies(monkeypatch):
     monkeypatch.setattr(settings, "REQUIRE_EMAIL_VERIFICATION", False)
     email = "plain.reg@example.com"
     r = client.post("/api/auth/register",
-                    json={"email": email, "full_name": "Plain", "password": "plain-pass1"})
+                    json={"email": email, "full_name": "Plain", "password": "plain-pass1",
+                          "accept_terms": True})
     assert r.status_code == 201
     login = client.post("/api/auth/login", json={"email": email, "password": "plain-pass1"})
     assert login.status_code == 200
@@ -340,16 +341,19 @@ def test_original_login_register_still_work():
     # creates a PENDING application with the role staying "user"
     r = client.post("/api/auth/register",
                     json={"email": "regress.check@example.com", "full_name": "Reg",
-                          "password": "regress-pass1", "role": "support"})
+                          "password": "regress-pass1", "role": "support",
+                          "accept_terms": True})
     assert r.status_code == 422
     r = client.post("/api/auth/register",
                     json={"email": "regress.developer@example.com", "full_name": "Dev",
-                          "password": "regress-pass1", "role": "developer"})
+                          "password": "regress-pass1", "role": "developer",
+                          "accept_terms": True})
     assert r.status_code == 201 and r.json()["user"]["role"] == "user"
     assert r.json()["user"]["developer_request_status"] == "pending"
     r = client.post("/api/auth/register",
                     json={"email": "regress.admin@example.com", "full_name": "No",
-                          "password": "regress-pass1", "role": "admin"})
+                          "password": "regress-pass1", "role": "admin",
+                          "accept_terms": True})
     assert r.status_code == 422
 
 

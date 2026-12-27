@@ -24,7 +24,7 @@ def test_health(client):
 
 def test_register_login_refresh_flow(client):
     email = "flow@test.dev"
-    r = client.post("/api/auth/register", json={"email": email, "full_name": "Flow", "password": "password123"})
+    r = client.post("/api/auth/register", json={"email": email, "full_name": "Flow", "password": "password123", "accept_terms": True})
     assert r.status_code == 201
     tokens = r.json()
     assert tokens["user"]["email"] == email
@@ -38,7 +38,8 @@ def test_register_login_refresh_flow(client):
 
 
 def test_duplicate_email_rejected(client):
-    payload = {"email": "dup@test.dev", "full_name": "A", "password": "password123"}
+    payload = {"email": "dup@test.dev", "full_name": "A", "password": "password123",
+               "accept_terms": True}
     assert client.post("/api/auth/register", json=payload).status_code == 201
     assert client.post("/api/auth/register", json=payload).status_code == 409
 
@@ -46,7 +47,7 @@ def test_duplicate_email_rejected(client):
 def test_register_role_selection(client):
     """§17-C: public registration is User or a PENDING developer application;
     support/admin are never self-selectable."""
-    base = {"full_name": "Role Pick", "password": "password123"}
+    base = {"full_name": "Role Pick", "password": "password123", "accept_terms": True}
     r = client.post("/api/auth/register",
                     json={**base, "email": "role-dev@test.dev", "role": "developer"})
     assert r.status_code == 201 and r.json()["user"]["role"] == "user"
@@ -111,7 +112,8 @@ def test_scan_detail_and_list(client, auth):
 def test_scan_of_other_user_is_404(client, auth):
     other = client.post(
         "/api/auth/register",
-        json={"email": "other@test.dev", "full_name": "O", "password": "password123"},
+        json={"email": "other@test.dev", "full_name": "O", "password": "password123",
+            "accept_terms": True},
     ).json()
     h = {"Authorization": f"Bearer {other['access_token']}"}
     assert client.get("/api/scans/does-not-exist", headers=h).status_code == 404
@@ -230,7 +232,8 @@ def test_rules_catalog_is_public(client):
 def test_admin_requires_admin_role(client, auth):
     assert client.get("/api/admin/overview", headers=auth).status_code == 200
     user = client.post("/api/auth/register",
-                       json={"email": "plain@test.dev", "full_name": "P", "password": "password123"}).json()
+                       json={"email": "plain@test.dev", "full_name": "P", "password": "password123",
+                       "accept_terms": True}).json()
     h = {"Authorization": f"Bearer {user['access_token']}"}
     assert client.get("/api/admin/overview", headers=h).status_code == 403
 
@@ -315,8 +318,9 @@ def test_repo_endpoint_rejects_bad_url_and_requires_auth(client, auth):
 def test_developer_project_assignment_flow(client, auth):
     """Admin assigns a developer: visibility + read/triage access, delete stays denied,
     unassign revokes everything, non-admins cannot assign."""
-    dev = {"email": "dev-assign@test.dev", "full_name": "Dev One", "password": "password123"}
-    owner = {"email": "owner-assign@test.dev", "full_name": "Owner One", "password": "password123"}
+    dev = {"email": "dev-assign@test.dev", "full_name": "Dev One", "password": "password123", "accept_terms": True}
+    owner = {"email": "owner-assign@test.dev", "full_name": "Owner One", "password": "password123",
+             "accept_terms": True}
     assert client.post("/api/auth/register", json=dev).status_code == 201
     assert client.post("/api/auth/register", json=owner).status_code == 201
 
@@ -383,7 +387,8 @@ def test_admin_reports_endpoint(client, auth):
     """Admin report history is admin-only and lists reports across users."""
     assert client.get("/api/admin/reports", headers=auth).status_code == 200
     user = client.post("/api/auth/register",
-                       json={"email": "noreport@test.dev", "full_name": "N", "password": "password123"}).json()
+                       json={"email": "noreport@test.dev", "full_name": "N", "password": "password123",
+                       "accept_terms": True}).json()
     h = {"Authorization": f"Bearer {user['access_token']}"}
     assert client.get("/api/admin/reports", headers=h).status_code == 403
 
@@ -392,7 +397,7 @@ def test_admin_password_reset(client, auth):
     """Admin can set a new password for a user; the old password stops working."""
     reg = client.post("/api/auth/register",
                       json={"email": "resetme@test.dev", "full_name": "Reset Me",
-                            "password": "password123"})
+                            "password": "password123", "accept_terms": True})
     assert reg.status_code == 201
     h = {"Authorization": f"Bearer {reg.json()['access_token']}"}
     uid = client.get("/api/auth/me", headers=h).json()["id"]
@@ -466,7 +471,7 @@ def test_findings_list_is_scoped_to_owner(client, auth):
                 headers=auth)
     other = client.post("/api/auth/register", json={
         "email": "findscope@example.com", "full_name": "Other User",
-        "password": "Find-Scope-Pass1", "role": "user"}).json()
+        "password": "Find-Scope-Pass1", "role": "user", "accept_terms": True}).json()
     oheaders = {"Authorization": "Bearer " + other["access_token"]}
     client.post("/api/scans/snippet", json={"code": VULN, "filename": "theirs.py"},
                 headers=oheaders)
