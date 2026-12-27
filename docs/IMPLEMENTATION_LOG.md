@@ -22,9 +22,13 @@ denied by the GitHub integration (403) — owner action if desired.
 - Smoke journey extended to 12 steps: `pdf_report` (%PDF magic bytes) +
   `project_history` (GET /api/scans?project_id=).
 
-**Tests:** suite re-run green (485). **Next:** merge → deploy → prod smoke
-(evaluate all 12 steps; headers_and_busting may still fail until PR-012
-owner action lands).
+**Outcome:** merged (PR #76). Prod smoke run 52080128381 — **11/12 PASS**:
+both new steps verified live (pdf_report: 200, 4257 bytes, %PDF magic;
+project_history: 200, 6 scans). Only `headers_and_busting` FAIL — the
+standing PR-012 blocker (fresh build not aliased; owner action pending).
+Security incident remediated in code; password rotation requires the
+owner's SUPER_ADMIN_PASSWORD env update (bootstrap re-sync makes API-side
+rotation futile — see tracker PR-015).
 
 ---
 

@@ -7,6 +7,10 @@ Current test status with evidence. Updated per iteration.
 - Suite green including 3 new repo-hygiene tests (485 total).
 - Smoke journey = 12 steps (adds pdf_report magic-byte check,
   project_history ownership-scoped listing).
+- **Prod smoke run 52080128381: 11/12 PASS** — pdf_report 200, 4257 bytes,
+  `%PDF-` magic ✓; project_history 200, 6 scans ✓; all functional flows ✓.
+  Only `headers_and_busting` FAIL = PR-012 (prod aliased build predates
+  #69; owner Vercel action pending — tracker PR-014).
 - Credentials removed from prod-smoke.yml; probe-account-only policy pinned
   by tests. Rotation = owner env action (see tracker PR-015).
 
