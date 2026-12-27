@@ -15,13 +15,9 @@ from __future__ import annotations
 
 import pytest
 
-from aegis.api.app import app
 from aegis.config import settings
 from aegis.db import SessionLocal, User
 from aegis.security import hash_password
-from fastapi.testclient import TestClient
-
-client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
@@ -41,13 +37,19 @@ def _restore_demo_password():
 def _patch_mail(monkeypatch, sent):
     monkeypatch.setattr(settings, "SMTP_HOST", "smtp.test")
     monkeypatch.setattr(settings, "SMTP_FROM", "no-reply@test")
-    monkeypatch.setattr("aegis.api.auth_email.send_mail",
-                        lambda to, subj, body: sent.update(to=to, subj=subj, body=body))
-    monkeypatch.setattr("aegis.api.mail.send_mail",
-                        lambda to, subj, body: sent.update(to=to, subj=subj, body=body))
+
+    def fake(to, subj, body):
+        sent.update(to=to, subj=subj, body=body)
+
+    monkeypatch.setattr("aegis.api.auth_email.send_mail", fake)
+    monkeypatch.setattr("aegis.api.mail.send_mail", fake)
+    # belt and braces: patch the name in the handler's own globals, which is
+    # the dict actually consulted at call time regardless of import aliasing
+    from aegis.api.auth_email import forgot
+    monkeypatch.setitem(forgot.__globals__, "send_mail", fake)
 
 
-def test_forgot_without_public_origin_still_sends_real_mail(monkeypatch):
+def test_forgot_without_public_origin_still_sends_real_mail(client, monkeypatch):
     sent = {}
     _patch_mail(monkeypatch, sent)
     monkeypatch.setattr(settings, "PUBLIC_ORIGIN", "")
@@ -68,7 +70,7 @@ def test_forgot_without_public_origin_still_sends_real_mail(monkeypatch):
     assert r.status_code == 200, r.text
 
 
-def test_db_fallback_guard_blocks_auth_writes(monkeypatch):
+def test_db_fallback_guard_blocks_auth_writes(client, monkeypatch):
     monkeypatch.setattr(settings, "DATABASE_URL_FAILED", True)
     try:
         r = client.post("/api/auth/register", json={
@@ -94,7 +96,7 @@ def test_db_fallback_guard_blocks_auth_writes(monkeypatch):
         monkeypatch.setattr(settings, "DATABASE_URL_FAILED", False)
 
 
-def test_health_flags_fallback_and_scrubs_db_host(monkeypatch):
+def test_health_flags_fallback_and_scrubs_db_host(client, monkeypatch):
     monkeypatch.setattr(settings, "DATABASE_URL_FAILED", True)
     monkeypatch.setattr(
         settings, "DATABASE_URL_ERROR",
