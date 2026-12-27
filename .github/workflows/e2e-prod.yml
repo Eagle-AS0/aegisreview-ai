@@ -149,22 +149,28 @@ jobs:
           SCRIPT
           node e2e.mjs
 
-      - name: Upload screenshots
+      - name: Upload screenshots + report
         uses: actions/upload-artifact@v4
         with:
-          name: prod-e2e-screenshots
-          path: shots/
+          name: prod-e2e-evidence
+          path: |
+            shots/
+            results/prod_e2e.json
 
       - name: Commit the report to the requested branch
+        if: ${{ always() && inputs.commit_to_branch != '' }}
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit_to_branch }}
+          fetch-depth: 0
+          token: ${{ github.token }}
+
+      - name: Push the report
         if: ${{ always() && inputs.commit_to_branch != '' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin "${{ inputs.commit_to_branch }}"
-          git checkout "${{ inputs.commit_to_branch }}"
-          cp results/prod_e2e.json results/prod_e2e.json
-          mkdir -p results
-          cp results/prod_e2e.json results/prod_e2e.json
+          ls -la results/ shots/ | head -12
           git add results/prod_e2e.json
           git commit -m "e2e: production browser-level verification report" || echo "no changes"
           git push origin "${{ inputs.commit_to_branch }}"
