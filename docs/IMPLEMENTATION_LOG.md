@@ -4,6 +4,17 @@ Append-only log of engineering iterations. Each entry: discovered →
 implemented → tested → verified → next. Historical detail for the recovery
 phase lives in `PRODUCTION_RECOVERY_TRACKER.md` and `docs/recovery/`.
 
+## Iteration 8 — 2026-12-27: flagship Google button + verification
+
+Login/signup: dedicated full-width "Continue with Google" row (official G
+SVG, dark-theme hover lift/active press/focus ring, aria-label). GIS remains
+primary (Google-rendered button when configured); custom button = fallback.
++1 markup test → suite 520. Verified live on the preview (real client ID):
+providers google:true, button markup served, GIS nonce 200. Prod activation
+still pending the owner's Vercel env paste (PR-018 steps unchanged).
+
+---
+
 ## Iteration 7 — 2026-12-27: forgot-password "not working" → transports + live proof
 
 **User report:** the forgot screen answers "Self-service email reset is not

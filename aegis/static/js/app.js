@@ -4202,12 +4202,11 @@ curl -s ${base}/api/scans/snippet \\
       let anyOn = false;
       document.querySelectorAll('.oauth-btn').forEach((btn) => {
         const p = btn.dataset.provider;
-        const label = (btn.querySelector('span') || {}).textContent || p;
         if (prov[p]) {
           anyOn = true;
           btn.classList.remove('hide');
           btn.disabled = false;
-          btn.title = `Continue with ${label}`;
+          btn.title = `Continue with ${p.charAt(0).toUpperCase() + p.slice(1)}`;
           btn.addEventListener('click', () => { location.href = '/api/auth/oauth/' + p; });
         } else {
           btn.classList.add('hide');
