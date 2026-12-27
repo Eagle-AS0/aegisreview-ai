@@ -38,15 +38,11 @@ def _patch_mail(monkeypatch, sent):
     monkeypatch.setattr(settings, "SMTP_HOST", "smtp.test")
     monkeypatch.setattr(settings, "SMTP_FROM", "no-reply@test")
 
-    def fake(to, subj, body):
-        sent.update(to=to, subj=subj, body=body)
+    def fake(to, subj, body, html=None, **_kw):
+        sent.update(to=to, subj=subj, body=body, html=html)
 
     monkeypatch.setattr("aegis.api.auth_email.send_mail", fake)
     monkeypatch.setattr("aegis.api.mail.send_mail", fake)
-    # belt and braces: patch the name in the handler's own globals, which is
-    # the dict actually consulted at call time regardless of import aliasing
-    from aegis.api.auth_email import forgot
-    monkeypatch.setitem(forgot.__globals__, "send_mail", fake)
 
 
 def test_forgot_without_public_origin_still_sends_real_mail(client, monkeypatch):

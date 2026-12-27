@@ -7,7 +7,7 @@ marked accordingly.
 
 | Suite / check | Command | Result |
 |---|---|---|
-| Backend (full) | `pytest tests -q` | **497 passed**, 1 upstream warning (Starlette TestClient deprecation) |
+| Backend (full) | `pytest tests -q` | **539 passed**, 1 upstream warning (Starlette TestClient deprecation). Count is on the PR #81 + main merged tree (2026-12-27 reconciliation: Resend transport + recovery guards). |
 | Hardening subset | `pytest tests/test_security_hardening.py` | **18 passed** — ZIP containment/caps/symlink, capped reads, CI-gate budget, Redis TTL, login clearing + timing path, headers, CORS default, OpenAPI ids, Vercel pins, **buildCommand ≤256**, build-script staging/stamping, cache rules, vercelignore |
 | Vercel config | JSON parse + length asserts | `buildCommand` 28 chars, `installCommand` 31 chars — within the 256-char schema limit (regression: 497 at `18027aa`-era commits) |
 | Vercel CLI | `vercel build` (CLI 69.10.0, scratch copy) | **Blocked by sandbox**: `Couldn't reach api.vercel.com` before validation — CLI schema validation of the fixed file is **not** evidenced here |
@@ -40,3 +40,6 @@ marked accordingly.
 - Preview deployment of this fix **verified green** via PR #74's Vercel
   check; production deployment still pending merge to `main` + prod-smoke
   — see backlog P0.
+
+## Merge reconciliation (2026-12-27, PR #81)
+
