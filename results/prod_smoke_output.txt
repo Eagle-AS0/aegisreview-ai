@@ -1,6 +1,5 @@
 PASS health: status=200 db=postgresql fallback=False super_admin=True
 FAIL headers_and_busting: status=200 nosniff=None frame=None referrer=None hsts=yes cache_busted=False
-super-admin session for diagnostics: ok
 PASS login_probe_account: existing QA account logged in
 PASS duplicate_signup_rejected: status=409
 PASS profile_readable: status=200 role=user name='QA Probe (automated)'
@@ -11,6 +10,8 @@ PASS report_generate: status=200 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=de
 PASS findings_endpoint: status=200 rows=10
-PASS dashboard_stats: status=200 total_scans=8 by_severity={'critical': 8, 'high': 8, 'medium': 0, 'low': 0, 'info': 0}
+PASS pdf_report: status=200 bytes=4257 magic=b'%PDF-'
+PASS project_history: status=200 rows=6 (snippet + zip expected)
+PASS dashboard_stats: status=200 total_scans=12 by_severity={'critical': 12, 'high': 12, 'medium': 0, 'low': 0, 'info': 0}
 
-10/11 steps passed
+12/13 steps passed
