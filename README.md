@@ -85,7 +85,7 @@ driving Chrome against a seeded instance — never mocked-up images).
 | | |
 |---|---|
 | ![Login](screenshots/01-login.png) | ![Onboarding](screenshots/02-onboarding.png) |
-| **Sign in** — minimal email/password gate; the "Sign in with Google" button appears here once `GOOGLE_CLIENT_ID` is configured | **First-time onboarding** — role choice and guided setup, skippable step by step |
+| **Sign in** — minimal email/password gate; "Continue with Google" appears once `GOOGLE_CLIENT_ID` is configured; "Forgot password?" opens the reset flow | **First-time onboarding** — role choice and guided setup, skippable step by step |
 | ![User dashboard](screenshots/03-user-dashboard.png) | ![New scan](screenshots/05-new-scan.png) |
 | **User dashboard** — live scan results, score trend, remediation progress | **New scan** — snippet / file / ZIP / repository |
 | ![Projects](screenshots/04-projects.png) | ![Findings](screenshots/06-findings.png) |
@@ -185,11 +185,31 @@ denied server-side and covered by the RBAC test matrix.
 ### Authentication
 
 Email + password (bcrypt), Google Identity Services sign-in (FedCM, official
-Google button, server-side ID-token validation), GitHub / Microsoft / Apple
-OAuth authorization-code flows with PKCE, email verification & password
-recovery via SMTP (honest "not configured" answers instead of fake emails),
-single-use exchange codes, refresh tokens with session epochs. New social
-accounts always start as `user`; Google profile data never grants roles.
+Google button, server-side RS256/JWKS ID-token validation), GitHub /
+Microsoft / Apple OAuth authorization-code flows with PKCE, email
+verification & password recovery via SMTP (honest "not configured" answers
+instead of fake emails), single-use exchange codes, refresh tokens with
+session epochs. New social accounts always start as `user`; Google profile
+data never grants roles.
+
+**Google Sign-In (status 2026-12-27):** implemented and covered by a 37-test
+OAuth suite (CSRF/state, linking, role safety, session persistence, the full
+onboarding → developer-request → pending chain). To activate in production:
+create a Google Cloud **Web** OAuth client with JavaScript origin
+`https://aegisreview-ai.vercel.app`, set `GOOGLE_CLIENT_ID` on Vercel, and
+redeploy — the button appears on the login and signup screens
+(`GOOGLE_CLIENT_SECRET` is optional and only enables the PKCE redirect
+fallback; the GIS flow needs no secret). Checklist:
+`docs/GOOGLE_AUTH_SETUP.md` §9.
+
+**Forgot password (status 2026-12-27):** the complete flow ships —
+anti-enumeration request endpoint, single-use SHA-256-hashed tokens (30-min
+expiry, newest link wins), branded HTML + plain-text reset email (button,
+expiry note, ignore-note), strength meter and matching validation on the
+reset form, session-epoch bump that kills all previous sessions on reset.
+To activate delivery: set `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` /
+`SMTP_PASSWORD` / `SMTP_FROM` (and `PUBLIC_ORIGIN`) on Vercel. Until then
+the login screen answers honestly that email is not configured.
 
 ---
 
@@ -254,7 +274,8 @@ flowchart TB
 | **Scanning engine** (`aegis/engine/`) | Masking → per-language rule matching → taint tracing → scoring → exporters | Deterministic core: same input, same report, offline | Extracted source files → findings + score | DB via app services |
 | **Upload processing** | Zip-slip/traversal/size/binary guards; extraction to a transient dir; **payloads discarded after analysis** | Privacy by design — no source code at rest | multipart ZIP → file tree + metadata only | engine |
 | **BYOK AI layer** (`aegis/ai.py`, `byok.py`) | Decrypts the user's key in-memory, builds the provider request, sanitizes failures | Users spend their own provider account; the platform never proxies AI | findings context → suggestion text | AI provider over TLS |
-| **OAuth / GIS** (`aegis/api/oauth.py`) | Two Google paths (redirect PKCE + GIS ID token) + 3 more providers; verified-email linking; role always `user` on sign-up | Real federated login without a second account system | provider callbacks / GIS credentials → app session | identity providers |
+| **OAuth / GIS** (`aegis/api/oauth.py`) | Two Google paths (redirect PKCE + GIS ID token) + 3 more providers; verified-email linking; role always `user` on sign-up; GIS-only deployments activate the button from the public client ID alone (PR-017) | Real federated login without a second account system | provider callbacks / GIS credentials → app session | identity providers |
+| **Password recovery** (`aegis/api/auth_email.py`, `mail.py`) | Anti-enumeration forgot endpoint; single-use sha256-hashed reset tokens (30 min, newest wins); branded multipart email (HTML button + plain twin); reset bumps the session epoch, killing prior sessions | Account recovery without fake deliveries; old sessions die on credential change | SMTP (optional; honest when unset) | — |
 | **Background jobs** (`aegis/api/jobs.py`, `aegis/worker`) | Optional Redis queue: retries, heartbeat recovery, dead-letter, 7-day retention | Long scans shouldn't occupy a serverless invocation; inline mode is the default | scan jobs → scan results | Redis (optional), DB |
 
 ---

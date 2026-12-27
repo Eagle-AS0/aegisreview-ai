@@ -4,6 +4,37 @@ Append-only log of engineering iterations. Each entry: discovered →
 implemented → tested → verified → next. Historical detail for the recovery
 phase lives in `PRODUCTION_RECOVERY_TRACKER.md` and `docs/recovery/`.
 
+## Iteration 5 — 2026-12-27: Google OAuth + Forgot Password (audit → complete)
+
+**Feature 1 — Google login/signup:** audited fully in Iteration 4 (PR #82):
+GIS/FedCM + PKCE redirect fallback, server-side validation, role-safe
+provisioning, 37 OAuth tests, GIS-only activation fix. No code gaps remain;
+production activation = owner config (GOOGLE_CLIENT_ID), documented
+(docs/GOOGLE_AUTH_SETUP.md §9). Preview verified in configured state.
+
+**Feature 2 — Forgot password (this iteration):** audited the complete flow —
+backend already solid (anti-enumeration uniform response, single-use
+SHA-256-hashed 30-min tokens with jti + newest-wins, session-epoch kill,
+audit log, no token/secret logging). Found + closed two gaps:
+1. **Branded email** (was plain-text): multipart HTML + plain — exact
+   subject "Reset your AegisReview AI password", inline-styled branded
+   template with secure button + raw-link fallback, 30-min expiry note,
+   ignore-note; plain twin for all clients. `send_mail(..., html=None)`
+   stays backward-compatible.
+2. **Strength meter on reset mode** (was register-only) in the SPA.
+Tests +4 (branded-content assertions, replay-after-use rejection, weak
+password 422) → suite **494 passed**. Test seams updated (lambda signatures
+accept html kwarg).
+
+**Verified live (preview):** forgot → honest not-configured message; reset
+rejects short passwords (422); providers Google:true in GIS-only config.
+Real SMTP delivery is NOT testable from the sandbox (no outbound mail) —
+delivery requires owner SMTP_* env; honest status below in the report.
+
+**README updated** (auth section, architecture table, screenshot caption).
+
+---
+
 ## Iteration 4 — 2026-12-27: Google Sign-In — audit, fix, activation path
 
 **Audit outcome:** Google sign-in was already fully implemented (PR #44):

@@ -86,17 +86,88 @@ def forgot(payload: ForgotIn):
         try:
             send_mail(
                 user.email,
-                "Reset your AegisReview password",
-                f"Hello {user.full_name},\n\n"
-                "Use the link below to choose a new password. It expires in 30 minutes:\n\n"
-                f"{link}\n\n"
-                "If you did not request this, you can ignore this email — your "
-                "password stays unchanged.\n\n— AegisReview",
+                "Reset your AegisReview AI password",
+                _reset_mail_plain(user.full_name, link),
+                html=_reset_mail_html(user.full_name, link),
             )
         except Exception as exc:  # noqa: BLE001 — surface the truth, not a fake ok
             raise HTTPException(502, "The reset email could not be sent. Try again later.") from exc
     return {"ok": True,
             "detail": "If an account exists for that email, a reset link is on its way."}
+
+
+_RESET_EXPIRY_MINUTES = 30
+
+
+def _reset_mail_plain(name: str, link: str) -> str:
+    """Plain-text twin of the reset email (every client can read it)."""
+    return (
+        f"Hello {name},\n\n"
+        "We received a request to reset the password for your AegisReview AI "
+        "account. Click the link below to choose a new password:\n\n"
+        f"{link}\n\n"
+        f"This link expires in {_RESET_EXPIRY_MINUTES} minutes and can be used "
+        "only once.\n\n"
+        "If you did not request a password reset, you can safely ignore this "
+        "email — your password stays unchanged.\n\n"
+        "— The AegisReview AI team"
+    )
+
+
+def _reset_mail_html(name: str, link: str) -> str:
+    """Branded HTML reset email. All styling is inline (email clients strip
+    <style>); the action is a styled button plus the raw link as fallback.
+    No tokens are logged anywhere in this flow."""
+    from html import escape as _e
+    n, url = _e(name), _e(link, quote=True)
+    return f"""<!doctype html>
+<html><body style="margin:0;padding:0;background:#f4f6fa;font-family:Inter,Segoe UI,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 0;">
+    <tr><td align="center">
+      <table role="presentation" width="520" cellpadding="0" cellspacing="0"
+             style="background:#ffffff;border-radius:12px;border:1px solid #e3e8ef;padding:36px 40px;">
+        <tr><td style="font-size:15px;font-weight:700;color:#111827;letter-spacing:.2px;">
+          Aegis<span style="color:#4f46e5;">Review</span>&nbsp;AI
+        </td></tr>
+        <tr><td style="height:22px;line-height:22px;">&nbsp;</td></tr>
+        <tr><td style="font-size:20px;font-weight:700;color:#111827;">
+          Reset your password
+        </td></tr>
+        <tr><td style="height:10px;line-height:10px;">&nbsp;</td></tr>
+        <tr><td style="font-size:14px;color:#4b5563;line-height:1.6;">
+          Hello {n},<br/>
+          We received a request to reset the password for your AegisReview AI
+          account. Click the button below to choose a new password.
+        </td></tr>
+        <tr><td style="height:24px;line-height:24px;">&nbsp;</td></tr>
+        <tr><td align="center">
+          <a href="{url}"
+             style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;
+                    font-size:14px;font-weight:600;padding:12px 28px;border-radius:8px;">
+            Set a new password
+          </a>
+        </td></tr>
+        <tr><td style="height:18px;line-height:18px;">&nbsp;</td></tr>
+        <tr><td style="font-size:12px;color:#6b7280;line-height:1.6;">
+          If the button does not work, copy this link into your browser:<br/>
+          <a href="{url}" style="color:#4f46e5;word-break:break-all;">{url}</a>
+        </td></tr>
+        <tr><td style="height:18px;line-height:18px;">&nbsp;</td></tr>
+        <tr><td style="font-size:13px;color:#374151;line-height:1.6;">
+          This link expires in {_RESET_EXPIRY_MINUTES} minutes and can be used only once.
+        </td></tr>
+        <tr><td style="height:24px;line-height:24px;">&nbsp;</td></tr>
+        <tr><td style="font-size:13px;color:#4b5563;line-height:1.6;border-top:1px solid #eef1f5;padding-top:16px;">
+          Didn't request a reset? You can safely ignore this email — your
+          password stays unchanged.
+        </td></tr>
+        <tr><td style="font-size:12px;color:#9aa3af;padding-top:14px;">
+          — The AegisReview AI team · security@aegisreview.ai
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>"""
 
 
 @router.post("/reset")
