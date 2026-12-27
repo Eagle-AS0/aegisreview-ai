@@ -32,7 +32,30 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - name: Test suite
-        run: python -m pytest tests/ -q
+        run: python -m pytest tests/ -q --tb=short --junitxml=/tmp/junit.xml
+      - name: Surface test failures as PR annotations
+        if: failure()
+        run: |
+          python3 - <<'PYEOF'
+          import os
+          import xml.etree.ElementTree as ET
+          path = "/tmp/junit.xml"
+          if not os.path.exists(path):
+              print("::error::pytest produced no junit report (collection error?)")
+              raise SystemExit(0)
+          count = 0
+          for tc in ET.parse(path).iter("testcase"):
+              for bad in tc.findall("failure") + tc.findall("error"):
+                  cls = tc.get("classname", "")
+                  name = tc.get("name", "")
+                  text = (bad.text or bad.get("message", "")).strip()
+                  lines = [ln.strip() for ln in text.splitlines() if ln.strip()][-6:]
+                  msg = f"{name}: " + " | ".join(lines)
+                  msg = msg.replace("%", "%25").replace("\r", "").replace("\n", "%0A")[:3000]
+                  print(f"::error file={cls.replace('.', '/')}.py,title={cls}::{msg}")
+                  count += 1
+          print(f"pytest failures/errors surfaced: {count}")
+          PYEOF
       - name: Engine smoke test
         run: python -m aegis samples/vulnerable-app -f sarif -o /tmp/aegis.sarif
       - name: Dogfood — scan our own source
