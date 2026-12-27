@@ -4,6 +4,35 @@ Append-only log of engineering iterations. Each entry: discovered →
 implemented → tested → verified → next. Historical detail for the recovery
 phase lives in `PRODUCTION_RECOVERY_TRACKER.md` and `docs/recovery/`.
 
+## Iteration 2 — 2026-12-27 (emergency): vercel.json schema recovery
+
+**Discovered:** deploys since PR #69 were FAILING Vercel schema validation —
+`buildCommand exceeds 256 characters` (497 chars: I inlined the whole
+cache-busting shell loop into vercel.json). This, not only aliasing, is why
+prod still served the #66 build at the 07:44 smoke (iteration-1 attribution
+corrected: the aliasing diagnosis from 2026-12-26 remains valid evidence,
+but the schema error was the active blocker and the morning diagnosis run
+returned empty output so it went unseen). Found via the owner's Vercel
+dashboard report (commit 18027aa).
+
+**Implemented:**
+- `scripts/build_static.sh` — build logic relocated verbatim (static staging
+  + `?v=<commit-sha>` busting for public/*.html copies), executable via
+  `bash scripts/build_static.sh`.
+- `vercel.json` buildCommand → 28 chars; functions/headers/regions/$schema
+  preserved byte-for-byte.
+- `public/` gitignored (build artifact of the Vercel image).
+
+**Validation (Phase 3):** vercel.json parses, 28 ≤ 256, all keys preserved ·
+build script run twice locally (fresh bust + SHA override + idempotency, no
+double-bust) · ruff clean · **482 passed** (152.9 s).
+
+**Next:** merge → GitHub-integration deploy must BUILD (schema-valid) →
+prod smoke decides whether aliasing also works or PR-012 (SSO protection /
+token scope) remains the only blocker.
+
+---
+
 ## Iteration 1 — 2026-12-27: security headers, cache freshness, loop bootstrap
 
 **Discovered (audit sweep):**

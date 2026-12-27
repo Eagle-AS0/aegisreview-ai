@@ -2,6 +2,14 @@
 
 Current test status with evidence. Updated per iteration.
 
+## Iteration 2 — 2026-12-27 (emergency schema recovery)
+
+- **Full suite: 482 passed** (152.9 s), ruff clean.
+- vercel.json validated (28-char buildCommand, config preserved); build
+  script exercised twice locally (bust + idempotency + SHA override).
+- Deploy status: verified via prod smoke after merge (headers_and_busting
+  step is the fresh-build marker). No fake deploy claims.
+
 ## Iteration 1 — 2026-12-27
 
 - **Full suite: 482 passed** (167 s), ruff clean. Growth: 479 → 482 (+3).
