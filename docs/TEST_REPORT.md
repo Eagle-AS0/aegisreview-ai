@@ -2,6 +2,13 @@
 
 Current test status with evidence. Updated per iteration.
 
+## Iteration 7 — 2026-12-27 (email transports + live proof)
+
+- **498 passed** (+4 transport tests). ruff clean.
+- Live: forgot→email→reset→login verified end-to-end on the preview with the
+  dev mail sink; anti-enumeration confirmed live (unknown address: same
+  response, no mail). Prod: still honest-unconfigured until RESEND_API_KEY.
+
 ## Iteration 5 — 2026-12-27 (Google + Forgot Password completion)
 
 - **494 passed** (+4: branded mail content, replay-after-use, weak-password

@@ -24,6 +24,7 @@ Last updated: 2026-12-27T07:25Z (PR-009 closed by owner decision).
 | PR-009 | critical | database | Prod DATABASE_URL points to a Supabase project other than the dashboard-connected one | VERIFIED (closed by owner decision) |
 | PR-012 | high | deployment | Owner-provided Vercel token lost scope access (`forbidden, saml:true`) — SSO relaxation + domain re-bind BLOCKED; #69–#71 builds (headers, cache-busting) ready but not aliased | BLOCKED (owner action) |
 | PR-018 | medium | auth-config | Owner provided GOOGLE_CLIENT_ID; Vercel connector denied env-write (both scopes) → activation = owner one-paste in Vercel env | PARTIAL (preview active with real ID; prod pending owner paste) |
+| PR-019 | high | auth-email | User reported forgot-password "not working" — root cause: no transport configured; Vercel also blocks raw SMTP | RESOLVED in code (Resend HTTP transport + dev sink + live E2E proof); prod needs RESEND_API_KEY env |
 | PR-014 | critical | deployment | vercel.json buildCommand 497 chars > 256 schema limit → ALL deploys since #69 failed validation | FIX MERGED (PR #73); delivery to prod BLOCKED by PR-012 (no API visibility) |
 | PR-015 | critical | security | Super-admin credentials hardcoded in prod-smoke.yml (exposed in git history since #65) | REMEDIATED (code); ROTATION = owner env action |
 | PR-016 | medium | qa-pipeline | Smoke lacked independent PDF-report and scan-history verification | VERIFIED (new steps pdf_report + project_history) |

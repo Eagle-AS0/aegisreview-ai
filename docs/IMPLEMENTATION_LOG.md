@@ -4,6 +4,37 @@ Append-only log of engineering iterations. Each entry: discovered →
 implemented → tested → verified → next. Historical detail for the recovery
 phase lives in `PRODUCTION_RECOVERY_TRACKER.md` and `docs/recovery/`.
 
+## Iteration 7 — 2026-12-27: forgot-password "not working" → transports + live proof
+
+**User report:** the forgot screen answers "Self-service email reset is not
+configured". Correct behavior (no fake sends) but the flow must WORK.
+**Diagnosis:** no transport configured in the tested environment; also raw
+SMTP is blocked on Vercel serverless, so the obvious SMTP_* fix would fail
+in production even when set.
+
+**Implemented:**
+- HTTP transport: `RESEND_API_KEY`/`RESEND_FROM` → Resend API over HTTPS
+  (Vercel-compatible), dispatched in `mail.py`; SMTP unchanged as second
+  transport; `email_configured` = either.
+- `scripts/dev_mail_sink.py`: local SMTP sink storing real .eml files so the
+  real code path is exercisable offline (dev aid, gitignored mailbox).
+- 4 new tests (`test_mail_providers.py`): configured-matrix, branded Resend
+  payload, honest HTTP-500 failure, forgot-end-to-end over the HTTP
+  transport → suite **498 passed**.
+- `docs/EMAIL_SETUP.md`: three options + invariants; README pointer.
+
+**Live verification (preview, real code path):** forgot for known address →
+branded email captured (correct subject, HTML button, expiry note); unknown
+address → identical response, NO email (anti-enumeration live); token →
+reset → old password 401, new password 200; demo password restored.
+
+**Production status (honest):** prod still answers honestly (no transport
+configured). To enable: owner sets `RESEND_API_KEY` (+ `RESEND_FROM`) on
+Vercel — one env var, no SMTP port issues. Admin-console reset remains
+available meanwhile.
+
+---
+
 ## Iteration 6 — 2026-12-27: Google client ID received; activation attempted
 
 Owner provided the production Web client ID. Local preview restarted with
