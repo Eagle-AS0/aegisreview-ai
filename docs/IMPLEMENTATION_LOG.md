@@ -1,0 +1,60 @@
+# IMPLEMENTATION LOG — AegisReview AI
+
+Append-only log of engineering iterations. Each entry: discovered →
+implemented → tested → verified → next. Historical detail for the recovery
+phase lives in `PRODUCTION_RECOVERY_TRACKER.md` and `docs/recovery/`.
+
+## Iteration 1 — 2026-12-27: security headers, cache freshness, loop bootstrap
+
+**Discovered (audit sweep):**
+1. No browser-hardening headers on any response (nosniff / frame /
+   referrer / HSTS all absent).
+2. Stale-bundle window (tracker PR-005): `/static/*` cached 1 h + SWR and
+   all HTML referenced assets bare (`/static/js/api.js`) — after each deploy
+   users could run the previous bundle for up to an hour.
+3. `repair-domain.yml` checked a GITHUB_ENV value inside the same step that
+   wrote it (tracker PR-011) — cosmetic misfire, final gate unaffected.
+
+**Implemented:**
+- `aegis/api/app.py`: `security_headers` middleware (nosniff, SAMEORIGIN,
+  strict-origin-when-cross-origin, HSTS; CSP deliberately deferred — B-1).
+- `aegis/api/app.py`: `_asset_version()` (VERCEL_GIT_COMMIT_SHA → fallback
+  VERSION) + `_cache_busted()` (lru_cached, idempotent regex) applied to all
+  7 served HTML shells incl. the 404 page.
+- `vercel.json`: buildCommand now cache-busts the static HTML copies
+  (`public/*.html`) with the commit SHA — covers `/` and `/app.html`, which
+  the filesystem serves without touching the function.
+- `.github/workflows/repair-domain.yml`: tmp flag file replaces GITHUB_ENV.
+
+**Tests:** +3 (`test_security_headers_on_api_and_pages`,
+`test_page_assets_are_cache_busted`, `test_cache_busted_assets_still_resolve`
+— includes SHA-priority and bare-asset equivalence). Build-time sed validated
+locally (bust applied, second pass idempotent, no `v=v=`).
+
+**Result:** ruff clean · **482 passed** (167 s).
+
+**Verified in prod:** post-merge — deploy auto-builds; health probe
+(`database_host_domain`, `schema_probe`) + `/app` serving `?v=<sha>` assets
+(checked via fetch_page). See TEST_REPORT.md for the run id.
+
+**Next iteration candidates:** B-1 CSP report-only, B-2 report provenance,
+frontend request/bundle audit.
+
+---
+
+## Phase 12 (recovery) — 2026-12-26, condensed
+
+- PR #58/#59: ZIP hardening + prod smoke pipeline (10-step journey,
+  evidence-committing, evaluate-only gate).
+- PR #60: admin diagnostics ring (`/api/admin/diagnostics`) + DB provenance
+  in `/api/health`; captured the exact prod SQL error that unlocked PR-002.
+- PR #61–#64: Vercel diagnosis workflows → root cause PR-001
+  (`ssoProtection=all_except_custom_domains` stopped production-domain
+  auto-aliasing; domain pinned to an old deployment while 78 deploys went
+  READY).
+- PR #65: domain re-bind repair workflow → **production unstuck**.
+- PR #66: generic additive schema reconciler → **prod 500s fixed**
+  (`findings.verification_state` drift).
+- PR #67/#68: Phase-12 deliverables + PR-009 closed (prod DB
+  `koidvejsmviqocbkclgr`, owner-confirmed).
+- Prod smoke went 5 FAIL → **10/10 PASS** (run 51990442516).
