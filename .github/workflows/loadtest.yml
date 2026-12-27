@@ -159,11 +159,13 @@ jobs:
 
       - name: Commit results to the requested branch
         if: ${{ inputs.commit_to_branch != '' }}
+        env:
+          COMMIT_BRANCH: ${{ inputs.commit_to_branch }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin "${{ inputs.commit_to_branch }}"
-          git checkout "${{ inputs.commit_to_branch }}"
+          git fetch origin "$COMMIT_BRANCH"
+          git checkout "$COMMIT_BRANCH"
           mkdir -p results
           cp summary.json results/k6-summary.json
           cp /tmp/health.json results/health.json
@@ -172,5 +174,5 @@ jobs:
             echo "No result changes to commit."
           else
             git commit -m "loadtest: k6 results from ephemeral Postgres+Redis staging run"
-            git push origin "${{ inputs.commit_to_branch }}"
+            git push origin "$COMMIT_BRANCH"
           fi

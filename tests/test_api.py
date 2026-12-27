@@ -535,7 +535,7 @@ def test_security_headers_on_api_and_pages(client):
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["x-frame-options"] == "SAMEORIGIN"
     assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
-    assert r.headers["strict-transport-security"] == "max-age=31536000; includeSubDomains"
+    assert r.headers["strict-transport-security"] == "max-age=63072000; includeSubDomains"
     # pages get them too (they are the clickjacking-relevant surface)
     page = client.get("/app")
     assert page.headers["x-content-type-options"] == "nosniff"

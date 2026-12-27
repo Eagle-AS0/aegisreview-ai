@@ -38,6 +38,16 @@ there is no path that could publicly expose source-code projects.
 
 ## 3. Policies (verified present, 4 × `FOR ALL TO authenticated`)
 
+> **Correction (2026-12-27):** the original `aegis_storage` migration built
+> these policies with `format(... '%1$s' ..., 'aegis_<bucket>_owner')`, so
+> the live predicate was `bucket_id = '<policy name>'` and never matched a
+> real bucket (fail-closed; 0 objects existed, service-role bypass
+> unaffected). The earlier “verified present” probe checked the
+> `storage.foldername` clause but not the `bucket_id` value, which is how
+> it slipped through. Fixed by migration `20261227080227`
+> (`aegis_storage_policy_fix`, applied to production and re-verified in
+> `pg_policies`: `bucket_id = '<bucket>'` ×4, still zero `anon` policies).
+
 ```sql
 USING    (bucket_id = '<bucket>' AND (storage.foldername(name))[1] = auth.uid()::text)
 WITH CHECK (bucket_id = '<bucket>' AND (storage.foldername(name))[1] = auth.uid()::text)

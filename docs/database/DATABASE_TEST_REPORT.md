@@ -44,6 +44,12 @@ brief: ownership data is fully removed (cascade), attribution is preserved
 - `pg_policies` on `storage.objects`: exactly 4 `aegis_*` policies, all
   `FOR ALL TO authenticated`, both `USING` and `WITH CHECK` keyed on
   `(storage.foldername(name))[1] = auth.uid()::text`; zero `anon` policies.
+  **Correction (2026-12-27):** that probe did not print the `bucket_id`
+  predicate, missing that migration `aegis_storage` had generated
+  `bucket_id = '<policy name>'` (a `format()` `%1$s` bug) — the policies
+  never matched any bucket. Fixed by migration `20261227080227` and
+  re-verified with the full `qual`/`with_check` expressions; future probes
+  must print the whole predicate, not fragments.
 
 ## 3. pytest suite (451 passed, 0 failed)
 
