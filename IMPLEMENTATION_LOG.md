@@ -55,6 +55,32 @@ deployment check, not by fetching the preview body. Remaining: merge PR
 #74, then confirm the production deployment + `prod_smoke.py` headers/
 busting step on the public domain (see `ENGINEERING_BACKLOG.md` P0).
 
+## 2026-12-27 — Supabase Storage integration: broken owner policies fixed in production
+
+The Vercel dashboard's Supabase Storage guide link prompted a live
+re-inspection of `storage.buckets`/`pg_policies` (the guide page itself is
+login-walled; the connector is the evidence source). Buckets matched the
+migration exactly (4 private buckets, limits/MIME types) — but all four
+owner policies were broken: `qual` read
+`bucket_id = 'aegis_<bucket>_owner'` (the policy *name*). Root cause: the
+original migration's `format('... bucket_id = ''%1$s'' ...',
+'aegis_'||bucket||'_owner')` — `%1$s` is format()'s first argument. The
+policies were fail-closed (authenticated access matched nothing; 0 objects
+existed; service-role bypass unaffected), and the earlier audit probe had
+checked only the `foldername` fragment, not `bucket_id`.
+
+Fix applied to production as Supabase migration `20261227080227`
+(`aegis_storage_policy_fix`): drop + recreate all four policies with the
+bucket as a `%L` literal (one format argument per placeholder — an
+attempted one-arg version failed with Postgres 22023 and was corrected
+before applying). Re-verified in `pg_policies`: `bucket_id = '<bucket>'`
+×4, `authenticated` only, zero `anon` policies. The same SQL is committed
+as `supabase/migrations/20261227080227_aegis_storage_policy_fix.sql`
+(original applied migration left untouched), with a regression test in
+`tests/test_security_hardening.py`. Note the app still persists no blobs
+by design (`docs/database/STORAGE_ARCHITECTURE.md` §1) — this makes the
+provisioned buckets actually usable for the §4 adoption path.
+
 ## 2026-12-27 — Iteration 2: Vercel project configuration
 
 Pinned `framework: fastapi`, `installCommand`, `outputDirectory` in

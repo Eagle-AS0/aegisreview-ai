@@ -44,6 +44,9 @@ completed items move to `IMPLEMENTATION_LOG.md`. Updated 2026-12-27.
 9. **RLS `FORCE` confirmation** — RLS is enabled on all 29 public tables
    with deny-by-default policies (verified), but `relforcerowsecurity=false`;
    confirm the app's connecting role is least-privilege, not the table owner.
+   (Storage owner policies had a separate live bug — `bucket_id` compared
+   to the policy name — fixed 2026-12-27 by migration `20261227080227` and
+   re-verified; see `IMPLEMENTATION_LOG.md`.)
 
 ## P2 — maintainability & DX
 

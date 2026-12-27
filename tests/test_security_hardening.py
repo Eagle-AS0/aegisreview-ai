@@ -300,6 +300,28 @@ def test_vercelignore_protects_secrets_and_keeps_runtime_inputs():
     assert "scripts/vercel_build.sh" not in lines
 
 
+# --------------------------------------------------------------------------- #
+# Supabase storage policies (migration regression)
+# --------------------------------------------------------------------------- #
+def test_storage_policy_fix_migration_uses_bucket_literals():
+    """Regression: migration 20261225135334 built storage policies with
+    format(... '%1$s' ..., 'aegis_<bucket>_owner'), so live predicates were
+    bucket_id = '<policy name>' and never matched. The fix migration must
+    pass the bucket as %L literals — one format argument per placeholder."""
+    from pathlib import Path
+
+    mig = (Path(__file__).parent.parent / "supabase" / "migrations"
+           / "20261227080227_aegis_storage_policy_fix.sql").read_text(encoding="utf-8")
+    assert "bucket_id = '%1$s'" not in mig
+    # USING + WITH CHECK placeholders (comments also mention %L — count only
+    # the executable predicates)
+    assert mig.count("bucket_id = %L") == 2
+    assert "'aegis_' || b || '_owner', b, b)" in mig  # bucket arg per placeholder
+    for bucket in ("project-uploads", "security-reports",
+                   "chat-attachments", "profile-avatars"):
+        assert bucket in mig
+
+
 def test_openapi_operation_ids_are_unique(client):
     r = client.get("/openapi.json")
     assert r.status_code == 200

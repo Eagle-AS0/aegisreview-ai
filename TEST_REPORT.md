@@ -21,6 +21,7 @@ marked accordingly.
 | Frontend console | `tests/ui/console_check.js` | **No console/jsdom errors** on public pages |
 | Live server smoke (local) | curl vs uvicorn (SQLite) | `/api/health` 200 with nosniff/SAMEORIGIN/HSTS/Referrer/CSP; `/`, `/app`, `/demo`, `/admin` 200; ZIP upload 1 file scanned, slip entry blocked+reported; CI gate vuln→409, clean→200 |
 | Supabase (production, read-only) | connector health + schema queries | db/rest/auth `ACTIVE_HEALTHY`; 29 public tables, RLS enabled on all; applied migrations match `supabase/migrations/` |
+| Supabase Storage policies | `pg_policies` full predicates (2026-12-27) | **Bug found & fixed live**: original `aegis_storage` policies had `bucket_id='<policy name>'` (format `%1$s` bug); corrective migration `20261227080227` applied via Supabase migration history and re-verified — all 4 now `bucket_id='<bucket>'`, owner-folder predicate intact, zero `anon` policies, 0 objects affected. Repo regression test added |
 | Production site | `GET https://aegisreview-ai.vercel.app/api/health` | `status ok`, v2.6.0, PostgreSQL pooler, no fallback (pre-fix build — this branch not yet merged) |
 | Lint | `ruff check aegis tests api` | Clean |
 

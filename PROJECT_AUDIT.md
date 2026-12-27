@@ -54,6 +54,23 @@ in one file to avoid duplicating `docs/`). Updated per iteration.
   (no Chrome/browser or Docker in this sandbox) — they remain CI-only.
   Production behaviour of this change-set is unverified until merged/deployed.
 
+## Addendum — Supabase Storage owner policies were broken in production (fixed)
+
+Live `pg_policies` inspection (prompted by the Vercel↔Supabase Storage
+integration link; the guide page itself is login-walled) showed all four
+`aegis_*_owner` storage policies predicated on
+`bucket_id = 'aegis_<bucket>_owner'` — the policy name, from the original
+migration's `format(... '%1$s' ..., 'aegis_'||bucket||'_owner')`. Buckets
+themselves matched spec (4 private, limits/MIME correct); storage held 0
+objects; anon had (and has) no policies. Fixed in production via Supabase
+migration `20261227080227` (bucket passed as `%L`, one arg per placeholder)
+and re-verified: all four predicates now `bucket_id = '<bucket>'` with the
+owner-folder clause intact. Same SQL committed as
+`supabase/migrations/20261227080227_aegis_storage_policy_fix.sql` +
+regression test. The earlier docs claim “policies verified” was wrong —
+the probe never printed the `bucket_id` predicate; corrected in
+`docs/database/STORAGE_ARCHITECTURE.md` and `DATABASE_TEST_REPORT.md`.
+
 ## Emergency iteration — Vercel buildCommand 256-char schema failure
 
 **Root cause (verified, not assumed):** commits `7985084` and merge

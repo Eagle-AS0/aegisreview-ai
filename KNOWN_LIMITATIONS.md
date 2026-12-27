@@ -30,7 +30,9 @@ detail: `docs/`; audit trail: `PROJECT_AUDIT.md`.
   deny-by-default defense-in-depth (enabled on all 29 tables, only four
   restrictive SELECT policies), but the app's DB role is not row-level
   constrained (`FORCE RLS` off) — least-privilege of that role is assumed,
-  not verified.
+  not verified. Storage owner policies were verified/fixed live on
+  2026-12-27 (migration `20261227080227`); the app still persists no blobs
+  by design, so buckets remain provisioned-but-unused.
 - Access tokens live in `localStorage`/`sessionStorage` (XSS ⇒ theft);
   a strict CSP is pending the inline-script extraction (see backlog).
 - `X-Frame-Options: SAMEORIGIN` is sent alongside CSP
