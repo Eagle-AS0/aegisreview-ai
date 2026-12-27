@@ -56,6 +56,7 @@ from ..db import (
     UserPermission,
     DEVELOPER_PERMISSIONS,
     effective_permissions,
+    LegalConsent,
     UserIdentity,
     SupportTicket,
     FindingVerification,
@@ -241,6 +242,7 @@ app.add_middleware(GZipMiddleware, minimum_size=200)
 # multi-factor sign-in: OAuth providers + e-mail flows (docs/11-auth-setup.md)
 from .auth_email import _origin as _email_origin, email_ready, router as auth_email_router  # noqa: E402
 from ..security import require_real_db  # noqa: E402
+from ..legal import TERMS_VERSION, PRIVACY_VERSION, LEGAL_LAST_UPDATED  # noqa: E402
 from .oauth import router as oauth_router  # noqa: E402
 
 app.include_router(oauth_router)
@@ -651,6 +653,11 @@ def register(payload: RegisterIn, db: Db, request: Request):
         raise HTTPException(403, "Registration is disabled")
     if db.query(User).filter(func.lower(User.email) == payload.email.lower()).first():
         raise HTTPException(409, "An account with this email already exists")
+    # legal consent is enforced server-side: the checkbox alone (client-side)
+    # is never trusted; acceptance is recorded with document versions
+    if not payload.accept_terms:
+        raise HTTPException(422, "You must accept the Terms of Service and "
+                                 "Privacy Policy to create an account.")
     # first user on an empty install becomes the operator so a fresh
     # deployment is manageable; afterwards public registration may only
     # grant user/developer/support (RegisterIn rejects "admin" with 422) —
@@ -701,6 +708,8 @@ def register(payload: RegisterIn, db: Db, request: Request):
         notify(db, user.id, "Developer request submitted",
                "Your developer access request is awaiting Super Admin approval. "
                "Developer permissions stay locked until then.")
+    db.add(LegalConsent(user=user, terms_version=TERMS_VERSION,
+                        privacy_version=PRIVACY_VERSION, consent_method="signup"))
     db.commit()
     db.refresh(user)
     if verify_required:
@@ -895,6 +904,10 @@ def complete_onboarding(payload: OnboardingIn, db: Db, user: CurrentUser, reques
                    "Developer permissions stay locked until then.")
             log_action(db, user, "developer.request_created",
                        f"Developer application submitted by {user.email} (onboarding)", request)
+    if payload.accept_terms:
+        # OAuth newcomers accept during first-login onboarding; pre-feature
+        # users may renew here after a material document update
+        _record_consent(db, user, method="oauth_onboarding")
     user.onboarding_completed = True
     log_action(db, user, "user.onboarding_completed",
                f"Onboarding completed for {user.email}", request)
@@ -910,6 +923,55 @@ def skip_onboarding(db: Db, user: CurrentUser, request: Request):
     db.commit()
     db.refresh(user)
     return UserOut.model_validate(user)
+
+
+def _record_consent(db: Session, user: User, method: str) -> None:
+    """Append one consent row (server-side versions; append-only audit)."""
+    db.add(LegalConsent(user_id=user.id, terms_version=TERMS_VERSION,
+                        privacy_version=PRIVACY_VERSION, consent_method=method))
+    log_action(db, user, "legal.consent_recorded",
+               f"Accepted Terms v{TERMS_VERSION} + Privacy v{PRIVACY_VERSION} ({method})",
+               None)
+
+
+@app.get("/api/auth/consent", tags=["auth"])
+def consent_status(db: Db, user: CurrentUser):
+    """Whether the signed-in user has accepted the CURRENT legal versions.
+
+    Existing users registered before consent tracking simply report
+    accepted=false (they are never blocked from login); the UI can use this
+    to request renewal after a material update."""
+    # "accepted" = a row with the CURRENT versions exists (version-match,
+    # not latest-row ordering: same-second timestamps make ordering
+    # non-deterministic on SQLite)
+    latest = (db.query(LegalConsent)
+              .filter(LegalConsent.user_id == user.id,
+                      LegalConsent.terms_version == TERMS_VERSION,
+                      LegalConsent.privacy_version == PRIVACY_VERSION)
+              .order_by(LegalConsent.accepted_at.desc())
+              .first())
+    return {
+        "terms_version": TERMS_VERSION,
+        "privacy_version": PRIVACY_VERSION,
+        "last_updated": LEGAL_LAST_UPDATED,
+        "accepted": latest is not None,
+        "accepted_at": latest.accepted_at.isoformat() if latest else None,
+        "accepted_terms_version": latest.terms_version if latest else None,
+    }
+
+
+@app.post("/api/auth/consent", tags=["auth"])
+def accept_consent(db: Db, user: CurrentUser, request: Request):
+    """Record acceptance of the CURRENT Terms + Privacy versions for the
+    signed-in user (OAuth onboarding and renewals; email signup records
+    consent at registration). Method is derived server-side."""
+    has_any = db.query(LegalConsent).filter(
+        LegalConsent.user_id == user.id).first() is not None
+    method = "renewal" if has_any else "oauth_onboarding"
+    _record_consent(db, user, method)
+    db.commit()
+    return {"ok": True, "terms_version": TERMS_VERSION,
+            "privacy_version": PRIVACY_VERSION, "consent_method": method}
 
 
 @app.post("/api/auth/change-password", tags=["auth"])
@@ -4846,6 +4908,17 @@ if STATIC_DIR.exists():
     # ------------------------------------------------------------------ #
     PAGES_DIR = BASE_DIR / "pages"
     SEO_PAGES = ("features", "how-it-works", "security-guide", "about", "contact", "trust", "documentation")
+
+    # ------------------------------------------------------------------ #
+    # legal pages (public, no login; semantic HTML, versioned)           #
+    # ------------------------------------------------------------------ #
+    @app.get("/terms", response_class=HTMLResponse, include_in_schema=False)
+    def terms_page():
+        return _cache_busted("terms.html", _asset_version())
+
+    @app.get("/privacy", response_class=HTMLResponse, include_in_schema=False)
+    def privacy_page():
+        return _cache_busted("privacy.html", _asset_version())
 
     @app.get("/robots.txt", include_in_schema=False)
     def robots_txt():

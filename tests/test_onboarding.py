@@ -15,7 +15,8 @@ PW = "correct-horse-9"
 
 
 def _register(client, email, role=None, developer=None, password=PW):
-    payload = {"email": email, "full_name": "T " + email.split("@")[0], "password": password}
+    payload = {"email": email, "full_name": "T " + email.split("@")[0],
+               "password": password, "accept_terms": True}
     if role:
         payload["role"] = role
     if developer:

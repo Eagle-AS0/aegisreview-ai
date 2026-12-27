@@ -18,7 +18,7 @@ def login(client, email, password="correct-horse-9"):
 
 def register(client, email):
     r = client.post("/api/auth/register", json={
-        "email": email, "full_name": "T " + email.split("@")[0], "password": "correct-horse-9"})
+        "email": email, "full_name": "T " + email.split("@")[0], "password": "correct-horse-9", "accept_terms": True})
     assert r.status_code in (200, 201, 409), r.text
     return login(client, email)
 

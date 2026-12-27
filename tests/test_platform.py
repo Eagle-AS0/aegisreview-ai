@@ -19,7 +19,8 @@ VULN = 'import os\nfrom flask import request\nos.system("ls " + request.args["d"
 
 def _register(client, email, name="Test User", password="password123"):
     r = client.post("/api/auth/register",
-                    json={"email": email, "full_name": name, "password": password})
+                    json={"email": email, "full_name": name, "password": password,
+                    "accept_terms": True})
     assert r.status_code == 201, r.text
     body = r.json()
     return {"Authorization": f"Bearer {body['access_token']}"}, body["user"]

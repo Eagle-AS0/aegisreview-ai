@@ -3440,7 +3440,46 @@ def restore():
       bindSkip(body.querySelector('#onb-skip2'));
     }
 
-    function doneStep() {
+    async function doneStep() {
+      // legal consent gate (Terms + Privacy): OAuth newcomers and users on
+      // an older document version see an explicit, unchecked acceptance
+      // step before finishing — never silently pre-accepted.
+      let consent = null;
+      try { consent = await AegisAPI.consent(); } catch { /* non-blocking */ }
+      if (consent && consent.accepted === false) {
+        body.innerHTML = `
+        <h3 class="onb-h">One thing before you start</h3>
+        <div class="onb-intro">
+          <p>Before using AegisReview AI, please review our
+          <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and
+          <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+          (they open in a new tab).</p>
+        </div>
+        <div class="field">
+          <label class="check-line" for="onb-consent">
+            <input id="onb-consent" type="checkbox">
+            <span>I have read and agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+          </label>
+        </div>
+        <div class="onb-actions">
+          <button class="btn btn-primary" id="onb-agree" disabled>Agree &amp; continue</button>
+        </div>`;
+        const cb = body.querySelector('#onb-consent');
+        const agree = body.querySelector('#onb-agree');
+        cb.addEventListener('change', () => { agree.disabled = !cb.checked; });
+        agree.addEventListener('click', async () => {
+          agree.disabled = true; agree.innerHTML = '<span class="spinner"></span>';
+          try { await AegisAPI.acceptConsent(); } catch (e) {
+            UI.toast(e.message || 'Could not record consent', 'err');
+          }
+          paintDone();
+        });
+        return;
+      }
+      paintDone();
+    }
+
+    function paintDone() {
       const status = (AegisAPI.user() || {}).developer_request_status;
       const isDevApp = status !== null;
       body.innerHTML = `
@@ -4154,10 +4193,63 @@ curl -s ${base}/api/scans/snippet \\
     `).join('');
   }
 
+  /* Legal renewal: users whose recorded acceptance predates the current
+     Terms/Privacy versions get a one-time, non-blocking prompt after
+     sign-in. Existing users are never locked out — "Not now" dismisses. */
+  let legalPromptShown = false;
+  async function maybeLegalRenewalPrompt() {
+    if (legalPromptShown || !AegisAPI.user()) return;
+    legalPromptShown = true;
+    let consent = null;
+    try { consent = await AegisAPI.consent(); } catch { return; }
+    if (!consent || consent.accepted !== false) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-overlay';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
+    wrap.setAttribute('aria-label', 'Updated Terms of Service');
+    wrap.innerHTML = `
+      <div class="modal legal-renewal-modal">
+        <h3 class="onb-h">Our Terms &amp; Privacy Policy have changed</h3>
+        <div class="onb-intro">
+          <p>Please review the updated
+          <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and
+          <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+          (they open in a new tab). You can keep working meanwhile.</p>
+        </div>
+        <div class="field">
+          <label class="check-line" for="legal-renewal-cb">
+            <input id="legal-renewal-cb" type="checkbox">
+            <span>I have read and agree to the updated <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+          </label>
+        </div>
+        <div class="onb-actions">
+          <button class="btn" id="legal-renewal-later">Not now</button>
+          <button class="btn btn-primary" id="legal-renewal-agree" disabled>Agree &amp; continue</button>
+        </div>
+      </div>`;
+    document.body.appendChild(wrap);
+    const cb = wrap.querySelector('#legal-renewal-cb');
+    const agree = wrap.querySelector('#legal-renewal-agree');
+    const close = () => wrap.remove();
+    cb.addEventListener('change', () => { agree.disabled = !cb.checked; });
+    wrap.querySelector('#legal-renewal-later').addEventListener('click', close);
+    agree.addEventListener('click', async () => {
+      agree.disabled = true; agree.innerHTML = '<span class="spinner"></span>';
+      try { await AegisAPI.acceptConsent(); close(); UI.toast('Thanks — consent recorded', 'ok'); }
+      catch (e) {
+        agree.disabled = false;
+        agree.textContent = 'Agree & continue';
+        UI.toast(e.message || 'Could not record consent', 'err');
+      }
+    });
+  }
+
   function showApp() {
     document.getElementById('boot-splash')?.classList.add('hide');
     document.getElementById('auth-screen').classList.add('hide');
     document.getElementById('app').classList.remove('hide');
+    maybeLegalRenewalPrompt();
     const u = AegisAPI.user();
     if (u) {
       document.getElementById('user-name').textContent = u.full_name;
@@ -4397,7 +4489,8 @@ curl -s ${base}/api/scans/snippet \\
             submit.textContent = 'Create account';
             return;
           }
-          const d = await AegisAPI.register(email, name || email.split('@')[0], password, state.authRole, devPayload);
+          const d = await AegisAPI.register(email, name || email.split('@')[0], password, state.authRole, devPayload,
+            document.getElementById('auth-terms').checked);
           UI.toast('Account created — you are signed in', 'ok');
           showApp();
           if (d?.user?.developer_request_status === 'pending') {

@@ -97,8 +97,10 @@ const AegisAPI = (() => {
     onSessionEnd(fn) { sessionEndHandler = fn; },
 
     login: (email, password, remember = true) => raw('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }).then(d => (setAuth(d, remember), d)),
-    register: (email, full_name, password, role, developer) => raw('/auth/register', { method: 'POST', body: JSON.stringify({ email, full_name, password, role, developer }) }).then(d => (setAuth(d), d)),
+    register: (email, full_name, password, role, developer, accept_terms) => raw('/auth/register', { method: 'POST', body: JSON.stringify({ email, full_name, password, role, developer, accept_terms }) }).then(d => (setAuth(d), d)),
     /* §17 onboarding, sessions, identities, developer application */
+    consent: () => raw('/auth/consent'),
+    acceptConsent: () => raw('/auth/consent', { method: 'POST', body: JSON.stringify({}) }),
     onboarding: (payload) => raw('/auth/onboarding', { method: 'PATCH', body: JSON.stringify(payload) }).then(d => (setUser(d), d)),
     onboardingComplete: () => raw('/auth/onboarding/complete', { method: 'POST' }).then(d => (setUser(d), d)),
     changePassword: (currentPassword, newPassword) => raw('/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) }),

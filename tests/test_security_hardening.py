@@ -155,7 +155,8 @@ def test_successful_login_clears_failure_counter(client):
     rl.reset_for_tests()
     email = "clearcounter@test.dev"
     r = client.post("/api/auth/register",
-                    json={"email": email, "full_name": "Clear", "password": "password123"})
+                    json={"email": email, "full_name": "Clear", "password": "password123",
+                    "accept_terms": True})
     assert r.status_code == 201
     for _ in range(9):
         assert client.post("/api/auth/login",

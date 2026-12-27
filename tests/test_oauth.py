@@ -17,6 +17,7 @@ import pytest
 from aegis.api import oauth
 from aegis.config import settings
 from aegis.db import SessionLocal, User, UserIdentity
+from aegis.legal import TERMS_VERSION
 from aegis.security import create_token
 
 
@@ -175,7 +176,7 @@ def test_existing_email_links_without_duplication(google, monkeypatch):
     sub_id = f"link-sub-{uuid.uuid4().hex[:8]}"
     # a password account exists first
     reg = google.post("/api/auth/register", json={
-        "email": email, "full_name": "Pre-existing", "password": "correct-horse-9"})
+        "email": email, "full_name": "Pre-existing", "password": "correct-horse-9", "accept_terms": True})
     assert reg.status_code in (200, 201), reg.text
     original_id = login_password(google, email)["user"]["id"]
 
@@ -205,7 +206,7 @@ def test_existing_role_preserved_on_link(google, monkeypatch):
 
     admin_email = f"oauth-admin-{uuid.uuid4().hex[:8]}@test.dev"
     reg = google.post("/api/auth/register", json={
-        "email": admin_email, "full_name": "Will Be Admin", "password": "correct-horse-9"})
+        "email": admin_email, "full_name": "Will Be Admin", "password": "correct-horse-9", "accept_terms": True})
     assert reg.status_code in (200, 201, 409), reg.text
     # NOTE: on an empty database the FIRST registered account becomes admin;
     # in the shared test DB this account is usually a plain user. Promote it
@@ -245,7 +246,7 @@ def test_existing_role_preserved_on_link(google, monkeypatch):
 def test_unverified_provider_email_cannot_take_over_account(google, monkeypatch):
     """Unverified provider e-mail must not attach to an existing account."""
     reg = google.post("/api/auth/register", json={
-        "email": "victim@test.dev", "full_name": "Victim", "password": "correct-horse-9"})
+        "email": "victim@test.dev", "full_name": "Victim", "password": "correct-horse-9", "accept_terms": True})
     assert reg.status_code in (200, 201)
 
     state = start(google)
@@ -389,7 +390,7 @@ def test_gis_links_existing_account_by_verified_email(gis):
     identity lookup misses and the verified-e-mail link path runs.)"""
     LINK_EMAIL, LINK_SUB = "gis-link@test.dev", "gis-sub-link-1"
     reg = gis.post("/api/auth/register", json={
-        "email": LINK_EMAIL, "full_name": "Pre-existing", "password": "Password!234",
+        "email": LINK_EMAIL, "full_name": "Pre-existing", "password": "Password!234", "accept_terms": True,
     })
     assert reg.status_code == 201
     existing_id = reg.json()["user"]["id"]
@@ -407,7 +408,7 @@ def test_gis_links_existing_account_by_verified_email(gis):
 def test_gis_developer_role_preserved(gis):
     DEV_EMAIL, DEV_SUB = "gis-dev@test.dev", "gis-sub-dev-1"
     reg = gis.post("/api/auth/register", json={
-        "email": DEV_EMAIL, "full_name": "Dev", "password": "Password!234",
+        "email": DEV_EMAIL, "full_name": "Dev", "password": "Password!234", "accept_terms": True,
     })
     assert reg.status_code == 201
     uid = reg.json()["user"]["id"]
@@ -587,3 +588,17 @@ def test_redirect_start_gis_only_is_honest_503(google, monkeypatch):
     r = google.get("/api/auth/oauth/google", follow_redirects=False)
     assert r.status_code == 503
     assert "not configured" in r.json()["detail"].lower()
+
+
+def test_gis_user_without_consent_is_flagged_by_status(gis):
+    """Legal-consent chain for OAuth accounts: a fresh GIS user has no
+    consent rows -> status honestly reports accepted=false; POST records
+    consent with method=oauth_onboarding; status then reports accepted."""
+    body = _gis_ok(gis)
+    auth = {"Authorization": "Bearer " + body["access_token"]}
+    st = gis.get("/api/auth/consent", headers=auth).json()
+    assert st["accepted"] is False and st["terms_version"] == TERMS_VERSION
+    rec = gis.post("/api/auth/consent", headers=auth)
+    assert rec.status_code == 200
+    assert rec.json()["consent_method"] == "oauth_onboarding"
+    assert gis.get("/api/auth/consent", headers=auth).json()["accepted"] is True
