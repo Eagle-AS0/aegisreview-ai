@@ -7,7 +7,7 @@ Database Reconciliation & Complete QA effort. Statuses: `DISCOVERED`,
 **No issue is marked VERIFIED without production evidence (run IDs, health
 probes, or test output) linked in the row.**
 
-Last updated: 2026-12-26T18:40Z (post-repair verification pass).
+Last updated: 2026-12-27T07:25Z (PR-009 closed by owner decision).
 
 ## Issue index
 
@@ -21,7 +21,7 @@ Last updated: 2026-12-26T18:40Z (post-repair verification pass).
 | PR-006 | medium | qa-pipeline | Smoke used non-existent POST /api/reports route | VERIFIED |
 | PR-007 | low | qa-pipeline | Smoke not idempotent (project 409 on re-run) | VERIFIED |
 | PR-008 | high | upload | ZIP extraction lacked file-count cap and zip-slip reporting | VERIFIED |
-| PR-009 | critical | database | Prod DATABASE_URL points to a Supabase project other than the dashboard-connected one | OPEN DECISION |
+| PR-009 | critical | database | Prod DATABASE_URL points to a Supabase project other than the dashboard-connected one | VERIFIED (closed by owner decision) |
 | PR-010 | high | auth | Three legitimate Super Admin accounts exist; brief demands exactly one | OPEN DECISION |
 | PR-011 | low | diagnostics | repair workflow GITHUB_ENV not visible within same step (cosmetic misfire of SSO-wall check) | VERIFIED (harmless) |
 
@@ -105,15 +105,25 @@ Last updated: 2026-12-26T18:40Z (post-repair verification pass).
   reporting, nested non-extraction). **VERIFIED** (unit) — prod ZIP step PASS
   in run 51990442516.
 
-### PR-009 — OPEN DECISION: prod database identity
-- Prod `DATABASE_URL` host is `pooler.supabase.com` (a Supabase pooler), but
-  the dashboard-connected project `ikmopfgsmifnsycpbtfe` cannot be the one
-  prod uses: while prod served smoke traffic, that project showed users=3
-  (owner accounts only), all app tables 0 rows. The exact project ref lives
-  in the DB username and is deliberately not exposed by `/api/health`.
-- Options (owner decision): (A) keep the current (now schema-reconciled) DB;
-  (B) repoint prod `DATABASE_URL` to `ikmopfgsmifnsycpbtfe` (12 migrations +
-  RLS ready but never used by prod). **BLOCKED on owner decision.**
+### PR-009 — RESOLVED (owner decision 2026-12-27): prod database identity
+- Prod `DATABASE_URL` host is `pooler.supabase.com` (a Supabase pooler), and
+  the **actual prod project is `koidvejsmviqocbkclgr`** — owner-confirmed
+  from the Supabase dashboard on 2026-12-27. The automation's connected
+  Supabase account has no access to that project (API 403; `list_projects`
+  sees only `ikmopfgsmifnsycpbtfe`), which is why it stayed unidentified
+  during the investigation.
+- **Owner visually confirmed the two expected post-repair signatures** on
+  that database: (1) new columns from the additive reconciler (findings
+  provenance columns; users.phone/bio where absent), (2) QA smoke rows
+  (`qa-probe@aegis.dev`, "QA Smoke Project", 2 scans, 4 findings, 1 report).
+  Both match the documented behavior exactly — no unexplained changes.
+- Decision: **keep this DB as prod** — no repointing to
+  `ikmopfgsmifnsycpbtfe` (which becomes a staging/unused asset, untouched).
+- QA probe rows: recommended KEEP (smoke reuses the account; no owner
+  personal data). Removal only on explicit authorization, backup-first.
+- Pending: direct RLS/migration review of `koidvejsmviqocbkclgr` requires
+  connector access (invite the connected account to the project org, or
+  reconnect with an authorized account).
 
 ### PR-010 — OPEN DECISION: Super Admin consolidation
 - Brief requires exactly one Super Admin. Dashboard Supabase has 3

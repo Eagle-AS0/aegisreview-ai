@@ -49,11 +49,15 @@ entries with audit event `scan.upload_guard`; nested archives inert;
 uploaded code never executed.
 
 ## Q7. Which database does production actually use, and how does it relate to Supabase?
-Prod uses **a Supabase pooler endpoint** (`pooler.supabase.com`) that is
-**not** the dashboard-connected project `ikmopfgsmifnsycpbtfe` (proven: that
-project stayed at users=3 / 0 rows while prod persisted QA data). Prod DB is
-now schema-reconciled to the models. The dashboard project (12 migrations,
-29 RLS tables, 4 buckets) is ready but unused. → Owner decision PR-009.
+Prod uses **Supabase project `koidvejsmviqocbkclgr`** via the pooler
+(`pooler.supabase.com`) — owner-confirmed from the dashboard on 2026-12-27
+(the automation's Supabase account has no access to it, which is why it
+stayed unidentified during the investigation; PR-009 closed by owner
+decision: keep as prod). The owner visually confirmed the post-repair state
+there: reconciler-added columns + the QA smoke rows, exactly as documented.
+Prod DB is schema-reconciled to the models. The dashboard-connected project
+`ikmopfgsmifnsycpbtfe` (12 migrations, 29 RLS tables, 4 buckets) is now a
+staging/unused asset, untouched.
 
 ## Q8. What about auth↔profile sync, OAuth, duplicate signups?
 First-party auth verified on prod (login, 409 on duplicate). Profiles are
@@ -89,10 +93,12 @@ reconciler + drift tests). Workflows: `prod-smoke.yml`, `diagnose-vercel.yml`,
 `results/vercel_diagnosis.txt`, `results/domain_repair.txt`.
 
 ## Q13. What is still open?
-1. **PR-009** (owner decision): keep current prod DB vs repoint to
-   `ikmopfgsmifnsycpbtfe` (backup-first cutover if repointing).
-2. **PR-010** (owner decision): Super Admin consolidation 3→1 (requires
-   explicit authorization + verified backup).
+1. **PR-010** (owner decision): Super Admin consolidation 3→1 on the
+   dashboard project (requires explicit authorization + verified backup).
+   *(PR-009 resolved 2026-12-27: prod DB `koidvejsmviqocbkclgr` kept — owner
+   decision.)*
+2. Direct SQL review (RLS/migrations) of `koidvejsmviqocbkclgr` — needs
+   Supabase connector access to that project/org.
 3. Accepted, documented: static cache window (PR-005), SSO-walled preview
    URLs (PR-004), repair-workflow cosmetic GITHUB_ENV quirk (PR-011).
 4. UI pixel-level state re-capture (last full screenshot pass = PR #51;
