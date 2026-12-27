@@ -20,6 +20,9 @@ class DeveloperProfileIn(BaseModel):
     portfolio_url: str | None = Field(default=None, max_length=300)
     linkedin_url: str | None = Field(default=None, max_length=300)
     introduction: str | None = Field(default=None, max_length=2000)
+    # Optional: catalog permissions the applicant is asking for (validated
+    # server-side against DEVELOPER_PERMISSIONS; null = role defaults).
+    requested_permissions: list[str] | None = Field(default=None, max_length=16)
 
 
 class RegisterIn(BaseModel):
@@ -71,6 +74,9 @@ class UserOut(BaseModel):
     has_password: bool = True
     # computed on the model: pending/approved/rejected/info_required/null
     developer_request_status: str | None = None
+    # effective permissions (role defaults ± developer overrides; a
+    # suspended developer is reduced to plain-user permissions)
+    permissions: list[str] = []
     is_active: bool = True
     created_at: datetime | None = None
 
@@ -119,6 +125,7 @@ class OnboardingIn(BaseModel):
     portfolio_url: str | None = Field(default=None, max_length=300)
     linkedin_url: str | None = Field(default=None, max_length=300)
     bio: str | None = Field(default=None, max_length=2000)
+    requested_permissions: list[str] | None = Field(default=None, max_length=16)
 
 
 class ChangePasswordIn(BaseModel):
@@ -132,6 +139,28 @@ class UnlinkIdentityIn(BaseModel):
 
 class ReviewNoteIn(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
+
+
+class ApproveDeveloperIn(BaseModel):
+    """Super Admin approval: optional granular permission subset + note.
+
+    ``permissions=None`` approves with the full DEVELOPER role defaults;
+    a list (possibly empty) approves with exactly that subset of the
+    developer catalog. Unknown permission names are rejected (422).
+    """
+    permissions: list[str] | None = Field(default=None, max_length=16)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class DeveloperPermissionsIn(BaseModel):
+    """Replace an approved developer's granular permission set."""
+    permissions: list[str] = Field(default_factory=list, max_length=16)
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class SuspendDeveloperIn(BaseModel):
+    """Optional reason shown to the developer on suspend/revoke."""
+    reason: str | None = Field(default=None, max_length=2000)
 
 
 class AdminUserUpdate(BaseModel):

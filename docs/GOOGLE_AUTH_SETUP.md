@@ -163,7 +163,7 @@ issuer/expiry/verified-e-mail rejection, nonce mismatch & foreign nonce,
 new-user role safety, returning-user idempotence, verified-e-mail linking
 without duplication, developer-role preservation, unconfigured → honest 401,
 providers payload exposes the public client id and never the secret. UI
-harnesses (jsdom, 23/23) pass with the GIS branch present.
+harnesses (jsdom) pass with the GIS branch present (see §11).
 
 **Real-Google checklist (owner, after setting the env vars — do not mark
 done until executed):** new Google account registration → onboarding wizard;
@@ -177,6 +177,7 @@ returning users only with prior consent.
 | Symptom | Cause | Fix |
 |---|---|---|
 | Button doesn't appear | `GOOGLE_CLIENT_ID` unset in that environment | set + redeploy; check `/api/auth/oauth/providers` |
+| Clicking Google shows "not configured" | button is always visible (2026-12-27 product rule) but Google credentials are unset in that environment | set `GOOGLE_CLIENT_ID` (+ secret for redirect) on Vercel, redeploy |
 | `origin_mismatch` in console | origin not registered in Google Cloud | add the exact origin (scheme+host+port) |
 | `idpiframe/ FedCM` errors in Safari < 16.4 | FedCM unsupported | Google library falls back internally; else the redirect flow covers it |
 | "This sign-in attempt expired" | nonce older than 5 min (e.g. slept tab) | click again — a fresh nonce is fetched per attempt |
@@ -216,6 +217,28 @@ rules), not a drop-in swap, and is intentionally out of scope here.
    button appears on /app's login and signup panels; complete one real
    Google sign-in to confirm end-to-end (a real-account consent flow is the
    only acceptable proof — automation cannot simulate it).
+
+## §11. Always-visible button + /auth/callback (2026-12-27 update)
+
+Product rule (supersedes the earlier "render only when configured" rule):
+the **Continue with Google** button is always visible inside the auth card
+on both login and signup, shipped visible in the HTML before any JS runs.
+When the deployment has no Google credentials, clicking it shows a clear
+error ("Google sign-in is not configured on this deployment yet…") — never
+hidden, never a fake success; other providers still render only when
+configured. `GET /auth/callback` serves the SPA shell as the OAuth landing
+route (the `…/auth/callback` redirectTo shape); the SPA completes sign-in
+from the one-time exchange code (`?otc=`) exactly as on `/app`. The
+server-side authorization-code callback — where Google redirects with
+`?code&state` — remains `/api/auth/oauth/{provider}/callback`.
+
+Coverage: `tests/ui/assert_google_button.js` (14 assertions, CI),
+`tests/test_google_button_backend.py` (5 tests), the updated honesty
+assertions in `tests/ui/assert_app_e2e.js` (23/23) and
+`tests/ui/assert_onboarding.js` (47/47, now also in CI). Full suite 555
+passed. Production activation (Vercel `GOOGLE_CLIENT_ID` etc.) remains an
+owner step per §9 — the button is honest until then, and no real-Google
+sign-in may be marked complete until an owner completes one.
 4. **Returning-user / role rules** (already implemented + tested): new
    Google accounts start as `user` and see the onboarding wizard; selecting
    Developer files a **pending** application; no OAuth flow can grant

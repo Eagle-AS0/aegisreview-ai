@@ -109,6 +109,18 @@ const AegisAPI = (() => {
     unlinkIdentity: (provider) => raw('/auth/identities/unlink', { method: 'POST', body: JSON.stringify({ provider }) }),
     developerRequest: () => raw('/auth/developer-request'),
     resubmitDeveloperRequest: () => raw('/auth/developer-request/resubmit', { method: 'POST' }),
+    createDeveloperRequest: (payload) => raw('/auth/developer-request', { method: 'POST', body: JSON.stringify(payload || {}) }),
+    /* Developer Management (Super Admin only — enforced server-side) */
+    adminDeveloperRequests: () => raw('/admin/developer-requests'),
+    adminDeveloperSummary: () => raw('/admin/developer-requests/summary'),
+    adminDeveloperDetail: (id) => raw(`/admin/developer-requests/${id}`),
+    approveDeveloper: (id, body) => raw(`/admin/developer-requests/${id}/approve`, { method: 'POST', body: JSON.stringify(body || {}) }),
+    rejectDeveloper: (id, note) => raw(`/admin/developer-requests/${id}/reject`, { method: 'POST', body: JSON.stringify({ note }) }),
+    developerInfoRequired: (id, note) => raw(`/admin/developer-requests/${id}/info-required`, { method: 'POST', body: JSON.stringify({ note }) }),
+    suspendDeveloper: (id, reason) => raw(`/admin/developer-requests/${id}/suspend`, { method: 'POST', body: JSON.stringify({ reason: reason || null }) }),
+    reactivateDeveloper: (id) => raw(`/admin/developer-requests/${id}/reactivate`, { method: 'POST', body: JSON.stringify({}) }),
+    setDeveloperPermissions: (id, permissions, reason) => raw(`/admin/developer-requests/${id}/permissions`, { method: 'POST', body: JSON.stringify({ permissions, reason: reason || null }) }),
+    revokeDeveloper: (id, reason) => raw(`/admin/developer-requests/${id}/revoke-permissions`, { method: 'POST', body: JSON.stringify({ reason: reason || null }) }),
     requestAccountDeletion: () => raw('/account/delete-request', { method: 'POST' }),
     /* multi-auth: providers + one-time exchange + e-mail flows */
     oauthProviders: () => raw('/auth/oauth/providers'),

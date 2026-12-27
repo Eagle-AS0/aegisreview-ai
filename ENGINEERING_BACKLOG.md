@@ -67,3 +67,19 @@ completed items move to `IMPLEMENTATION_LOG.md`. Updated 2026-12-27.
     as a CI-visible check (already in `tests/test_security_hardening.py`).
 14. **Split-origin CORS operators** — the `CORS_ORIGINS` default changed
     from `*` to empty; announce in release notes.
+
+## Completed 2026-12-27 — Developer Approval & Permission Management
+
+Shipped on branch `arena/f62f434b-aegisreview-ai` (see IMPLEMENTATION_LOG):
+Super-Admin-gated developer onboarding with granular per-user permission
+overrides, suspension/revocation lifecycle, audit events, notifications,
+and SPA + admin-panel management UI. Production migration
+`20261227085423` applied. Follow-up candidates (not blocking): per-developer
+permission preset templates; bulk actions in the management table.
+
+## Recovery follow-ups (2026-12-27)
+- ⛔ Owner: Vercel env `DATABASE_URL`/`SECRET_KEY`/`SMTP_*`/`GOOGLE_*` + Google console origins (PF-01/02/03/06 in `PRODUCTION_FAILURES.md`); decide canonical Supabase project.
+- Post-env-fix: production verification pass (login all roles, Google sign-in, reset mail, scan+PDF) and flip `PRODUCTION_READINESS.md` gates.
+- Playwright visual/regression pass (sandbox has no Chrome; jsdom covers behavior).
+- Exactly-one-Super-Admin cleanup (3 exist in prod DB; owner decision — PR-010).
+- `supabase/config.toml` for CLI parity.

@@ -52,3 +52,41 @@ FastAPI 0.168 + SQLAlchemy 2.0 + Pydantic v2 · vanilla-JS SPA (no framework, `a
   health fields + run `prod-smoke.yml` (evidence commits to the branch).
 - Operations workflows committed: `diagnose-vercel.yml` (read-only mapping),
   `repair-domain.yml` (domain re-bind + SSO fallback), `prod-smoke.yml`.
+
+## Developer approval & granular permissions (2026-12-27)
+
+Developer onboarding is a two-step, Super-Admin-gated flow on top of the
+existing RBAC (`aegis/db.py` `ROLE_PERMISSIONS` remains the source of truth):
+
+- **Registration** (`role=developer`) creates a plain USER account plus a
+  `pending` `developer_requests` row; applicants may optionally list
+  `requested_permissions` (validated server-side against the 10-permission
+  developer catalog). No developer access exists until approval — frontend
+  values are never trusted for role/status.
+- **Lifecycle:** `pending → approved | rejected | info_required`,
+  `approved ↔ suspended`, `approved|suspended → revoked` (role returns to
+  USER; re-application revives the same row). Every transition is recorded
+  in `developer_approval_events` (actor, reason, details), logged via
+  `log_action`, and notified to the applicant (`SystemNotification`).
+- **Granular permissions:** `user_permissions` override rows (unique per
+  user+permission) express grant/revoke deltas on the DEVELOPER role
+  defaults. `effective_permissions()` computes the live set (suspended →
+  plain USER set; Super Admin → all). `has_permission(..., db)` is
+  db-aware, so HTTP dependencies enforce the effective set server-side.
+  Approval with no selection = full role defaults; unknown permissions
+  → 422. Self-review is always denied (even for a Super Admin); the
+  management endpoints are Super-Admin-only.
+- **Enforcement points:** verdict recording requires an active
+  `reviews.perform`; suspended developers are excluded from review/ticket
+  assignment lists and assignment endpoints; the developer workspace shows
+  PENDING / APPROVED (+ active permissions) / REJECTED+SUSPENDED+REVOKED
+  (with the admin's reason) states.
+- **Admin surfaces:** SPA "Developer Management" tab (`app.js`) and the
+  standalone `/admin` panel tab (`admin.html`): totals (total / pending /
+  approved / rejected / suspended), request table (name, email,
+  registration date, profile, requested role, status, requested
+  permissions, actions), detail view with history + permission matrix,
+  confirmations before consequential actions.
+- **DB:** migration `20261227085423_aegis_developer_permissions_review`
+  (applied to production, RLS enabled on both new tables, deny-by-default
+  for REST roles; additive only).

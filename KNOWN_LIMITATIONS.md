@@ -57,3 +57,8 @@ detail: `docs/`; audit trail: `PROJECT_AUDIT.md`.
 - Docker/Kubernetes/Terraform deployment paths exist in `deploy/` but are
   not the production path and are CI-validated only (manifests/format),
   not exercised live from this environment.
+
+## Production configuration (2026-12-27 recovery)
+- Production health depends on Vercel env (`DATABASE_URL`, `SECRET_KEY`, `SMTP_*`, `GOOGLE_*`); until set, `/api/health` → `config_warnings` flags them and auth returns 503 while the DB is on fallback. See `PRODUCTION_FAILURES.md`.
+- Google sign-in cannot be production-verified until the OAuth client + console origins are configured by the project owner.
+- Supabase Auth (GoTrue) is intentionally not the identity store; the app issues its own JWTs against `public.users`.

@@ -200,3 +200,27 @@ any) surface as a clear message on the sign-in screen — check
    afterwards.
 6. Admin console still grants/changes roles — social users stay `user`
    until an admin changes them.
+
+## Production recovery checklist (2026-12-27)
+
+If production auth misbehaves (admin can't log in, reset mail never
+arrives, Google button missing), check these Vercel env vars first —
+`GET /api/health` → `config_warnings` names the missing ones
+(`database_fallback`, `secret_key_unset`, `smtp_unconfigured`,
+`public_origin_unset`). All are **business-configuration**, not code:
+
+| Variable | Required value | Why |
+|---|---|---|
+| `DATABASE_URL` | `postgresql://postgres.ikmopfgsmifnsycpbtfe:<DB_PASSWORD>@aws-1-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require` | Canonical Supabase project. A stale project ref here = silent SQLite fallback (auth returns 503 by design). Reset the DB password in Supabase → Settings → Database if unknown. Remove/replace any stale `POSTGRES_URL`. |
+| `SECRET_KEY` | `python -c "import secrets;print(secrets.token_urlsafe(48))"` | Stable JWT signing across serverless instances. |
+| `PUBLIC_ORIGIN` | `https://aegisreview-ai.vercel.app` | Canonical origin in reset/verify mail links. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Your mail provider (e.g. Resend `smtp.resend.com:587`, user `resend`, `SMTP_FROM=no-reply@yourdomain`) | Password-reset + verification mail. Supabase's built-in mailer does **not** send app mail. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Newly rotated OAuth Web client (never reuse an exposed secret) | Enables Google buttons (GIS + code flow). |
+| Google console | Authorized JavaScript origin: `https://aegisreview-ai.vercel.app`; Authorized redirect URI: `https://aegisreview-ai.vercel.app/api/auth/oauth/google/callback` | GIS + redirect flow origins. |
+| `SUPER_ADMIN_EMAIL` + `SUPER_ADMIN_PASSWORD` | Owner only; remove after bootstrap if desired | Guaranteed owner recovery account (creates/promotes, never downgrades). |
+
+Supabase project Auth settings (already corrected 2026-12-27): Site URL
+`https://aegisreview-ai.vercel.app`, redirect allowlist includes the
+production origin. Note the app's sessions are its own JWTs — Supabase
+Auth (GoTrue) is not the identity store (`auth.users` is intentionally
+unused); Google sign-in talks to Google directly.

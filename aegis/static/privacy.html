@@ -43,61 +43,76 @@
   <main class="legal-doc">
     <h1>Privacy Policy</h1>
     <p class="legal-meta">Version 1.0 · Last updated 2026-12-27</p>
+
+    <div class="legal-checklist" role="note">
+      <h2>Before public launch — owner configuration checklist</h2>
+      <p>The following operator details must be confirmed and inserted before this policy is published as final. They are listed here openly rather than left as placeholders in the text:</p>
+      <ul>
+        <li>Registered legal entity name of the operator.</li>
+        <li>Monitored contact / privacy email address and a postal address for legal notices and data requests.</li>
+        <li>Backup retention period (confirm the infrastructure schedule, then publish it here).</li>
+        <li>Liability-cap wording for no-fee accounts — confirm with legal counsel (see the Terms of Service).</li>
+        <li>Applicable privacy regimes (for example GDPR or CCPA/CPRA) and the request-response deadlines to publish.</li>
+        <li>Governing-law jurisdiction clause (to be added on counsel's advice).</li>
+        <li>Minimum-age threshold confirmed against target markets.</li>
+      </ul>
+    </div>
+
     <h2 id="s1">1. Introduction</h2>
-    <p>This policy explains what AegisReview AI collects, why, how it is stored and shared, and what rights you have. It describes the <strong>actual</strong> implementation as of the date above — features that are not implemented are not claimed. The Service is operated by <span class="placeholder">[legal entity name — owner to provide]</span>.</p>
+    <p>This policy explains what AegisReview AI collects, why, how it is stored and shared, and what rights you have. It describes the <strong>actual</strong> implementation as of the date above — features that are not implemented are not claimed. The Service is operated by the owner of AegisReview AI (“we”, “us”). Your use of the Service is also governed by our <a href="/terms">Terms of Service</a>.</p>
 
     <h2 id="s2">2. Information We Collect</h2>
-    <ul><li><strong>Account:</strong> email address, name (or the name your Google account exposes if you sign in with Google), role, optional profile fields you choose to fill (organization, headline, links, avatar).</li><li><strong>Content you submit for analysis:</strong> code snippets, files, ZIP archives, or public repository URLs.</li><li><strong>Analysis output:</strong> findings, scores, scan metadata, and reports generated for you.</li><li><strong>Configuration:</strong> AI provider settings if you add your own API key; support tickets and messages you create.</li><li><strong>Operational logs:</strong> security-relevant audit events (for example sign-in, password change, developer-approval actions) recorded for the platform's own audit trail.</li></ul><p>No third-party analytics or advertising trackers run in the application.</p>
+    <ul><li><strong>Account:</strong> email address, name (or the name your Google account exposes if you sign in with Google), role, optional profile fields you choose to fill (organization, headline, links, avatar).</li><li><strong>Content you submit for analysis:</strong> code snippets, files, ZIP archives, or public repository URLs.</li><li><strong>Analysis output:</strong> findings (including the flagged code line stored with each finding), scores, scan metadata, and report records generated for you.</li><li><strong>Configuration:</strong> AI provider settings if you add your own API key; support tickets and messages you create.</li><li><strong>Operational logs:</strong> security-relevant audit events (for example sign-in, password change, developer-approval actions) recorded for the platform's own audit trail.</li></ul><p>No third-party analytics or advertising trackers run in the application.</p>
 
     <h2 id="s3">3. Account and Authentication Information</h2>
     <p>Passwords are stored only as bcrypt hashes and are never readable by anyone, including the operators. Sessions use short-lived access tokens plus refresh tokens with a session epoch: changing your password or signing out everywhere invalidates previously issued sessions. If you sign in with Google, the Service stores your Google account's stable identifier and verified email to link and recognize your account; it receives no Google password and does not request access to your Google data beyond your identity.</p>
 
     <h2 id="s4">4. Uploaded Source Code and Project Data</h2>
-    <p>Uploaded archives are validated (size, file-count, archive-bomb and path-traversal protections), extracted to a <strong>transient location</strong>, analyzed, and the extracted payloads are <strong>discarded after analysis</strong>. What persists is the analysis result: findings with file paths, line numbers, and rule information, plus your project and scan records. The Service does not run, publish, or share your code. Public-repository fetching works from a URL you supply for repositories that are publicly accessible.</p>
+    <p>Uploaded archives are validated (size, file-count, archive-bomb and path-traversal protections, symlink rejection), extracted into a <strong>temporary directory</strong>, analyzed, and the temporary directory is then <strong>deleted</strong>. What persists is the analysis record: findings with file paths, line and column numbers, rule information, explanations, remediation guidance, <strong>the flagged line of code itself (truncated)</strong> and any related evidence lines, plus your project records and project-file metadata (file names, sizes, detected languages). The Service does not run, publish, or share your code. Public-repository fetching works from a URL you supply for repositories that are publicly accessible; the fetched tree is likewise held only temporarily and removed after analysis.</p>
 
     <h2 id="s5">5. Security Scan Results and Reports</h2>
-    <p>Findings, scores, and generated reports are stored in the platform database and associated with your account. They are visible to you (and, only for the assigned review workflow, to a Developer approved to work on your project). Reports you generate are downloadable through authenticated, ownership-checked links.</p>
+    <p>Findings, scores, and report records are stored in the platform database and associated with your account. They are visible to you (and, only for the assigned review workflow, to a Developer approved to work on your project). Report files are generated on demand and downloadable through authenticated, ownership-checked endpoints; a record of each generated report is kept in your history.</p>
 
     <h2 id="s6">6. User-Provided AI API Keys</h2>
-    <p>If you configure AI-assisted review, your provider API key is stored <strong>encrypted at rest</strong> (Fernet encryption with a platform key derived from the deployment secret or the dedicated key-encryption key when the operator sets one). Keys are decrypted in memory only to make the request you triggered to the provider you selected. Keys are never returned to the browser in readable form, never placed in logs, error messages, or analytics, and never shared with other users. Removing a configured key deletes its stored material.</p>
+    <p>If you configure AI-assisted review, your provider API key is stored <strong>encrypted at rest</strong> using Fernet encryption (AES-128-CBC with HMAC-SHA256). The encryption key is a dedicated server-side key (<code>USER_KEY_ENCRYPTION_KEY</code>) when the operator configures one, or a key derived from the deployment secret with HKDF-SHA256; if neither is configured, the Service <strong>refuses to store keys</strong> rather than storing them unprotected. Keys are decrypted in memory only to make the request you triggered to the provider you selected. Only a masked hint of the key (such as its final characters) is ever shown in the browser; the full key is never returned by any endpoint, never placed in logs, error messages, or analytics, and never shared with other users. Removing a configured key permanently deletes its stored material.</p>
 
     <h2 id="s7">7. How We Use Information</h2>
     <ul><li>To provide account, project, scanning, findings, and reporting features.</li><li>To keep the platform secure: rate limiting, audit logs, abuse prevention.</li><li>To operate developer approvals and support workflows you initiate.</li><li>To send transactional email (verification, password reset) when an email transport is configured.</li></ul><p>We do not sell data and do not use your content to train models.</p>
 
     <h2 id="s8">8. How We Store and Protect Information</h2>
-    <p>Data is stored in a managed PostgreSQL database (Supabase) with row-level security enabled and ownership checks enforced server-side on every request. Passwords are bcrypt-hashed; AI keys are encrypted at rest; reset tokens are stored hashed and single-use. Transport is HTTPS. No claim of a specific security certification is made here.</p>
+    <p>Data is stored in a managed PostgreSQL database (Supabase) with row-level security enabled on every public table, and every query is additionally scoped to the owning user in server-side application code. Passwords are bcrypt-hashed; AI keys are encrypted at rest as described above; password-reset tokens are stored hashed and single-use. Transport is HTTPS. No claim of a specific security certification is made here.</p>
 
     <h2 id="s9">9. Supabase and Hosting Infrastructure</h2>
     <p>The application runs as serverless functions on Vercel; the database and file storage run on Supabase (project <code>koidvejsmviqocbkclgr</code>). These providers process data strictly to operate the Service under their own terms: Supabase (database/storage) and Vercel (hosting). Email delivery, when configured, uses the operator's transactional email provider to send only account-related mail.</p>
 
     <h2 id="s10">10. Third-Party AI Providers</h2>
-    <p>AI-assisted review happens <strong>only when you configure your own provider key</strong>. When you trigger it, the Service sends a sanitized analysis context (not your full source tree) to the provider you selected; that provider processes it under its own terms and privacy policy. AI suggestions are labeled unverified and are stored with their provider/model attribution. Static (rule-based) analysis never involves any AI provider.</p>
+    <p>AI-assisted review happens <strong>only when you configure your own provider key and give explicit per-review consent</strong>. When you trigger it, the Service sends a sanitized analysis context to the provider you selected — finding metadata (rule, severity, file, line, message) plus short, redacted code snippets (secrets are masked, and snippets from credential findings are withheld entirely) — not your full source tree; that provider processes it under its own terms and privacy policy. AI suggestions are labeled unverified and are stored with their provider/model attribution. Static (rule-based) analysis never involves any AI provider.</p>
 
     <h2 id="s11">11. Data Sharing</h2>
-    <p>We share data only with: the infrastructure providers above; the AI provider <em>you</em> choose, receiving the analysis context you request; and no advertising, data-broker, or analytics partners. Platform staff may access data through administrative interfaces solely for support, moderation, and security, and their privileged actions are audit-logged.</p>
+    <p>We share data only with: the infrastructure providers above; the AI provider <em>you</em> choose, receiving the sanitized context described above when you consent to a review; and no advertising, data-broker, or analytics partners. Platform staff may access data through administrative interfaces solely for support, moderation, and security, and their privileged actions are audit-logged.</p>
 
     <h2 id="s12">12. Data Retention and Deletion</h2>
-    <p>Extracted upload payloads are discarded immediately after analysis. Projects, scans, findings, and reports persist until you delete the project or request account deletion. Deletion of a project removes its scans and findings. Account deletion is a reviewed workflow: request it in-app (a support ticket is created automatically), and an administrator confirms and removes the account and its records <span class="placeholder">[backup/retention window after deletion — owner to provide]</span>. Raw security-event logs may be retained for security purposes.</p>
+    <p>Extracted upload payloads are deleted immediately after analysis, as described in Section 4. Projects, scans, findings, and report records persist until you delete them or request account deletion; deleting a project removes its scans and findings, and deleting a scan removes its findings. Account deletion is a reviewed workflow: request it in-app (a support ticket is created automatically), and an administrator confirms and removes the account and its records. Backups, where made by our infrastructure providers, follow those providers' retention schedules; we do not currently publish a fixed backup-retention period. Raw security-event logs may be retained for security purposes.</p>
 
     <h2 id="s13">13. User Rights and Account Deletion</h2>
-    <p>You can view and correct your profile in Settings, export what the Service stores about you via your project and report history, and request account deletion as described above. For any other request (for example a copy of audit data) contact <span class="placeholder">[contact email — owner to provide]</span>. We respond within a reasonable timeframe; statutory deadlines depend on your jurisdiction <span class="placeholder">[GDPR/CCPA process — owner/legal review before publication]</span>.</p>
+    <p>You can view and correct your profile in Settings, export what the Service stores about you via your project and report history, and request account deletion as described above. For any other request (for example a copy of audit data) contact us through the in-app support channel. We respond to verified requests within the timeframes required by applicable law; the applicable regimes and deadlines will be published here once confirmed (see the owner configuration checklist above).</p>
 
     <h2 id="s14">14. Cookies and Session Management</h2>
-    <p>The Service sets no advertising or analytics cookies. It stores your session tokens in browser <code>localStorage</code> when you choose “remember me”, or in <code>sessionStorage</code> otherwise (cleared when the tab closes). OAuth sign-in uses short-lived signed state cookies during the redirect flow and deletes them when it completes.</p>
+    <p>The Service sets no advertising or analytics cookies. It stores your session tokens in browser <code>localStorage</code> when you choose “remember me”, or in <code>sessionStorage</code> otherwise (cleared when the tab closes). OAuth sign-in uses short-lived, HttpOnly signed state cookies during the redirect flow and deletes them when it completes.</p>
 
     <h2 id="s15">15. Children's Privacy</h2>
     <p>The Service is not directed at children under 16 and is not intended for them. Accounts require an email address and acceptance of these terms; if we learn an account belongs to a child under 16, it will be suspended and its data removed on request.</p>
 
     <h2 id="s16">16. Policy Updates</h2>
-    <p>Material changes will be announced in the Service; where a change materially affects your rights, you may be asked to review and accept an updated document version before continued use — acceptance is recorded with document versions and a timestamp.</p>
+    <p>Material changes will be announced in the Service; where a change materially affects your rights, you may be presented with the updated document for renewed acceptance before continued use — acceptance is recorded with document versions and a timestamp. Signing in to an existing account is not blocked because of consent status.</p>
 
     <h2 id="s17">17. Contact Information</h2>
-    <p>Privacy questions, data requests, and reports: in-app support channel or <span class="placeholder">[contact email — owner to provide]</span>. Operator postal address <span class="placeholder">[business address — owner to provide]</span>. These documents are a technical starting point and require review by a qualified legal professional before publication.</p>
+    <p>Privacy questions, data requests, and reports: use the in-app support channel (sign in, then open Support). A monitored contact email and postal address will be published here once confirmed (see the owner configuration checklist above).</p>
 
   </main>
 </div>
 <footer class="legal-footer">
-  <p>Questions about this policy or your data? Use the in-app support channel or contact <span class="placeholder">[contact email — owner to provide]</span>.</p>
+  <p>Questions about this policy or your data? Use the in-app support channel.</p>
   <p><a href="/terms">Terms of Service</a> · <a href="/privacy">Privacy Policy</a> · <a href="/app">Sign in</a></p>
 </footer>
 </body></html>

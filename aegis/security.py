@@ -11,7 +11,7 @@ from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .db import SessionLocal, User, UserRole, permissions_for_role
+from .db import SessionLocal, User, UserRole, effective_permissions, permissions_for_role
 
 ALGORITHM = "HS256"
 
@@ -79,6 +79,25 @@ def decode(token: str, expect: str = "access") -> dict[str, Any] | None:
 # --------------------------------------------------------------------------- #
 # dependencies
 # --------------------------------------------------------------------------- #
+def require_real_db() -> None:
+    """Refuse auth writes when the engine silently fell back to ephemeral
+    SQLite because the configured Postgres URL was unreachable.
+
+    Operating on the fallback would create accounts, reset tokens and
+    sessions in a throwaway file that vanishes on the next cold start —
+    indistinguishable from "login keeps breaking". Failing loudly with 503
+    (and the reason on /api/health) is the honest behaviour. Local SQLite
+    deployments never trip this: the flag is set only when a *configured*
+    URL failed its probe.
+    """
+    if settings.DATABASE_URL_FAILED:
+        raise HTTPException(
+            status_code=503,
+            detail="Sign-in is temporarily unavailable because the server "
+                   "database could not be reached. Please try again later.",
+        )
+
+
 def get_db():
     db = SessionLocal()
     try:
@@ -133,15 +152,19 @@ def super_admin_user(user: User = Depends(current_user)) -> User:
     return user
 
 
-def has_permission(user: User, permission: str) -> bool:
+def has_permission(user: User, permission: str, db=None) -> bool:
     """True when ``user`` holds ``permission``.
 
     The Super Admin holds every platform permission. Any other account holds
     exactly what ``db.ROLE_PERMISSIONS`` maps to its *stored database role* —
-    never a role, claim or flag supplied by the browser.
+    never a role, claim or flag supplied by the browser. With a session
+    (``db``), Developer overrides/suspension apply too (see
+    ``db.effective_permissions``); without one this is the role-default set.
     """
     if user.role == UserRole.SUPER_ADMIN:
         return True
+    if db is not None:
+        return permission in effective_permissions(db, user)
     return permission in permissions_for_role(user.role.value)
 
 
@@ -163,8 +186,8 @@ def require_permission(permission: str):
         def endpoint(_: User = require_permission("users.delete")): ...
     """
 
-    def dep(user: User = Depends(current_user)) -> User:
-        if has_permission(user, permission):
+    def dep(db: Db, user: User = Depends(current_user)) -> User:
+        if has_permission(user, permission, db):
             return user
         raise HTTPException(
             status_code=403, detail=f"Missing permission: {permission}"
@@ -186,10 +209,10 @@ def admin_permission(permission: str):
     can never reach another tenant's data.
     """
 
-    def dep(user: User = Depends(current_user)) -> User:
+    def dep(db: Db, user: User = Depends(current_user)) -> User:
         if user.role not in (UserRole.ADMIN, UserRole.SUPER_ADMIN):
             raise HTTPException(status_code=403, detail="Admin privileges required")
-        if has_permission(user, permission):
+        if has_permission(user, permission, db):
             return user
         raise HTTPException(
             status_code=403, detail=f"Missing permission: {permission}"

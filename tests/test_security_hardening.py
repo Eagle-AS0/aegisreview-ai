@@ -346,6 +346,28 @@ def test_rls_enable_all_migration_covers_every_public_table():
             "FROM anon, authenticated;") in mig
 
 
+def test_developer_permissions_migration_tables_and_rls():
+    """The developer-permission migration must create the override + audit
+    tables with FKs/unique constraint, add requested_permissions, and enable
+    RLS with no REST-role grants (deny-by-default posture)."""
+    from pathlib import Path
+
+    matches = list((Path(__file__).parent.parent / "supabase" / "migrations")
+                   .glob("*_aegis_developer_permissions_review.sql"))
+    assert len(matches) == 1
+    mig = matches[0].read_text(encoding="utf-8")
+    assert "ADD COLUMN IF NOT EXISTS requested_permissions TEXT" in mig
+    assert "CREATE TABLE IF NOT EXISTS public.user_permissions" in mig
+    assert "REFERENCES public.users(id) ON DELETE CASCADE" in mig
+    assert "CONSTRAINT uq_user_permission UNIQUE (user_id, permission)" in mig
+    assert "CREATE TABLE IF NOT EXISTS public.developer_approval_events" in mig
+    assert "REFERENCES public.developer_requests(id) ON DELETE CASCADE" in mig
+    assert "ALTER TABLE public.user_permissions ENABLE ROW LEVEL SECURITY;" in mig
+    assert "ALTER TABLE public.developer_approval_events ENABLE ROW LEVEL SECURITY;" in mig
+    assert ("REVOKE ALL ON public.user_permissions, "
+            "public.developer_approval_events FROM anon, authenticated;") in mig
+
+
 def test_enable_rls_helper_wired_into_init_db_and_noop_on_sqlite():
     """init_db must call the RLS helper (tables created by create_all on a
     fresh database get RLS too); on SQLite the helper is a no-op."""

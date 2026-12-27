@@ -3,6 +3,45 @@
 Chronological record of engineering iterations. Findings/evidence detail:
 `PROJECT_AUDIT.md`. Test evidence: `TEST_REPORT.md`.
 
+## 2026-12-27 — Engineering recovery: production auth incident
+
+Live `/api/health` showed production on ephemeral SQLite fallback
+(`database_fallback: true`): Vercel `DATABASE_URL` pointed at a stale
+Supabase project (`koidvejsmviqocbkclgr`) with a dead password — the root
+cause behind "admin login breaks / data vanishes / forgot password dead".
+Fixes shipped: Public-origin derivation for reset/verify mail (forgot
+worked end-to-end over real SMTP locally), `require_real_db()` 503 guard
+on auth writes during fallback, `/tmp` secret-key fallback, health
+`config_warnings` + DSN-host scrubbing, SPA `super_admin` lockout fix
+(ROLE_HOME/ROLE_NAV/guards + jsdom regression harness in CI), Supabase
+Auth site-url/allowlist correction. Production env fixes (DATABASE_URL,
+SECRET_KEY, SMTP_*, GOOGLE_*) remain owner actions — see
+`PRODUCTION_FAILURES.md`. Evidence: 25/25 real-HTTP auth matrix, 16/16
+product checks, **522 pytest**, jsdom 23/23 + 47/47 + superadmin 7/7.
+Full audit set: `FULL_PROJECT_AUDIT.md` + 6 companions.
+
+## 2026-12-27 — Developer Approval & Permission Management
+
+Implemented the full approval workflow on the existing RBAC (no parallel
+role system): registration/onboarding create a plain USER + `pending`
+application (optional `requested_permissions`, validated against the
+10-permission developer catalog); Super Admin-only endpoints for list,
+summary counts, detail+history, approve (assign selected permissions or
+role defaults), reject/info-required (reason shown to applicant), suspend,
+reactivate, granular permission updates, and full revoke (role → USER,
+re-appliable). New tables `user_permissions` (grant/revoke overrides,
+unique per user+permission) and `developer_approval_events` (audit trail);
+`effective_permissions()` + db-aware `has_permission` enforce the live set
+server-side (suspended ⇒ USER set; verdicts require `reviews.perform`;
+suspended developers excluded from assignment). Every transition writes
+an event, a system log, and a notification to the applicant. Frontend:
+SPA + `/admin` Developer Management tabs, registration/onboarding/
+settings permission picker, dashboard/developer-workspace status states.
+Production migration `20261227085423_aegis_developer_permissions_review`
+applied (RLS on, deny-by-default). Tests: `tests/test_developer_approvals.py`
+(15) + migration regression; suite **519 passed**, jsdom 23/23 + 47/47,
+ruff clean. Detail: `docs/ARCHITECTURE.md` § Developer approval.
+
 ## 2026-12-27 — Emergency: Vercel `buildCommand` 256-char schema failure
 
 **Symptoms:** deployments of `7985084` and merge `18027aa`

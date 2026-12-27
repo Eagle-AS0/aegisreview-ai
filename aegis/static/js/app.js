@@ -144,10 +144,14 @@
     ],
   };
 
+  /* The Super Admin gets the full admin surface (the server still enforces
+     every permission; this only decides what the SPA renders/links to). */
+  ROLE_NAV.super_admin = ROLE_NAV.admin;
+
   /* Utility views every role may open (profile button, bell, quick scan) —
      everything else must appear in that role's own sidebar. */
   const UTILITY_VIEWS = ['profile', 'notifications', 'scan', 'apikeys', 'aiprovider', 'onboarding'];
-  const ROLE_HOME = { admin: 'admin', developer: 'developer', support: 'support', user: 'dashboard' };
+  const ROLE_HOME = { admin: 'admin', super_admin: 'admin', developer: 'developer', support: 'support', user: 'dashboard' };
   const SLUG = Object.fromEntries(Object.keys(PAGES).map(k => [k, k]));
   SLUG.dashboard = 'overview';
   SLUG.aiprovider = 'settings/ai-provider';
@@ -356,11 +360,18 @@ def restore():
 
     const meNow = AegisAPI.user() || {};
     const devStatus = meNow.developer_request_status;
+    let devNote = '';
+    if (devStatus && devStatus !== 'approved') {
+      try { devNote = (await AegisAPI.developerRequest())?.note || ''; } catch { devNote = ''; }
+    }
     let devBanner = '';
     if (devStatus && devStatus !== 'approved') {
+      const reasonSuffix = devNote ? ` Reason: ${UI.esc(devNote)}` : '';
       const map = {
-        pending: ['⏳ Pending approval', 'Your developer application is in the Super Admin queue. Until approval, all developer-only surfaces stay locked — you can still scan your own projects.'],
-        rejected: ['✖ Application not approved', 'The Super Admin rejected your developer application. You can update your profile and resubmit from Settings.'],
+        pending: ['⏳ Pending approval', 'Your developer access request is awaiting admin approval. Until approval, all developer-only surfaces stay locked — you can still scan your own projects.'],
+        rejected: ['✖ Application not approved', 'Your developer access request was not approved.' + reasonSuffix + ' You can update your profile and resubmit from Settings.'],
+        suspended: ['⛔ Developer access suspended', 'Your developer access has been temporarily suspended.' + reasonSuffix + ' You can still scan your own projects and use your normal account features.'],
+        revoked: ['✖ Developer access revoked', 'Your developer access was revoked.' + reasonSuffix + ' You can apply again from Settings.'],
         info_required: ['ℹ Additional information required', 'The Super Admin asked for more details on your application — resubmit after updating your profile in Settings.'],
       }[devStatus] || ['Application', ''];
       const canResubmit = devStatus === 'rejected' || devStatus === 'info_required';
@@ -898,7 +909,7 @@ def restore():
   async function renderReviews(host) {
     const role = roleOf();
     const reviews = await AegisAPI.reviews();
-    const isStaff = role === 'admin' || role === 'support';
+    const isStaff = role === 'admin' || role === 'super_admin' || role === 'support';
     const isDev = role === 'developer';
     const intro = isDev
       ? 'Reviews assigned to you. Only you can record verdicts on them — being a Developer does not grant sight of anyone else\u2019s code.'
@@ -2209,7 +2220,7 @@ def restore():
   async function renderTickets(host) {
     const tickets = await AegisAPI.tickets();
     const user = AegisAPI.user() || {};
-    const isSupport = user.role === 'support' || user.role === 'admin';
+    const isSupport = user.role === 'support' || user.role === 'admin' || user.role === 'super_admin';
     state.tickets = tickets;
 
     host.innerHTML = `<div class="view">
@@ -2265,7 +2276,7 @@ def restore():
     try { t = await AegisAPI.ticket(id); }
     catch (e) { return UI.toast(e.message, 'err'); }
     const user = AegisAPI.user() || {};
-    const isSupport = user.role === 'support' || user.role === 'admin';
+    const isSupport = user.role === 'support' || user.role === 'admin' || user.role === 'super_admin';
     const canRespond = isSupport && t.status !== 'closed';
     const box = host.querySelector('#ticket-detail');
     box.innerHTML = `
@@ -2391,9 +2402,200 @@ def restore():
   /* ------------------------------------------------------------------ *
    * admin console (PDF M2)
    * ------------------------------------------------------------------ */
+
+  /* Developer Management (Super Admin only — enforced server-side). */
+  const DEV_PERM_CATALOG = {
+    'projects.read': 'View assigned projects', 'projects.manage': 'Manage assigned projects',
+    'scans.read': 'View assigned scans', 'scans.manage': 'Run scans on assigned projects',
+    'reports.read': 'View reports', 'tickets.ai_support': 'Assigned support requests',
+    'ai.diagnostics.read': 'AI diagnostics (sanitized)', 'ai.config.own': 'Own AI configuration',
+    'reviews.perform': 'Review security findings', 'reviews.request.own': 'Request reviews of own scans',
+  };
+  let adminDevFilter = 'all';
+
+  function permChecklist(selected) {
+    const sel = new Set(selected || []);
+    return Object.entries(DEV_PERM_CATALOG).map(([v, label]) =>
+      `<label><input type="checkbox" name="devperm" value="${v}" ${sel.has(v) ? 'checked' : ''}> ${label} <span class="hint">(${v})</span></label>`).join('');
+  }
+  function collectDevPerms(root) {
+    return [...root.querySelectorAll('input[name="devperm"]:checked')].map(i => i.value);
+  }
+
+  async function devAction(action, id, perms, who) {
+    try {
+      if (action === 'approve') {
+        if (!(await UI.ask('Approve developer?', `Approve ${who || ''}? ${perms ? `With ${perms.length} permission(s)` : 'Role defaults apply.'}`, 'Approve'))) return false;
+        await AegisAPI.approveDeveloper(id, { permissions: perms });
+        UI.toast('Developer approved', 'ok');
+      } else if (action === 'permissions') {
+        await AegisAPI.setDeveloperPermissions(id, perms || []);
+        UI.toast('Permissions updated', 'ok');
+      } else if (action === 'reject') {
+        const note = await UI.prompt('Reject application', 'Reason shown to the applicant (optional):');
+        if (note === null) return false;
+        if (!(await UI.ask('Reject this application?', note || 'No reason given.', 'Reject'))) return false;
+        await AegisAPI.rejectDeveloper(id, note);
+        UI.toast('Application rejected', 'ok');
+      } else if (action === 'info_required') {
+        const note = await UI.prompt('Request more information', 'What should the applicant add?');
+        if (note === null) return false;
+        if (!(await UI.ask('Request more information?', note || 'No note.', 'Send'))) return false;
+        await AegisAPI.developerInfoRequired(id, note);
+        UI.toast('Information requested', 'ok');
+      } else if (action === 'suspend') {
+        if (!(await UI.ask('Suspend this developer?', `Suspend ${who || ''}? Developer tools lock immediately; the account stays usable as a normal user.`, 'Suspend'))) return false;
+        await AegisAPI.suspendDeveloper(id);
+        UI.toast('Developer suspended', 'ok');
+      } else if (action === 'reactivate') {
+        if (!(await UI.ask('Reactivate this developer?', `Restore ${who || ''}'s previous permission set.`, 'Reactivate'))) return false;
+        await AegisAPI.reactivateDeveloper(id);
+        UI.toast('Developer reactivated', 'ok');
+      } else if (action === 'revoke_permissions') {
+        if (!(await UI.ask('Revoke all developer access?', `Revoke ${who || ''}? Role returns to User; the applicant may re-apply.`, 'Revoke'))) return false;
+        await AegisAPI.revokeDeveloper(id);
+        UI.toast('Developer access revoked', 'ok');
+      } else return false;
+      return true;
+    } catch (e) {
+      UI.toast(e.message || 'Action failed', 'err');
+      return false;
+    }
+  }
+
+  async function openDeveloperDetail(reqId, host) {
+    const detail = await AegisAPI.adminDeveloperDetail(reqId);
+    const u = detail.user || {};
+    const prof = detail.profile || {};
+    const line = (k, v) => v ? `<div><b>${k}:</b> ${UI.esc(v)}</div>` : '';
+    const acts = (detail.history || []).map(h =>
+      `<div class="list-row"><span class="badge">${UI.esc(h.action)}</span>
+       <div class="lr-main"><div class="lr-title">${UI.esc(h.reason || '')}</div>
+       <div class="lr-meta">${UI.esc(h.actor_email || 'system')} \u00b7 ${UI.esc(new Date(h.created_at).toLocaleString())}</div></div></div>`).join('')
+      || '<div class="hint">No recorded events.</div>';
+    const meNow = AegisAPI.user() || {};
+    const canAct = meNow.role === 'super_admin' && u.id !== meNow.id;
+    host.innerHTML = `<div class="view">
+      <div class="row"><button class="btn btn-ghost btn-sm" data-dev-back>\u2190 Back to developer management</button></div>
+      <div class="panel mt-16"><div class="panel-head"><h3>${UI.esc(u.full_name || 'Developer')} \u00b7 ${UI.esc(u.email || '')}</h3>
+        <span class="sub">${UI.esc(detail.status)} \u00b7 requested role: ${UI.esc(detail.requested_role || '\u2014')}</span></div>
+        <div class="panel-body">
+          ${line('Headline', prof.headline)}${line('Introduction', prof.introduction)}
+          ${line('Skills', prof.skills)}${line('Expertise', prof.expertise)}
+          ${line('Experience level', prof.experience_level)}
+          ${line('Portfolio', prof.portfolio_url)}${line('LinkedIn', prof.linkedin_url)}
+          ${line('Organization', prof.organization)}${line('Country', prof.country)}
+          ${line('Review note', detail.note)}
+          <div class="mt-16"><b>Requested permissions:</b> ${(detail.requested_permissions || []).length
+            ? (detail.requested_permissions || []).map(x => `<span class="chip">${UI.esc(x)}</span>`).join(' ')
+            : '<span class="hint">none requested (role defaults apply on approval)</span>'}</div>
+          <div class="mt-8"><b>Effective permissions now:</b> ${(detail.effective_permissions || []).map(x => `<span class="chip">${UI.esc(x)}</span>`).join(' ') || '\u2014'}</div>
+          ${canAct ? `<div class="mt-16"><b>Permissions to grant on approval / update:</b>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 14px" id="dev-detail-perms">${permChecklist(detail.effective_permissions)}</div></div>` : ''}
+        </div></div>
+      <div class="panel mt-16"><div class="panel-head"><h3>Approval history</h3></div>
+        <div class="panel-body">${acts}</div></div>
+      ${canAct ? `<div class="row mt-16" style="flex-wrap:wrap;gap:8px">
+        <button class="btn btn-primary btn-sm" data-dev-act="approve" data-req-id="${UI.esc(detail.id)}">Approve</button>
+        <button class="btn btn-ghost btn-sm" data-dev-act="reject" data-req-id="${UI.esc(detail.id)}">Reject</button>
+        <button class="btn btn-ghost btn-sm" data-dev-act="info_required" data-req-id="${UI.esc(detail.id)}">Request info</button>
+        <button class="btn btn-ghost btn-sm" data-dev-act="permissions" data-req-id="${UI.esc(detail.id)}">Update permissions</button>
+        <button class="btn btn-ghost btn-sm" data-dev-act="suspend" data-req-id="${UI.esc(detail.id)}">Suspend</button>
+        <button class="btn btn-ghost btn-sm" data-dev-act="reactivate" data-req-id="${UI.esc(detail.id)}">Reactivate</button>
+        <button class="btn btn-ghost btn-sm" data-dev-act="revoke_permissions" data-req-id="${UI.esc(detail.id)}">Revoke all</button>
+      </div>` : '<div class="hint mt-16">Only a Super Admin can change developer access (your own application is read-only).</div>'}
+    </div>`;
+    const back = host.querySelector('[data-dev-back]');
+    if (back) back.addEventListener('click', () => renderAdmin(host));
+    const permBox = host.querySelector('#dev-detail-perms');
+    host.querySelectorAll('[data-dev-act]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.reqId;
+        const perms = permBox ? collectDevPerms(permBox) : null;
+        const ok = await devAction(btn.dataset.devAct, id, perms, u.full_name || 'this developer');
+        if (ok) openDeveloperDetail(id, host).catch(() => renderAdmin(host));
+      });
+    });
+  }
+
+  async function adminDeveloperTab(body) {
+    const host = body.closest('.view') || body;
+    const [reqs, counts] = await Promise.all([
+      AegisAPI.adminDeveloperRequests(), AegisAPI.adminDeveloperSummary(),
+    ]);
+    const meNow = AegisAPI.user() || {};
+    const stat = (label, n) => `<div class="panel"><div class="panel-body"><div style="font-size:24px;font-weight:700">${n}</div><div class="hint">${label}</div></div></div>`;
+    const statusChip = (r) => {
+      const s = r.status;
+      if (s === 'approved') {
+        const n = (r.effective_permissions || []).length;
+        return `<span class="badge" style="--sc:var(--good)">approved \u00b7 ${n} perm${n === 1 ? '' : 's'}</span>`;
+      }
+      const colors = { pending: 'var(--accent)', rejected: 'var(--critical)', suspended: 'var(--medium)', revoked: 'var(--critical)', info_required: 'var(--medium)' };
+      return `<span class="badge" style="--sc:${colors[s] || 'var(--text-mute)'}">${UI.esc(s)}</span>`;
+    };
+    const actionBtns = (r) => {
+      if (r.user.id === meNow.id) return '<span class="hint">own request \u2014 read only</span>';
+      const b = (act, label, cls) => `<button class="btn ${cls || 'btn-ghost'} btn-sm" data-dev-act="${act}" data-req-id="${UI.esc(r.id)}">${label}</button>`;
+      if (r.status === 'pending' || r.status === 'info_required') return b('approve', 'Approve', 'btn-primary') + b('reject', 'Reject') + b('info_required', 'Info');
+      if (r.status === 'approved') return b('permissions', 'Permissions') + b('suspend', 'Suspend') + b('revoke_permissions', 'Revoke');
+      if (r.status === 'suspended') return b('reactivate', 'Reactivate', 'btn-primary') + b('revoke_permissions', 'Revoke');
+      return b('approve', 'Approve', 'btn-primary');
+    };
+    const filters = ['all', 'pending', 'approved', 'rejected', 'suspended', 'revoked'];
+    const visible = adminDevFilter === 'all' ? reqs : reqs.filter(r => r.status === adminDevFilter);
+    body.innerHTML = `
+      <div class="grid g-ARCHITECTURE" style="grid-template-columns:repeat(5,1fr);gap:10px">
+        ${stat('Total developers', counts.total_developers)}${stat('Pending requests', counts.pending_requests)}
+        ${stat('Approved', counts.approved_developers)}${stat('Rejected', counts.rejected_requests)}
+        ${stat('Suspended', counts.suspended_developers)}
+      </div>
+      <div class="row mt-16" style="flex-wrap:wrap;gap:6px">
+        ${filters.map(f => `<button class="btn ${adminDevFilter === f ? 'btn-primary' : 'btn-ghost'} btn-sm" data-dev-filter="${f}">${f === 'all' ? 'All' : f}</button>`).join('')}
+      </div>
+      <div class="panel mt-16"><div class="panel-body flush">
+        ${visible.length ? `<table class="table"><thead><tr>
+          <th>Name</th><th>Email</th><th>Registration date</th><th>Profile</th>
+          <th>Requested role</th><th>Status</th><th>Requested permissions</th><th>Actions</th></tr></thead>
+          <tbody>${visible.map(r => `<tr>
+            <td>${UI.esc(r.user.full_name)}</td><td>${UI.esc(r.user.email)}</td>
+            <td>${UI.esc(new Date(r.created_at).toLocaleDateString())}</td>
+            <td>${UI.esc(r.headline || '')}${r.skills ? `<div class="hint">${UI.esc(r.skills)}</div>` : ''}</td>
+            <td>${UI.esc(r.requested_role || 'developer')}</td>
+            <td>${statusChip(r)}</td>
+            <td>${(r.requested_permissions || []).map(x => `<span class="chip">${UI.esc(x)}</span>`).join(' ') || '<span class="hint">defaults</span>'}</td>
+            <td><div class="row" style="flex-wrap:wrap;gap:4px">
+              <button class="btn btn-ghost btn-sm" data-dev-view="${UI.esc(r.id)}">View profile</button>${actionBtns(r)}
+            </div></td></tr>`).join('')}</tbody></table>`
+          : UI.empty('No developer requests', `Nothing with status \u201c${adminDevFilter}\u201d.`) }
+      </div></div>`;
+    body.querySelectorAll('[data-dev-filter]').forEach(bn =>
+      bn.addEventListener('click', () => { adminDevFilter = bn.dataset.devFilter; adminDeveloperTab(body); }));
+    body.querySelectorAll('[data-dev-view]').forEach(bn =>
+      bn.addEventListener('click', () => openDeveloperDetail(bn.dataset.devView, host).catch(e => UI.toast(e.message || 'Could not load', 'err'))));
+    body.querySelectorAll('[data-dev-act]').forEach(bn =>
+      bn.addEventListener('click', async () => {
+        const action = bn.dataset.devAct; const id = bn.dataset.reqId;
+        const row = (reqs || []).find(r => r.id === id);
+        const who = row ? `${row.user.full_name} (${row.user.email})` : '';
+        if (action === 'permissions') {
+          openDeveloperDetail(id, host).catch(() => {});
+          return;
+        }
+        let perms = null;
+        if (action === 'approve') {
+          perms = (row && row.requested_permissions && row.requested_permissions.length)
+            ? row.requested_permissions : null;
+          if (perms && !(await UI.ask('Approve developer?', `Approve ${who}? Requested permissions: ${perms.join(', ')}. Open the profile to adjust them first.`, 'Approve'))) return;
+        }
+        const ok = await devAction(action, id, perms, who);
+        if (ok) adminDeveloperTab(body);
+      }));
+  }
+
   async function renderAdmin(host) {
     const user = AegisAPI.user() || {};
-    if (user.role !== 'admin') {
+    if (user.role !== 'admin' && user.role !== 'super_admin') {
       host.innerHTML = `<div class="view">${UI.empty('Admin privileges required', 'Your role is ' + (user.role || 'unknown'))}</div>`;
       return;
     }
@@ -2402,6 +2604,7 @@ def restore():
       <div class="tabs" id="admin-tabs" style="margin-bottom:14px">
         <button class="tab" data-tab="overview">Overview</button>
         <button class="tab" data-tab="users">Users &amp; roles</button>
+        <button class="tab" data-tab="developers">Developers</button>
         <button class="tab" data-tab="projects">Projects</button>
         <button class="tab" data-tab="reports">Reports</button>
         <button class="tab" data-tab="logs">Activity</button>
@@ -2421,6 +2624,7 @@ def restore():
       try {
         if (tab === 'overview') await adminOverviewTab(body);
         else if (tab === 'users') await adminUsers(body);
+        else if (tab === 'developers') await adminDeveloperTab(body);
         else if (tab === 'languages') await adminLanguages(body);
         else if (tab === 'scans') await adminScans(body);
         else if (tab === 'projects') await adminProjects(body);
@@ -2705,8 +2909,19 @@ def restore():
 
   async function renderDeveloper(host) {
     const me = AegisAPI.user() || {};
-    if (me.role !== 'developer' && me.role !== 'admin') {
+    if (me.role !== 'developer' && me.role !== 'admin' && me.role !== 'super_admin') {
       host.innerHTML = `<div class="view">${UI.empty('Developer role required', 'Your role is ' + (me.role || 'unknown'))}</div>`;
+      return;
+    }
+    let devReq = null;
+    try { devReq = await AegisAPI.developerRequest(); } catch { devReq = null; }
+    if (devReq?.status === 'suspended') {
+      host.innerHTML = `<div class="view"><div class="panel"><div class="panel-body">
+        <h3>⛔ Developer access suspended</h3>
+        <p>Your developer access has been temporarily suspended.${devReq.note ? ` Reason: ${UI.esc(devReq.note)}` : ''}</p>
+        <p class="hint">Your normal account features (own projects, scans and AI configuration) still work.
+        Developer tools unlock again when a Super Admin reactivates your access.</p>
+      </div></div></div>`;
       return;
     }
     const [projects, scans, tickets] = await Promise.all([
@@ -2734,7 +2949,15 @@ def restore():
     const openTickets = tickets.filter(t => t.status !== 'closed');
     const fixLine = (f) => String(f.fix_hint || '').split('\n')[0].slice(0, 130);
 
+    const devApprovedCard = devReq?.status === 'approved'
+      ? `<div class="panel" style="margin-bottom:16px"><div class="panel-body">
+           <b>✔ Developer access approved</b>
+           <div class="hint">Your developer access has been approved. Your active permissions:
+             ${(devReq.effective_permissions || []).map(p => `<span class="chip">${UI.esc(p)}</span>`).join(' ') || 'none yet — ask a Super Admin to assign permissions'}</div>
+         </div></div>`
+      : '';
     host.innerHTML = `<div class="view">
+      ${devApprovedCard}
       <div class="grid g-4">
         ${statTile('Assigned projects', assignedIds.size, 'yours to review', 'folder')}
         ${statTile('Critical & high', severe.length, 'open · fix first', 'alert', severe.length ? 'var(--critical)' : 'var(--good)')}
@@ -2861,7 +3084,7 @@ def restore():
    * ------------------------------------------------------------------ */
   async function renderSupport(host) {
     const me = AegisAPI.user() || {};
-    if (me.role !== 'support' && me.role !== 'admin') {
+    if (me.role !== 'support' && me.role !== 'admin' && me.role !== 'super_admin') {
       host.innerHTML = `<div class="view">${UI.empty('Support role required', 'Your role is ' + (me.role || 'unknown'))}</div>`;
       return;
     }
@@ -3162,7 +3385,20 @@ def restore():
             <input id="onb-portfolio" value="${esc(me.portfolio_url)}" maxlength="300"></div>
         </div>
         <div class="field"><label for="onb-linkedin">LinkedIn <span class="opt">optional</span></label>
-          <input id="onb-linkedin" value="${esc(me.linkedin_url)}" maxlength="300"></div>` : ''}
+          <input id="onb-linkedin" value="${esc(me.linkedin_url)}" maxlength="300"></div>
+        <div class="field"><label>Developer permissions I am requesting <span class="opt">optional — a Super Admin confirms the final set</span></label>
+          <div id="onb-dev-perms" style="display:grid;grid-template-columns:1fr 1fr;gap:2px 14px">
+            <label><input type="checkbox" name="reqperm" value="projects.read"> View assigned projects</label>
+            <label><input type="checkbox" name="reqperm" value="projects.manage"> Manage assigned projects</label>
+            <label><input type="checkbox" name="reqperm" value="scans.read"> View assigned scans</label>
+            <label><input type="checkbox" name="reqperm" value="scans.manage"> Run scans on assigned projects</label>
+            <label><input type="checkbox" name="reqperm" value="reports.read"> View reports</label>
+            <label><input type="checkbox" name="reqperm" value="tickets.ai_support"> Assigned support requests</label>
+            <label><input type="checkbox" name="reqperm" value="ai.diagnostics.read"> AI diagnostics (sanitized)</label>
+            <label><input type="checkbox" name="reqperm" value="ai.config.own"> Own AI configuration</label>
+            <label><input type="checkbox" name="reqperm" value="reviews.perform"> Review security findings</label>
+            <label><input type="checkbox" name="reqperm" value="reviews.request.own"> Request reviews of own scans</label>
+          </div></div>` : ''}
         <div class="field"><label for="onb-bio">Short description <span class="opt">optional</span></label>
           <textarea id="onb-bio" maxlength="2000" style="min-height:80px"
             placeholder="${isDev ? 'Tell reviewers what you work on.' : 'A line about you.'}">${esc(me.bio)}</textarea></div>
@@ -3190,6 +3426,7 @@ def restore():
             payload.experience_level = body.querySelector('#onb-exp').value || null;
             payload.portfolio_url = body.querySelector('#onb-portfolio').value.trim();
             payload.linkedin_url = body.querySelector('#onb-linkedin').value.trim();
+            payload.requested_permissions = [...body.querySelectorAll('#onb-dev-perms input[name="reqperm"]:checked')].map(i => i.value);
           }
           const d = await AegisAPI.onboarding(payload);
           AegisAPI.setUser(d);
@@ -3297,6 +3534,8 @@ def restore():
       pending: ['Pending approval', 'onb-pending'],
       approved: ['Approved developer', 'onb-approved'],
       rejected: ['Rejected — you may resubmit', 'onb-rejected'],
+      suspended: ['Suspended \u2014 developer access paused', 'onb-info'],
+      revoked: ['Revoked \u2014 you may re-apply', 'onb-rejected'],
       info_required: ['Additional information required', 'onb-info'],
     }[devStatus];
     const canResubmit = devReq.can_resubmit;
@@ -3361,6 +3600,21 @@ def restore():
                 <input id="pr-portfolio" value="${UI.esc(me.portfolio_url || '')}" maxlength="300"></div>
               <div class="field"><label for="pr-linkedin">LinkedIn</label>
                 <input id="pr-linkedin" value="${UI.esc(me.linkedin_url || '')}" maxlength="300"></div>
+            </div>
+            <div class="field mt-16" id="pr-dev-perms">
+              <label>Developer permissions I am requesting <span class="opt">optional</span></label>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 14px">
+                  <label><input type="checkbox" name="reqperm" value="projects.read" ${((devReq.requested_permissions || []).includes('projects.read')) ? 'checked' : ''}> View assigned projects</label>
+                  <label><input type="checkbox" name="reqperm" value="projects.manage" ${((devReq.requested_permissions || []).includes('projects.manage')) ? 'checked' : ''}> Manage assigned projects</label>
+                  <label><input type="checkbox" name="reqperm" value="scans.read" ${((devReq.requested_permissions || []).includes('scans.read')) ? 'checked' : ''}> View assigned scans</label>
+                  <label><input type="checkbox" name="reqperm" value="scans.manage" ${((devReq.requested_permissions || []).includes('scans.manage')) ? 'checked' : ''}> Run scans on assigned projects</label>
+                  <label><input type="checkbox" name="reqperm" value="reports.read" ${((devReq.requested_permissions || []).includes('reports.read')) ? 'checked' : ''}> View reports</label>
+                  <label><input type="checkbox" name="reqperm" value="tickets.ai_support" ${((devReq.requested_permissions || []).includes('tickets.ai_support')) ? 'checked' : ''}> Assigned support requests</label>
+                  <label><input type="checkbox" name="reqperm" value="ai.diagnostics.read" ${((devReq.requested_permissions || []).includes('ai.diagnostics.read')) ? 'checked' : ''}> AI diagnostics (sanitized)</label>
+                  <label><input type="checkbox" name="reqperm" value="ai.config.own" ${((devReq.requested_permissions || []).includes('ai.config.own')) ? 'checked' : ''}> Own AI configuration</label>
+                  <label><input type="checkbox" name="reqperm" value="reviews.perform" ${((devReq.requested_permissions || []).includes('reviews.perform')) ? 'checked' : ''}> Review security findings</label>
+                  <label><input type="checkbox" name="reqperm" value="reviews.request.own" ${((devReq.requested_permissions || []).includes('reviews.request.own')) ? 'checked' : ''}> Request reviews of own scans</label>
+              </div>
             </div>` : ''}
             <div class="field mt-16"><label for="pr-bio">Short description</label>
               <textarea id="pr-bio" style="min-height:90px" maxlength="1000"
@@ -3475,8 +3729,17 @@ def restore():
     const resub = host.querySelector('#pr-resubmit');
     if (resub) resub.addEventListener('click', async () => {
       try {
-        const r = await AegisAPI.resubmitDeveloperRequest();
-        UI.toast(r.detail || 'Application resubmitted', 'ok');
+        const chosen = [...host.querySelectorAll('#pr-dev-perms input[name="reqperm"]:checked')].map(i => i.value);
+        if (devReq.status === 'revoked') {
+          await AegisAPI.createDeveloperRequest({
+            headline: host.querySelector('#pr-headline')?.value.trim() || '',
+            requested_permissions: chosen,
+          });
+          UI.toast('Application submitted \u2014 pending Super Admin approval', 'ok');
+        } else {
+          const r = await AegisAPI.resubmitDeveloperRequest();
+          UI.toast(r.detail || 'Application resubmitted', 'ok');
+        }
         renderProfile(host);
       } catch (e) { UI.toast(e.message, 'err'); }
     });
@@ -3895,9 +4158,10 @@ curl -s ${base}/api/scans/snippet \\
       isRegister ? 'Create account' : (isReset ? 'Update password' : 'Sign in');
     document.getElementById('auth-switch-text').textContent = isLogin ? 'Don’t have an account?' : 'Already have an account?';
     document.getElementById('auth-switch-link').textContent = isLogin ? 'Create one' : 'Sign in';
-    /* social sign-in appears only when at least one provider is configured
-       server-side — the login screen stays minimal otherwise */
-    const showSocial = (isLogin || isRegister) && !!state.oauthAny;
+    /* Social sign-in is always offered on login + signup: the Google
+       button renders unconditionally (an unconfigured deployment answers
+       with a clear error — see the providers block in boot()). */
+    const showSocial = isLogin || isRegister;
     document.getElementById('oauth-block').classList.toggle('hide', !showSocial);
     /* strength meter helps on BOTH new-password modes (register + reset) */
     const wantsStrength = isRegister || isReset;
@@ -4217,6 +4481,7 @@ curl -s ${base}/api/scans/snippet \\
             experience_level: document.getElementById('auth-exp-level')?.value || null,
             portfolio_url: document.getElementById('auth-portfolio')?.value.trim() || '',
             introduction: document.getElementById('auth-intro')?.value.trim() || '',
+            requested_permissions: [...document.querySelectorAll('#auth-dev-perms input[name="reqperm"]:checked')].map(i => i.value),
           } : undefined;
           if (state.authRole === 'developer' && !devPayload.headline) {
             errBox.textContent = 'Add a short professional headline — reviewers use it to evaluate your application.';
@@ -4288,13 +4553,39 @@ curl -s ${base}/api/scans/snippet \\
       return;
     }
 
-    /* social buttons: rendered only for providers the server reports as
-       configured — never a fake button, never a silent no-op */
+    /* Social buttons: Google is ALWAYS visible on login + signup (product
+       requirement) — configured deployments run the real flow, unconfigured
+       ones answer with a clear error (never hidden, never fake success).
+       Other providers render only when the server reports them configured. */
+    const authError = (msg) => {
+      const box = document.getElementById('auth-error');
+      if (box) { box.textContent = msg; box.classList.add('show'); }
+    };
     try {
       const prov = await AegisAPI.oauthProviders();
       let anyOn = false;
       document.querySelectorAll('.oauth-btn').forEach((btn) => {
         const p = btn.dataset.provider;
+        if (p === 'google') {
+          anyOn = true;
+          btn.classList.remove('hide');
+          btn.disabled = false;
+          btn.title = 'Continue with Google';
+          btn.addEventListener('click', () => {
+            if (prov.google_redirect) {
+              btn.disabled = true;
+              btn.setAttribute('aria-busy', 'true');
+              const label = btn.querySelector('span');
+              if (label) label.textContent = 'Redirecting…';
+              location.href = '/api/auth/oauth/google';
+            } else if (prov.google) {
+              authError('Google sign-in could not be loaded right now. Please use email sign-in, or contact support.');
+            } else {
+              authError('Google sign-in is not configured on this deployment yet. Please use email sign-in, or contact support.');
+            }
+          });
+          return;
+        }
         if (prov[p]) {
           anyOn = true;
           btn.classList.remove('hide');
@@ -4353,19 +4644,26 @@ curl -s ${base}/api/scans/snippet \\
           };
           s.onerror = () => {
             gisEl.classList.add('hide');
-            /* GIS CDN blocked: fall back to the redirect flow — but only
-               when the server says it is actually usable (secret present);
-               otherwise hide entirely rather than dead-ending on a 503. */
-            if (prov.google_redirect) {
-              document.querySelector('.oauth-btn[data-provider="google"]')?.classList.remove('hide');
-            }
-          };  /* blocked CDN → redirect flow only when configured */
+            /* GIS CDN blocked: fall back to the always-visible redirect
+               button; its click handler runs the real flow when configured
+               and explains honestly when it is not. */
+            document.querySelector('.oauth-btn[data-provider="google"]')?.classList.remove('hide');
+          };
           document.head.appendChild(s);
-        } catch { gisEl.classList.add('hide'); }
+        } catch {
+          gisEl.classList.add('hide');
+          document.querySelector('.oauth-btn[data-provider="google"]')?.classList.remove('hide');
+        }
       }
       state.oauthAny = anyOn;
     } catch {
-      state.oauthAny = false; /* endpoint unreachable → no social buttons */
+      state.oauthAny = false; /* providers endpoint unreachable */
+      const gbtn = document.querySelector('.oauth-btn[data-provider="google"]');
+      if (gbtn) {
+        gbtn.classList.remove('hide');
+        gbtn.addEventListener('click', () =>
+          authError('Google sign-in is unavailable right now. Please use email sign-in, or contact support.'));
+      }
     }
 
     if (AegisAPI.isAuthed()) {

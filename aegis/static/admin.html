@@ -136,6 +136,13 @@
   }
   .pill.on { color: var(--good); border-color: var(--good); }
   .pill.off { color: var(--critical); border-color: var(--critical); }
+  .pill.pend { color: var(--accent-bright, #f59e0b); border-color: var(--accent-bright, #f59e0b); }
+  .pill.warn { color: var(--medium, #f59e0b); border-color: var(--medium, #f59e0b); }
+  .dev-modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; z-index: 60; }
+  .dev-modal.open { display: flex; }
+  .dev-modal-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(680px, 92vw); max-height: 88vh; overflow: auto; }
+  .perm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin: 8px 0 12px; }
+  .event-row { padding: 4px 0; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
   .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .empty { padding: 28px; text-align: center; color: var(--text-mute); }
   .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
@@ -221,6 +228,7 @@
       <button type="button" class="tab active" data-tab="users">Users</button>
       <button type="button" class="tab" data-tab="projects">Projects</button>
       <button type="button" class="tab" data-tab="scans">Scans</button>
+      <button type="button" class="tab" data-tab="developers">Developers</button>
       <button type="button" class="tab" data-tab="tickets">Tickets</button>
       <button type="button" class="tab" data-tab="api">API customers</button>
       <button type="button" class="tab" data-tab="logs">Activity log</button>
@@ -462,6 +470,7 @@
       }
       else if (currentTab === 'projects') renderProjects(await api('/admin/projects'));
       else if (currentTab === 'scans') { allScans = await api('/admin/scans'); renderScans(); }
+      else if (currentTab === 'developers') await renderDevelopers();
       else if (currentTab === 'tickets') renderTickets(await api('/admin/tickets'));
       else if (currentTab === 'api') {
         var parts = await Promise.all([api('/admin/api-usage'), api('/admin/api-keys'), api('/admin/health')]);
@@ -767,5 +776,241 @@
   })();
 })();
 </script>
+
+<div class="dev-modal" id="dev-modal">
+  <div class="dev-modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3 id="dev-modal-title" style="margin:0">Developer</h3>
+      <button type="button" class="btn btn-ghost btn-sm" id="dev-modal-close">Close</button>
+    </div>
+    <div id="dev-modal-body"></div>
+  </div>
+</div>
+
+  /* ---------------- Developer Management (Super Admin only) ---------------- */
+  var DEV_PERM_CATALOG = {
+    'projects.read': 'View assigned projects', 'projects.manage': 'Manage assigned projects',
+    'scans.read': 'View assigned scans', 'scans.manage': 'Run scans on assigned projects',
+    'reports.read': 'View reports', 'tickets.ai_support': 'Assigned support requests',
+    'ai.diagnostics.read': 'AI diagnostics (sanitized)', 'ai.config.own': 'Own AI configuration',
+    'reviews.perform': 'Review security findings', 'reviews.request.own': 'Request reviews of own scans'
+  };
+  var devRows = [], devFilter = 'all', devDetail = null;
+
+  function devStatusPill(r) {
+    var map = { pending: 'pill pend', approved: 'pill on', rejected: 'pill off',
+                suspended: 'pill warn', revoked: 'pill off', info_required: 'pill warn' };
+    var label = r.status;
+    if (r.status === 'approved') {
+      var n = (r.effective_permissions || []).length;
+      label = 'approved · ' + n + ' perm' + (n === 1 ? '' : 's');
+    }
+    return '<span class="' + (map[r.status] || 'pill') + '">' + esc(label) + '</span>';
+  }
+  function devPermsText(list) {
+    return (list && list.length)
+      ? list.map(function (x) { return esc(x); }).join(', ')
+      : '<span class="dim">role defaults</span>';
+  }
+  function permChecklist(selected) {
+    var sel = {};
+    (selected || []).forEach(function (x) { sel[x] = true; });
+    return Object.keys(DEV_PERM_CATALOG).map(function (v) {
+      return '<label><input type="checkbox" name="devperm" value="' + esc(v) + '"'
+        + (sel[v] ? ' checked' : '') + '> ' + esc(DEV_PERM_CATALOG[v])
+        + ' <span class="dim">(' + esc(v) + ')</span></label>';
+    }).join('');
+  }
+  function collectPerms(root) {
+    var out = [];
+    root.querySelectorAll('input[name="devperm"]:checked').forEach(function (i) { out.push(i.value); });
+    return out;
+  }
+
+  async function renderDevelopers() {
+    var parts = await Promise.all([
+      api('/admin/developer-requests'), api('/admin/developer-requests/summary'),
+    ]);
+    devRows = parts[0] || [];
+    var c = parts[1] || {};
+    var filters = ['all', 'pending', 'approved', 'rejected', 'suspended', 'revoked'];
+    var cards = [
+      [c.total_developers, 'Total developers'], [c.pending_requests, 'Pending requests'],
+      [c.approved_developers, 'Approved'], [c.rejected_requests, 'Rejected'],
+      [c.suspended_developers, 'Suspended'],
+    ];
+    var visible = devRows.filter(function (r) { return devFilter === 'all' || r.status === devFilter; });
+    var rows = visible.map(function (r) {
+      var acts = '<div class="row-actions">'
+        + '<button type="button" class="btn btn-ghost btn-sm" data-dev-view="' + esc(r.id) + '">View profile</button>';
+      if (r.user.id === (me && me.id)) {
+        acts += '<span class="dim">own request — read only</span>';
+      } else if (r.status === 'pending' || r.status === 'info_required') {
+        acts += '<button type="button" class="btn btn-sm" data-dev-act="approve" data-req-id="' + esc(r.id) + '">Approve</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-dev-act="reject" data-req-id="' + esc(r.id) + '">Reject</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-dev-act="info_required" data-req-id="' + esc(r.id) + '">Info</button>';
+      } else if (r.status === 'approved') {
+        acts += '<button type="button" class="btn btn-ghost btn-sm" data-dev-act="permissions" data-req-id="' + esc(r.id) + '">Permissions</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-dev-act="suspend" data-req-id="' + esc(r.id) + '">Suspend</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-dev-act="revoke_permissions" data-req-id="' + esc(r.id) + '">Revoke</button>';
+      } else if (r.status === 'suspended') {
+        acts += '<button type="button" class="btn btn-ghost btn-sm" data-dev-act="reactivate" data-req-id="' + esc(r.id) + '">Reactivate</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-dev-act="revoke_permissions" data-req-id="' + esc(r.id) + '">Revoke</button>';
+      }
+      acts += '</div>';
+      return '<tr><td>' + esc(r.user.full_name) + '</td><td>' + esc(r.user.email) + '</td><td>'
+        + fmtDate(r.created_at) + '</td><td>' + esc(r.headline || '') + (r.skills ? '<br><span class="dim">' + esc(r.skills) + '</span>' : '')
+        + '</td><td>' + esc(r.requested_role || 'developer') + '</td><td>' + devStatusPill(r)
+        + '</td><td>' + devPermsText(r.requested_permissions) + '</td><td>' + acts + '</td></tr>';
+    });
+    $('tab-body').innerHTML =
+      '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">'
+      + cards.map(function (card) {
+          return '<div class="stat" style="flex:1;min-width:140px"><div class="num"><b>' + card[0] + '</b></div><div class="lbl">' + esc(card[1]) + '</div></div>';
+        }).join('')
+      + '</div>'
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">'
+      + filters.map(function (f) {
+          return '<button type="button" class="btn btn-sm ' + (devFilter === f ? '' : 'btn-ghost')
+            + '" data-dev-filter="' + f + '">' + esc(f === 'all' ? 'All' : f) + '</button>';
+        }).join('')
+      + '</div>'
+      + tableHtml(['Name', 'Email', 'Registration date', 'Profile', 'Requested role', 'Status', 'Requested permissions', 'Actions'], rows);
+  }
+
+  async function devAction(action, id, perms) {
+    var who = '';
+    var row = (devRows || []).find(function (r) { return r.id === id; });
+    if (row) who = row.user.full_name + ' (' + row.user.email + ')';
+    try {
+      if (action === 'approve') {
+        if (!window.confirm('Approve ' + who + '? Selected permissions will be granted.')) return false;
+        await api('/admin/developer-requests/' + encodeURIComponent(id) + '/approve', {
+          method: 'POST', body: JSON.stringify({ permissions: perms || null }) });
+        status('Developer approved.');
+      } else if (action === 'reject') {
+        var note = window.prompt('Reason shown to the applicant (optional):');
+        if (note === null) return false;
+        if (!window.confirm('Reject this application?' + (note ? '\nReason: ' + note : ''))) return false;
+        await api('/admin/developer-requests/' + encodeURIComponent(id) + '/reject', {
+          method: 'POST', body: JSON.stringify({ note: note }) });
+        status('Application rejected.');
+      } else if (action === 'info_required') {
+        var note2 = window.prompt('What should the applicant add?');
+        if (note2 === null) return false;
+        if (!window.confirm('Request more information?' + (note2 ? '\n' + note2 : ''))) return false;
+        await api('/admin/developer-requests/' + encodeURIComponent(id) + '/info-required', {
+          method: 'POST', body: JSON.stringify({ note: note2 }) });
+        status('Information requested.');
+      } else if (action === 'suspend') {
+        if (!window.confirm('Suspend ' + who + '? Developer tools lock immediately.')) return false;
+        await api('/admin/developer-requests/' + encodeURIComponent(id) + '/suspend', {
+          method: 'POST', body: JSON.stringify({ reason: null }) });
+        status('Developer suspended.');
+      } else if (action === 'reactivate') {
+        if (!window.confirm('Reactivate ' + who + '? Previous permissions are restored.')) return false;
+        await api('/admin/developer-requests/' + encodeURIComponent(id) + '/reactivate', {
+          method: 'POST', body: JSON.stringify({}) });
+        status('Developer reactivated.');
+      } else if (action === 'permissions') {
+        await api('/admin/developer-requests/' + encodeURIComponent(id) + '/permissions', {
+          method: 'POST', body: JSON.stringify({ permissions: perms || [] }) });
+        status('Permissions updated.');
+      } else if (action === 'revoke_permissions') {
+        if (!window.confirm('Revoke ALL developer access for ' + who + '?\nRole returns to User; they may re-apply.')) return false;
+        await api('/admin/developer-requests/' + encodeURIComponent(id) + '/revoke-permissions', {
+          method: 'POST', body: JSON.stringify({ reason: null }) });
+        status('Developer access revoked.');
+      } else return false;
+      return true;
+    } catch (e) {
+      status('Action failed: ' + e.message, true);
+      return false;
+    }
+  }
+
+  async function openDeveloperModal(id) {
+    var detail;
+    try { detail = await api('/admin/developer-requests/' + encodeURIComponent(id)); }
+    catch (e) { status('Could not load developer: ' + e.message, true); return; }
+    devDetail = detail;
+    var u = detail.user || {}, prof = detail.profile || {};
+    $('dev-modal-title').textContent = (u.full_name || 'Developer') + ' · ' + (u.email || '');
+    var line = function (k, v) { return v ? '<div><strong>' + esc(k) + ':</strong> ' + esc(v) + '</div>' : ''; };
+    var history = (detail.history || []).map(function (h) {
+      return '<div class="event-row"><span class="pill">' + esc(h.action) + '</span> '
+        + esc(h.reason || '') + ' <span class="dim">· ' + esc(h.actor_email || 'system')
+        + ' · ' + fmtDate(h.created_at) + '</span></div>';
+    }).join('') || '<div class="dim">No recorded events.</div>';
+    var isSelf = me && u.id === me.id;
+    var canAct = !isSelf && me && me.role === 'super_admin';
+    $('dev-modal-body').innerHTML =
+      '<div style="margin:10px 0">'
+      + '<div>Status: ' + devStatusPill(detail) + ' · Requested role: ' + esc(detail.requested_role || '—') + '</div>'
+      + line('Headline', prof.headline) + line('Introduction', prof.introduction)
+      + line('Skills', prof.skills) + line('Expertise', prof.expertise)
+      + line('Experience level', prof.experience_level)
+      + line('Portfolio', prof.portfolio_url) + line('LinkedIn', prof.linkedin_url)
+      + line('Organization', prof.organization) + line('Country', prof.country)
+      + line('Review note', detail.note)
+      + '<div style="margin-top:8px"><strong>Requested permissions:</strong> ' + devPermsText(detail.requested_permissions) + '</div>'
+      + '<div><strong>Effective permissions now:</strong> ' + devPermsText(detail.effective_permissions) + '</div>'
+      + (canAct
+        ? '<div style="margin-top:12px"><strong>Permissions to grant / update:</strong><div class="perm-grid">'
+          + permChecklist(detail.effective_permissions) + '</div></div>'
+        : '<div class="dim" style="margin-top:8px">Only a Super Admin can change developer access.</div>')
+      + '</div>'
+      + '<h4 style="margin:14px 0 6px">Approval history</h4><div>' + history + '</div>'
+      + (canAct
+        ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:14px">'
+          + '<button type="button" class="btn btn-sm" data-m-act="approve" data-req-id="' + esc(detail.id) + '">Approve</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-m-act="permissions" data-req-id="' + esc(detail.id) + '">Update permissions</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-m-act="reject" data-req-id="' + esc(detail.id) + '">Reject</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-m-act="info_required" data-req-id="' + esc(detail.id) + '">Request info</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-m-act="suspend" data-req-id="' + esc(detail.id) + '">Suspend</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-m-act="reactivate" data-req-id="' + esc(detail.id) + '">Reactivate</button>'
+          + '<button type="button" class="btn btn-ghost btn-sm" data-m-act="revoke_permissions" data-req-id="' + esc(detail.id) + '">Revoke all</button>'
+          + '</div>'
+        : '');
+    $('dev-modal').classList.add('open');
+    document.querySelectorAll('#dev-modal-body [data-m-act]').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var reqId = btn.dataset.reqId; /* the row this modal was opened for */
+        var perms = collectPerms(document.getElementById('dev-modal-body'));
+        var ok = await devAction(btn.dataset.mAct, reqId, perms);
+        if (ok) {
+          if (btn.dataset.mAct === 'permissions') {
+            await openDeveloperModal(reqId);
+          } else {
+            $('dev-modal').classList.remove('open');
+            await renderDevelopers();
+          }
+        } else { renderTab(); }
+      });
+    });
+  }
+  $('dev-modal-close').addEventListener('click', function () {
+    $('dev-modal').classList.remove('open');
+  });
+  $('dev-modal').addEventListener('click', function (ev) {
+    if (ev.target === $('dev-modal')) $('dev-modal').classList.remove('open');
+  });
+  $('tab-body').addEventListener('click', async function (ev) {
+    var fbtn = ev.target.closest ? ev.target.closest('[data-dev-filter]') : null;
+    if (fbtn) { devFilter = fbtn.dataset.devFilter; renderDevelopers(); return; }
+    var vbtn = ev.target.closest ? ev.target.closest('[data-dev-view]') : null;
+    if (vbtn) { openDeveloperModal(vbtn.dataset.devView); return; }
+    var abtn = ev.target.closest ? ev.target.closest('[data-dev-act]') : null;
+    if (!abtn) return;
+    if (abtn.dataset.devAct === 'permissions') { openDeveloperModal(abtn.dataset.reqId); return; }
+    var perms = null;
+    if (abtn.dataset.devAct === 'approve') {
+      var row = (devRows || []).find(function (r) { return r.id === abtn.dataset.reqId; });
+      perms = row && row.requested_permissions && row.requested_permissions.length
+        ? row.requested_permissions : null;
+    }
+    var ok = await devAction(abtn.dataset.devAct, abtn.dataset.reqId, perms);
+    if (ok) renderDevelopers(); else renderTab();
+  });
 </body>
 </html>
