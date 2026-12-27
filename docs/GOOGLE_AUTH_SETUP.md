@@ -1,11 +1,21 @@
 # Google Sign-In Setup — AegisReview AI
 
-**Status (2026-12-27, re-verified):** implementation complete and tested
-(34 OAuth tests incl. the full onboarding→developer-request chain). A live
-probe of `GET /api/auth/oauth/providers` on production returns
-`{"google":false,…}` — **production is NOT yet activated**; the button is
-honestly hidden and email/password sign-in is unaffected. Activation is a
-pure configuration action for the owner (§5 below) — no code changes remain.
+**Status (2026-12-27, client ID provided):** implementation complete and
+tested (37 OAuth tests incl. the full onboarding→developer-request chain).
+The owner has supplied the production Google OAuth **Web client ID**:
+
+```
+GOOGLE_CLIENT_ID=679014703770-urphqgdako1f4r39fchftsbmjqp8ghvl.apps.googleusercontent.com
+```
+
+(This value is public by design — GIS initializes in the browser with it.
+It is NOT a secret.) The local preview runs with it now and reports
+`google:true` with a working nonce endpoint. **Production is not yet
+activated** — the automation's Vercel access is blocked (connector token and
+workflow token both return scope/SAML denials; tracker PR-012), so setting
+the env var is the owner's one-paste action (§9 step 2). Until then the
+button stays honestly hidden on production and email/password is
+unaffected.
 
 **Fix shipped 2026-12-27 (PR-017):** a GIS-only deployment (client ID set,
 no secret — the recommended setup) previously reported `google:false`, so
