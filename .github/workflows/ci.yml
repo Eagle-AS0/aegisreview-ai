@@ -184,6 +184,14 @@ jobs:
         env:
           BASE: "http://127.0.0.1:8123"
         run: node tests/ui/assert_superadmin_spa.js
+      - name: Google button harness (always-visible sign-in button)
+        env:
+          BASE: "http://127.0.0.1:8123"
+        run: node tests/ui/assert_google_button.js
+      - name: Onboarding harness (first-time setup wizard + developer gate)
+        env:
+          BASE: "http://127.0.0.1:8123"
+        run: node tests/ui/assert_onboarding.js
       - name: Landing/UI harness (public pages)
         env:
           BASE: "http://127.0.0.1:8123"

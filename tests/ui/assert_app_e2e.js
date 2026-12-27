@@ -82,10 +82,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const prov = await api('GET', '/api/auth/oauth/providers');
     T('providers endpoint reachable', prov.status === 200);
     T('unconfigured providers report false (no fake buttons)', prov.data.google === false);
-    const { window: wl } = await loadApp('/login', null);
+    const { window: wl } = await loadApp('/app', null); /* real auth screen (no /login route) */
     const shown = [...wl.document.querySelectorAll('.oauth-btn')].filter(b => !b.classList.contains('hide'));
-    T('no OAuth button rendered while providers unconfigured', shown.length === 0,
-      shown.map(b => b.dataset.provider).join(','));
+    T('Google button always visible; other providers hidden while unconfigured',
+      shown.map(b => b.dataset.provider).join(',') === 'google',
+      'shown=[' + shown.map(b => b.dataset.provider).join(',') + ']');
     wl.close();
   }
 

@@ -1,5 +1,6 @@
 /* §17 UI E2E — the real SPA in jsdom against the live server.
-   Covers: login-screen honesty (no fake OAuth buttons, support never
+   Covers: login-screen honesty (Google always visible, honest when
+   unconfigured; support never
    selectable), account-type cards + developer fields, forgot/reset states,
    the first-time onboarding wizard (progress → save → done), the developer
    pending status surface, and the account-settings page structure. */
@@ -81,7 +82,9 @@ const uniq = () => 'onb-ui-' + Math.random().toString(36).slice(2, 10);
     T('remember me present', !!d.getElementById('auth-remember'));
     T('forgot-password link present', !!d.getElementById('auth-forgot'));
     T('create-account link present', d.getElementById('auth-switch-link')?.textContent.includes('Create'));
-    T('no fake OAuth buttons when unconfigured', [...d.querySelectorAll('.oauth-btn')].every(b => b.classList.contains('hide')));
+    T('Google button always visible; other OAuth buttons hidden when unconfigured',
+      [...d.querySelectorAll('.oauth-btn')].filter(b => !b.classList.contains('hide')).map(b => b.dataset.provider).join(',') === 'google',
+      [...d.querySelectorAll('.oauth-btn')].filter(b => !b.classList.contains('hide')).map(b => b.dataset.provider).join(','));
     T('type cards hidden in login mode', d.getElementById('role-field')?.classList.contains('hide'));
     T('no js errors on login screen', jsErrors.length === 0, jsErrors[0] || '');
     window.close();
@@ -178,7 +181,7 @@ const uniq = () => 'onb-ui-' + Math.random().toString(36).slice(2, 10);
   {
     const email = uniq() + '@test.dev';
     await api('POST', '/api/auth/register', null,
-      { email, full_name: 'Fresh User', password: 'correct-horse-9' });
+      { email, full_name: 'Fresh User', password: 'correct-horse-9', accept_terms: true });
     const auth = await api('POST', '/api/auth/login', null, { email, password: 'correct-horse-9' });
     const { window } = await loadApp('/app', auth.data);
     const d = window.document;
@@ -232,7 +235,7 @@ const uniq = () => 'onb-ui-' + Math.random().toString(36).slice(2, 10);
   {
     const email = uniq() + '@test.dev';
     const reg = await api('POST', '/api/auth/register', null, {
-      email, full_name: 'Pending Dev', password: 'correct-horse-9',
+      email, full_name: 'Pending Dev', password: 'correct-horse-9', accept_terms: true,
       role: 'developer', developer: { headline: 'Reviewer', expertise: 'API Security' },
     });
     const auth = await api('POST', '/api/auth/login', null, { email, password: 'correct-horse-9' });

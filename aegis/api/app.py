@@ -4879,6 +4879,16 @@ if STATIC_DIR.exists():
         """Deep links for the role dashboards (/app/admin, /app/developer, …)."""
         return _cache_busted("index.html", _asset_version())
 
+    @app.get("/auth/callback", response_class=HTMLResponse, include_in_schema=False)
+    def auth_callback_shell():
+        """OAuth landing route (the Supabase-style redirectTo target,
+        …/auth/callback). The SPA shell completes sign-in from the one-time
+        exchange code (?otc=) or shows ?oauth_error=, exactly as on /app.
+        The authorization-code flow's server callback — where Google
+        actually redirects with ?code&state — remains
+        /api/auth/oauth/{provider}/callback."""
+        return _cache_busted("index.html", _asset_version())
+
     @app.get("/settings/ai-provider", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/settings/ai-provider/{page:path}", response_class=HTMLResponse, include_in_schema=False)
     def ai_provider_settings_page(page: str = ""):

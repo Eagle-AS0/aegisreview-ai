@@ -4158,9 +4158,10 @@ curl -s ${base}/api/scans/snippet \\
       isRegister ? 'Create account' : (isReset ? 'Update password' : 'Sign in');
     document.getElementById('auth-switch-text').textContent = isLogin ? 'Don’t have an account?' : 'Already have an account?';
     document.getElementById('auth-switch-link').textContent = isLogin ? 'Create one' : 'Sign in';
-    /* social sign-in appears only when at least one provider is configured
-       server-side — the login screen stays minimal otherwise */
-    const showSocial = (isLogin || isRegister) && !!state.oauthAny;
+    /* Social sign-in is always offered on login + signup: the Google
+       button renders unconditionally (an unconfigured deployment answers
+       with a clear error — see the providers block in boot()). */
+    const showSocial = isLogin || isRegister;
     document.getElementById('oauth-block').classList.toggle('hide', !showSocial);
     /* strength meter helps on BOTH new-password modes (register + reset) */
     const wantsStrength = isRegister || isReset;
@@ -4552,13 +4553,39 @@ curl -s ${base}/api/scans/snippet \\
       return;
     }
 
-    /* social buttons: rendered only for providers the server reports as
-       configured — never a fake button, never a silent no-op */
+    /* Social buttons: Google is ALWAYS visible on login + signup (product
+       requirement) — configured deployments run the real flow, unconfigured
+       ones answer with a clear error (never hidden, never fake success).
+       Other providers render only when the server reports them configured. */
+    const authError = (msg) => {
+      const box = document.getElementById('auth-error');
+      if (box) { box.textContent = msg; box.classList.add('show'); }
+    };
     try {
       const prov = await AegisAPI.oauthProviders();
       let anyOn = false;
       document.querySelectorAll('.oauth-btn').forEach((btn) => {
         const p = btn.dataset.provider;
+        if (p === 'google') {
+          anyOn = true;
+          btn.classList.remove('hide');
+          btn.disabled = false;
+          btn.title = 'Continue with Google';
+          btn.addEventListener('click', () => {
+            if (prov.google_redirect) {
+              btn.disabled = true;
+              btn.setAttribute('aria-busy', 'true');
+              const label = btn.querySelector('span');
+              if (label) label.textContent = 'Redirecting…';
+              location.href = '/api/auth/oauth/google';
+            } else if (prov.google) {
+              authError('Google sign-in could not be loaded right now. Please use email sign-in, or contact support.');
+            } else {
+              authError('Google sign-in is not configured on this deployment yet. Please use email sign-in, or contact support.');
+            }
+          });
+          return;
+        }
         if (prov[p]) {
           anyOn = true;
           btn.classList.remove('hide');
@@ -4617,19 +4644,26 @@ curl -s ${base}/api/scans/snippet \\
           };
           s.onerror = () => {
             gisEl.classList.add('hide');
-            /* GIS CDN blocked: fall back to the redirect flow — but only
-               when the server says it is actually usable (secret present);
-               otherwise hide entirely rather than dead-ending on a 503. */
-            if (prov.google_redirect) {
-              document.querySelector('.oauth-btn[data-provider="google"]')?.classList.remove('hide');
-            }
-          };  /* blocked CDN → redirect flow only when configured */
+            /* GIS CDN blocked: fall back to the always-visible redirect
+               button; its click handler runs the real flow when configured
+               and explains honestly when it is not. */
+            document.querySelector('.oauth-btn[data-provider="google"]')?.classList.remove('hide');
+          };
           document.head.appendChild(s);
-        } catch { gisEl.classList.add('hide'); }
+        } catch {
+          gisEl.classList.add('hide');
+          document.querySelector('.oauth-btn[data-provider="google"]')?.classList.remove('hide');
+        }
       }
       state.oauthAny = anyOn;
     } catch {
-      state.oauthAny = false; /* endpoint unreachable → no social buttons */
+      state.oauthAny = false; /* providers endpoint unreachable */
+      const gbtn = document.querySelector('.oauth-btn[data-provider="google"]');
+      if (gbtn) {
+        gbtn.classList.remove('hide');
+        gbtn.addEventListener('click', () =>
+          authError('Google sign-in is unavailable right now. Please use email sign-in, or contact support.'));
+      }
     }
 
     if (AegisAPI.isAuthed()) {
