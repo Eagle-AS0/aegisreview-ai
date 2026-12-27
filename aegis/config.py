@@ -32,7 +32,11 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_MINUTES: int = 720
     REFRESH_TOKEN_DAYS: int = 14
 
-    CORS_ORIGINS: str = "*"
+    # Empty by default: the shipped SPA is served same-origin by this app,
+    # so no CORS grant is needed. Split-origin deployments must set this
+    # explicitly (comma-separated exact origins). "*" is honoured only when
+    # set deliberately — it must never be the silent production default.
+    CORS_ORIGINS: str = ""
 
     # Redis (optional). When set, background scan jobs + rate limiting use
     # Redis; when empty the app falls back to in-process scanning and
@@ -58,6 +62,10 @@ class Settings(BaseSettings):
     # ZIP hardening: maximum *files* per archive (zip-bomb / count-abuse guard;
     # per-member size is capped by MAX_REPO_MB, total by the upload limit).
     MAX_ZIP_FILES: int = 2000
+    # Total decompressed bytes any one archive may write to scratch storage.
+    # The compressed upload cap alone does not bound this (a 50 MB zip can
+    # expand to gigabytes); every extraction path enforces this ceiling too.
+    MAX_ZIP_EXTRACTED_MB: int = 100
     ALLOW_REGISTRATION: bool = True
 
     # demo data on first boot. OFF by default: seeding accounts with a

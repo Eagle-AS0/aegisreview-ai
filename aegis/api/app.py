@@ -264,6 +264,25 @@ async def observability(request: Request, call_next):
         raise
     duration = time.perf_counter() - started
     response.headers["X-Request-ID"] = request_id
+    # Baseline browser protections on every response this process serves
+    # (the Vercel CDN copy of the static shell gets the same set from
+    # vercel.json). Deliberately no script-src CSP here: two shipped pages
+    # still carry inline scripts, so a strict policy is tracked as backlog
+    # rather than breaking them silently.
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault(
+        "Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+    )
+    if request.url.path.startswith("/api/auth/"):
+        # Token-minting responses must never sit in a shared/browser cache.
+        response.headers.setdefault("Cache-Control", "no-store")
     route = request.scope.get("route")
     template = getattr(route, "path", None) or app_metrics.route_template(request.url.path)
     app_metrics.incr("aegis_http_requests_total",
@@ -273,27 +292,6 @@ async def observability(request: Request, call_next):
     if request.url.path.startswith("/api"):
         logger.info("%s %s -> %s %.1fms [rid=%s]", request.method, template,
                     response.status_code, duration * 1000, request_id)
-    return response
-
-
-@app.middleware("http")
-async def security_headers(request: Request, call_next):
-    """Baseline browser hardening on every response.
-
-    nosniff stops MIME confusion; SAMEORIGIN blocks foreign framing of the
-    app (clickjacking) without breaking first-party previews; Referrer-Policy
-    keeps full URLs (which can carry tokens/ids) out of third-party
-    referrers; HSTS pins https for real browsers (ignored on plain-http
-    localhost dev). CSP deliberately NOT set here: it requires an audit of
-    inline scripts/styles first — tracked in the engineering backlog.
-    """
-    response = await call_next(request)
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault(
-        "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
-    )
     return response
 
 
@@ -727,7 +725,18 @@ def _record_login_failure(key: tuple[str, str]) -> None:
 
 
 def _clear_login_failures(key: tuple[str, str]) -> None:
-    pass  # windowed counters expire on their own; success simply stops counting
+    ip, email = key
+    rl.clear("login_fail", f"{ip}:{email}")
+
+
+# Bcrypt hash of a throwaway string (not a credential for any account).
+# Login verifies against this when the account does not exist or has no
+# password hash, so "no such user" takes the same bcrypt time as "wrong
+# password" — otherwise response timing enumerates registered emails even
+# though the 401 message is identical.
+_DUMMY_PASSWORD_HASH = (
+    "$2b$12$jw7GqeQQHoQTtgoEbO9bUuaAx3GnoLViDHtGaVnF4j6HtC4xdv2Bi"
+)
 
 
 @app.post("/api/auth/login", response_model=TokenOut, tags=["auth"])
@@ -736,7 +745,10 @@ def login(payload: LoginIn, db: Db, request: Request):
     if _login_blocked(_rl_key):
         raise HTTPException(429, "Too many failed sign-in attempts. Please wait a minute and try again.")
     user = db.query(User).filter(func.lower(User.email) == payload.email.lower()).first()
-    if not user or not verify_password(payload.password, user.hashed_password):
+    _hash_ok = bool(user and user.hashed_password.startswith(("$2a$", "$2b$", "$2y$")))
+    password_ok = verify_password(
+        payload.password, user.hashed_password if _hash_ok else _DUMMY_PASSWORD_HASH)
+    if not user or not password_ok:
         _record_login_failure(_rl_key)
         log_action(db, None, "auth.login_failed",
                    f"Failed login for {payload.email.lower()}", request)
@@ -1081,9 +1093,148 @@ def admin_info_required_developer_request(request_id: str, payload: ReviewNoteIn
 # --------------------------------------------------------------------------- #
 # scanning
 # --------------------------------------------------------------------------- #
+def _client_ip(request: Request | None) -> str:
+    if request is not None and request.client is not None:
+        return request.client.host
+    return "unknown"
+
+
+async def _read_upload_capped(file: UploadFile, limit_bytes: int) -> bytes:
+    """Read an upload, aborting as soon as it exceeds ``limit_bytes``.
+
+    ``await file.read()`` first and measuring afterwards lets a client force
+    the server to spool an arbitrarily large body before the 413 is raised.
+    Reading in chunks stops at the limit instead.
+    """
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit_bytes:
+            raise HTTPException(
+                413, f"File exceeds the {limit_bytes // (1024 * 1024)} MB limit")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _extract_zip_safely(data: bytes, dest: Path) -> dict:
+    """Extract a user-supplied ZIP under ``dest`` with hard resource bounds.
+
+    Every archive the platform accepts — inline upload, background jobs and
+    the unauthenticated CI gate — goes through this one helper so the guards
+    cannot drift apart:
+
+    * path containment via ``Path.is_relative_to`` (a ``str.startswith``
+      check wrongly admits sibling paths sharing a prefix, e.g.
+      ``<dest>_evil/...``);
+    * at most ``MAX_ZIP_FILES`` files, ``MAX_REPO_MB`` per file and
+      ``MAX_ZIP_EXTRACTED_MB`` decompressed in total (counted on bytes
+      actually written, not just the header's claimed sizes);
+    * symlink entries are skipped, never created;
+    * a corrupt or password-protected archive is a 400, not a 500.
+
+    Returns extraction statistics for caller-facing skipped-file notes.
+    """
+    dest_root = dest.resolve()
+    dest_root.mkdir(parents=True, exist_ok=True)
+    per_file_cap = settings.MAX_REPO_MB * 1024 * 1024
+    total_cap = settings.MAX_ZIP_EXTRACTED_MB * 1024 * 1024
+    stats: dict = {
+        "extracted": 0,
+        "skipped_beyond_cap": 0,
+        "skipped_oversize": 0,
+        "skipped_symlinks": 0,
+        "blocked_paths": [],
+        "blocked_count": 0,
+        "bytes_written": 0,
+    }
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise HTTPException(400, "That file is not a valid ZIP archive.") from None
+    with zf:
+        for member in zf.infolist():
+            target = (dest_root / member.filename).resolve()
+            if not target.is_relative_to(dest_root):
+                stats["blocked_count"] += 1
+                if len(stats["blocked_paths"]) < 5:
+                    stats["blocked_paths"].append(member.filename)
+                continue
+            if member.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if (member.external_attr >> 16) & 0o170000 == 0o120000:
+                stats["skipped_symlinks"] += 1
+                continue
+            if stats["extracted"] >= settings.MAX_ZIP_FILES:
+                stats["skipped_beyond_cap"] += 1
+                continue
+            if member.file_size > per_file_cap or (
+                stats["bytes_written"] + member.file_size > total_cap
+            ):
+                stats["skipped_oversize"] += 1
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            written = 0
+            try:
+                with zf.open(member) as src, open(target, "wb") as dst:
+                    while True:
+                        chunk = src.read(256 * 1024)
+                        if not chunk:
+                            break
+                        written += len(chunk)
+                        if written > per_file_cap or (
+                            stats["bytes_written"] + written > total_cap
+                        ):
+                            dst.close()
+                            target.unlink(missing_ok=True)
+                            raise _ZipMemberTooLarge
+                        dst.write(chunk)
+            except _ZipMemberTooLarge:
+                stats["skipped_oversize"] += 1
+                continue
+            except (RuntimeError, zipfile.BadZipFile):
+                # Encrypted member or CRC failure mid-archive: the upload is
+                # malformed, not a server fault.
+                target.unlink(missing_ok=True)
+                raise HTTPException(
+                    400, "That ZIP archive could not be read (corrupt or encrypted).") from None
+            stats["bytes_written"] += written
+            stats["extracted"] += 1
+    return stats
+
+
+class _ZipMemberTooLarge(Exception):
+    """Internal control flow for _extract_zip_safely's streaming size check."""
+
+
+# Snippet scanning is free compute; anonymous callers get a bounded hourly
+# budget per IP and signed-in users a larger one per account.
+_SNIPPET_ANON_HOURLY_LIMIT = 120
+_SNIPPET_USER_HOURLY_LIMIT = 300
+# The CI gate is intentionally unauthenticated (stateless: it scans only the
+# bytes supplied and persists nothing), so its budget is per-IP like the
+# login throttle. Limits, not auth, are what bound its resource use.
+_CI_GATE_HOURLY_LIMIT = 60
+
+
+def _throttle_snippet(request: Request | None, user: User | None) -> None:
+    if user is not None:
+        key, limit = f"user:{user.id}", _SNIPPET_USER_HOURLY_LIMIT
+    else:
+        key, limit = f"ip:{_client_ip(request)}", _SNIPPET_ANON_HOURLY_LIMIT
+    if not rl.hit("snippet_scan", key, limit, 3600):
+        raise HTTPException(
+            429, f"Snippet scan limit reached ({limit}/hour). Try again later.")
+
+
 @app.post("/api/scans/snippet", response_model=ScanDetail, tags=["scans"])
-def scan_snippet(payload: SnippetIn, db: Db, user: OptionalUser):
+def scan_snippet(payload: SnippetIn, db: Db, user: OptionalUser, request: Request):
     """Scan a code snippet. Works without auth (ephemeral demo scans go to a guest user)."""
+    _throttle_snippet(request, user)
     clean = payload.code[:400_000]
     name = payload.filename or "snippet.py"
     language = _validate_language(db, payload.language)
@@ -1122,61 +1273,40 @@ async def scan_upload(
     if project_id:
         owned_project(db, project_id, user)
 
-    data = await file.read()
-    limit = settings.MAX_UPLOAD_MB * 1024 * 1024 * (10 if (file.filename or "").endswith(".zip") else 1)
-    if len(data) > limit:
-        raise HTTPException(413, f"File exceeds the {limit // (1024*1024)} MB limit")
+    is_zip = (file.filename or "").lower().endswith(".zip")
+    limit = settings.MAX_UPLOAD_MB * 1024 * 1024 * (10 if is_zip else 1)
+    data = await _read_upload_capped(file, limit)
 
     name = (file.filename or "upload.txt").split("/")[-1]
     upload_type = "file"
+    skipped_notes: list[str] = []
     if name.lower().endswith(".zip"):
         upload_type = "zip"
         tmp = Path(tempfile.mkdtemp(prefix="aegis_"))
         try:
-            # zip-bomb / count-abuse guard: extract at most MAX_ZIP_FILES
-            # files; per-member size is capped by MAX_REPO_MB below and the
-            # whole payload by the 413 check above. Nested archives are
-            # never extracted (the engine treats .zip/.gz/.tar as binary).
-            extracted = 0
-            skipped_beyond_cap = 0
-            slip_blocked: list[str] = []
-            with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                for member in zf.infolist():
-                    if member.is_dir():
-                        continue
-                    target = (tmp / member.filename).resolve()
-                    if not str(target).startswith(str(tmp.resolve())):
-                        # zip-slip guard: never extract outside the temp root
-                        if len(slip_blocked) < 5:
-                            slip_blocked.append(member.filename)
-                        continue
-                    if extracted >= settings.MAX_ZIP_FILES:
-                        skipped_beyond_cap += 1
-                        continue
-                    if member.file_size > settings.MAX_REPO_MB * 1024 * 1024:
-                        continue
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    with zf.open(member) as src, open(target, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                    extracted += 1
+            # Bounded extraction (path containment, file-count, per-file and
+            # total decompressed caps, symlink rejection) lives in the shared
+            # helper. Nested archives are never extracted (the engine treats
+            # .zip/.gz/.tar as binary).
+            guard = _extract_zip_safely(data, tmp)
             result = scan_path(tmp, include_tests=False)
             kind, target_name = "archive", name
-            if skipped_beyond_cap:
-                result.files.append(FileReport(
-                    path=f"[archive] {name}", language="unknown", lines=0,
-                    skipped=f"{skipped_beyond_cap} file(s) beyond the "
-                            f"{settings.MAX_ZIP_FILES}-file archive limit",
-                ))
-            for slip in slip_blocked:
-                result.files.append(FileReport(
-                    path=f"[blocked] {slip}", language="unknown", lines=0,
-                    skipped="zip-slip path rejected",
-                ))
-            if slip_blocked or skipped_beyond_cap:
+            if guard["skipped_beyond_cap"]:
+                skipped_notes.append(
+                    f"{guard['skipped_beyond_cap']} file(s) beyond the "
+                    f"{settings.MAX_ZIP_FILES}-file archive limit")
+            if guard["skipped_oversize"]:
+                skipped_notes.append(
+                    f"{guard['skipped_oversize']} file(s) skipped by the "
+                    f"per-file/total extracted-size limits")
+            for slip in guard["blocked_paths"]:
+                skipped_notes.append(f"zip-slip path rejected: {slip}")
+            if guard["blocked_count"] or guard["skipped_beyond_cap"] or guard["skipped_oversize"]:
                 log_action(db, user, "scan.upload_guard",
-                           f"ZIP guard on {name}: {len(slip_blocked)} zip-slip "
-                           f"path(s) rejected, {skipped_beyond_cap} file(s) "
-                           f"beyond the archive limit", request)
+                           f"ZIP guard on {name}: {guard['blocked_count']} zip-slip "
+                           f"path(s) rejected, {guard['skipped_beyond_cap']} file(s) "
+                           f"beyond the archive limit, {guard['skipped_oversize']} "
+                           f"oversize file(s) skipped", request)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     else:
@@ -1209,7 +1339,12 @@ async def scan_upload(
     log_action(db, user, "scan.upload",
                f"{upload_type} upload {name}: score {scan.score}/100", request)
     db.commit()
-    return scan_to_detail(scan)
+    detail = scan_to_detail(scan)
+    if skipped_notes:
+        # Guard notes are not persisted with the scan (findings only), so
+        # surface them on this immediate response instead of dropping them.
+        detail.meta["skipped_files"] = skipped_notes
+    return detail
 
 
 # Cloning is the one expensive operation we expose, so cap it per user.
@@ -1363,25 +1498,31 @@ def export_scan(scan_id: str, db: Db, user: CurrentUser, fmt: str = Query("html"
 @app.post("/api/ci/gate", tags=["ci"])
 async def ci_gate(
     db: Db,
+    request: Request,
     file: UploadFile = File(...),
     max_critical: int = Form(0),
     max_high: int = Form(0),
     max_medium: int = Form(10),
     min_score: int = Form(0),
 ):
-    """Scan an uploaded file/archive and return a pass/fail decision (HTTP 409 on fail)."""
-    data = await file.read()
+    """Scan an uploaded file/archive and return a pass/fail decision (HTTP 409 on fail).
+
+    Stateless and unauthenticated by design (a CI runner POSTs the artifact
+    bytes and gets only that scan's verdict back; nothing is persisted), so
+    abuse is bounded by resource limits instead: a per-IP hourly budget, a
+    capped upload read, and the shared bounded ZIP extractor.
+    """
+    if not rl.hit("ci_gate", f"ip:{_client_ip(request)}", _CI_GATE_HOURLY_LIMIT, 3600):
+        raise HTTPException(
+            429, f"CI gate limit reached ({_CI_GATE_HOURLY_LIMIT}/hour per IP).")
+    is_zip = (file.filename or "").lower().endswith(".zip")
+    limit = settings.MAX_UPLOAD_MB * 1024 * 1024 * (10 if is_zip else 1)
+    data = await _read_upload_capped(file, limit)
     name = (file.filename or "ci.bin").split("/")[-1]
     if name.lower().endswith(".zip"):
         tmp = Path(tempfile.mkdtemp(prefix="aegis_ci_"))
         try:
-            with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                for m in zf.infolist():
-                    t = (tmp / m.filename).resolve()
-                    if str(t).startswith(str(tmp.resolve())) and not m.is_dir():
-                        t.parent.mkdir(parents=True, exist_ok=True)
-                        with zf.open(m) as src, open(t, "wb") as dst:
-                            shutil.copyfileobj(src, dst)
+            _extract_zip_safely(data, tmp)
             result = scan_path(tmp, include_tests=False)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -1745,10 +1886,8 @@ async def scan_upload_job(
     name = (file.filename or "upload.zip").split("/")[-1]
     if not name.lower().endswith(".zip"):
         raise HTTPException(422, "Background scanning accepts .zip project archives only.")
-    data = await file.read()
     limit = settings.MAX_UPLOAD_MB * 1024 * 1024 * 10
-    if len(data) > limit:
-        raise HTTPException(413, f"Archive exceeds the {limit // (1024*1024)} MB limit")
+    data = await _read_upload_capped(file, limit)
     if not zipfile.is_zipfile(io.BytesIO(data)):
         raise HTTPException(400, "That file is not a valid ZIP archive.")
 
@@ -1762,24 +1901,11 @@ async def scan_upload_job(
     db.commit()
 
     # extract under the job's own artifact directory (worker reads it later)
+    # through the same bounded extractor as the inline paths — the worker
+    # must never inherit an archive that was extracted without caps.
     artifact_root = jobs_queue.data_dir() / job.id
-    artifact_root.mkdir(parents=True, exist_ok=True)
-    extracted = 0
-    with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        for member in zf.infolist():
-            target = (artifact_root / member.filename).resolve()
-            if not str(target).startswith(str(artifact_root.resolve())):
-                continue  # zip-slip guard
-            if member.is_dir():
-                target.mkdir(parents=True, exist_ok=True)
-                continue
-            if member.file_size > settings.MAX_REPO_MB * 1024 * 1024:
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(member) as src, open(target, "wb") as dst:
-                shutil.copyfileobj(src, dst)
-            extracted += 1
-    if extracted == 0:
+    guard = _extract_zip_safely(data, artifact_root)
+    if guard["extracted"] == 0:
         db.delete(job)
         db.commit()
         shutil.rmtree(artifact_root, ignore_errors=True)
@@ -1907,7 +2033,7 @@ def _log_v1(db, user, key, request, action, scan_id=None, status=200) -> None:
 def v1_scan_snippet(payload: SnippetIn, db: Db, request: Request):
     user, key = _authenticate_v1(request, db)
     _throttle_v1(user, key)
-    detail = scan_snippet(payload, db, user)
+    detail = scan_snippet(payload, db, user, request)
     _log_v1(db, user, key, request, "scan.create_snippet", detail.id)
     return detail
 

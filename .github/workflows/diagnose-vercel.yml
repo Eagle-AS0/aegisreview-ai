@@ -3,18 +3,15 @@ name: Diagnose Vercel projects & domain
 # Read-only diagnosis: the automation previously found TWO projects named
 # "aegisreview-ai" (one personal-scope, one team-scope). This workflow maps
 # which project owns the production domain and what each project's latest
-# deployment is — evidence for the stale-production root cause. Uses the
-# token via dispatch input only; prints names/ids/timestamps, never secrets,
+# deployment is — evidence for the stale-production root cause. The token
+# comes ONLY from the VERCEL_TOKEN repository secret (dispatch inputs are
+# visible in run metadata and must never carry credentials); prints names/ids/timestamps, never secrets,
 # and commits the report to the requested branch (step logs are not
 # readable through the API from this automation).
 
 on:
   workflow_dispatch:
     inputs:
-      vercel_token:
-        description: "Vercel token (Full Account scope)"
-        required: true
-        type: string
       commit_to_branch:
         description: "Branch to commit results/vercel_diagnosis.txt into."
         required: false
@@ -31,7 +28,7 @@ jobs:
 
       - name: Map projects, domains and latest deployments
         env:
-          VERCEL_TOKEN: ${{ inputs.vercel_token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           {
           API=https://api.vercel.com
@@ -82,13 +79,15 @@ jobs:
 
       - name: Commit the report to the requested branch
         if: ${{ always() && inputs.commit_to_branch != '' }}
+        env:
+          COMMIT_BRANCH: ${{ inputs.commit_to_branch }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin "${{ inputs.commit_to_branch }}"
-          git checkout "${{ inputs.commit_to_branch }}"
+          git fetch origin "$COMMIT_BRANCH"
+          git checkout "$COMMIT_BRANCH"
           mkdir -p results
           cp /tmp/diag.txt results/vercel_diagnosis.txt
           git add results/vercel_diagnosis.txt
           git commit -m "ops: vercel project/domain diagnosis report" || echo "no changes"
-          git push origin "${{ inputs.commit_to_branch }}"
+          git push origin "$COMMIT_BRANCH"

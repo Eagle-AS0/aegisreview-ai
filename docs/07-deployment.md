@@ -48,19 +48,38 @@ token cannot read Vercel env vars. What **is** verified:
 
 ```json
 {
+  "framework": "fastapi",
+  "installCommand": "pip install -r requirements.txt",
+  "outputDirectory": "public",
   "regions": ["fra1"],
-  "buildCommand": "mkdir -p public/static && cp -r aegis/static/. public/static/ && cp aegis/static/landing.html public/index.html && cp aegis/static/index.html public/app.html",
+  "buildCommand": "bash scripts/vercel_build.sh",
   "functions": {
-    "api/index.py": { "maxDuration": 300, "includeFiles": "{aegis/static/**,samples/**}" }
+    "api/index.py": { "maxDuration": 300, "includeFiles": "{aegis/static/**,aegis/pages/**,samples/**}" }
   }
 }
 ```
 
-- **Framework preset:** `fastapi` (Vercel detects `api/index.py` and runs it
-  as a Python function; no custom rewrites — routes are served natively).
-- **Build** only copies static files to `public/` so the CDN serves CSS/JS
-  directly; the function bundles `aegis/` + `samples/` via `includeFiles`.
+- **Framework preset:** `fastapi`, pinned in `vercel.json` (it overrides
+  Project Settings, so a recreated project or dashboard change cannot
+  silently drift the preset, install command, or output directory —
+  the failure class behind the stale-domain incident). Vercel detects
+  `api/index.py` and runs it as a Python function; no custom rewrites —
+  routes are served natively (rewrites actively broke `/app`/`/admin`
+  once; see `tests/test_admin_route.py`).
+- **Build** runs `scripts/vercel_build.sh` (kept out of `vercel.json`
+  because the schema caps `buildCommand` at 256 chars — an inline
+  497-char version failed deployments at `18027aa`/`7985084`): it copies
+  static files to `public/` (the pinned `outputDirectory`) so the CDN
+  serves CSS/JS directly and stamps `?v=<git sha>` cache-busting URLs
+  into the staged HTML shells; the function bundles `aegis/` +
+  `samples/` via `includeFiles`.
 - **Entry point:** `api/index.py` → `from aegis.api.app import app`.
+- **Static caching:** JS/CSS filenames are unhashed, so they are served
+  `max-age=0, must-revalidate` (stale bundles after a deploy were PR-005);
+  images keep `max-age=3600, stale-while-revalidate=86400`.
+- **Uploads:** `.vercelignore` excludes tests/docs/screenshots/etc. from
+  CLI deployments and re-lists the secret patterns (`.env*`, `*.db`,
+  `.aegis_secret`) because it replaces `.gitignore` for uploads.
 
 ### Serverless adaptations in code
 
@@ -117,7 +136,7 @@ never commit values):
 | `SEED_DEMO` | optional | Seed demo accounts on first boot — **local evaluation only, never production** | `false` |
 | `ALLOW_REGISTRATION` | optional | Allow new sign-ups | `true` |
 | `ACCESS_TOKEN_MINUTES` / `REFRESH_TOKEN_DAYS` | optional | Token lifetimes | `720` / `14` |
-| `CORS_ORIGINS` | optional | Allowed origins (default all) | `*` |
+| `CORS_ORIGINS` | optional | Exact allowed origins for split-origin deployments; empty (default) = same-origin only | `` |
 | `REDIS_URL` | optional | Background scan jobs + rate limiting; empty = in-process (serverless default). **Never the source of truth — the DB is** | — |
 | `JOBS_DATA_DIR`, `JOB_MAX_ATTEMPTS`, `JOB_RETRY_BACKOFF_SECONDS`, `JOB_STALE_SECONDS`, `JOB_RETENTION_DAYS` | optional | Transient upload staging + queue behaviour (`7`-day job retention) | — |
 | `LOG_FORMAT` | optional | `plain` or `json` structured logs | `plain` |

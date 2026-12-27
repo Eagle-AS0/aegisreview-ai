@@ -39,7 +39,7 @@ Legend — **Access**: who may call it (server-enforced).
 | `POST /api/scans/{id}/ai-review` | owner / assigned dev / admin + consent | Optional AI review (`503` if not configured) |
 | `GET /api/scans/{id}/recommendations` | owner / assigned dev / admin | Stored AI recommendations |
 | `POST /api/scans/{id}/reports` | owner / assigned dev / admin | Generate a saved report (format in body) |
-| `POST /api/ci/gate` | auth (token-scoped) | CI policy gate — `200` pass / `409` fail |
+| `POST /api/ci/gate` | none (stateless; per-IP rate-limited + size-capped) | CI policy gate — `200` pass / `409` fail |
 
 ## Findings
 

@@ -79,6 +79,8 @@ def main() -> int:
          f"fallback={h.get('database_fallback')} super_admin={h.get('super_admin_exists')}")
 
     # 1b. security headers + asset cache busting on the app shell
+    # (the ?v=<sha> suffixes are stamped by scripts/vercel_build.sh;
+    #  header values mirror vercel.json + the API middleware)
     r = c.get("/app")
     hdr = r.headers
     bust = "/static/js/app.js?v=" in r.text

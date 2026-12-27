@@ -48,7 +48,7 @@ committed to the repository or baked into images.** Template: `.env.example`.
 | `SEED_DEMO` | `false` | demo accounts — **never in production** |
 | `AI_USER_HOURLY_LIMIT` | `10` | AI review calls per user per hour |
 | `ACCESS_TOKEN_MINUTES` / `REFRESH_TOKEN_DAYS` | `720` / `14` | session lifetimes |
-| `CORS_ORIGINS` | `*` | tighten for production if the SPA is served from another origin |
+| `CORS_ORIGINS` | _(empty)_ | exact origins for split-origin deployments; empty = same-origin only. Never `*` in production |
 | `REQUIRE_EMAIL_VERIFICATION` | `false` | enforce verification when SMTP is configured |
 
 ## Observability

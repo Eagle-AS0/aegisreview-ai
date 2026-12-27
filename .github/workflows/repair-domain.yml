@@ -16,10 +16,6 @@ name: Repair production domain binding
 on:
   workflow_dispatch:
     inputs:
-      vercel_token:
-        description: "Vercel token (Full Account scope)"
-        required: true
-        type: string
       commit_to_branch:
         description: "Branch to commit the repair report into."
         required: false
@@ -36,7 +32,7 @@ jobs:
 
       - name: Re-bind the production domain to the newest production deployment
         env:
-          VERCEL_TOKEN: ${{ inputs.vercel_token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           {
           API=https://api.vercel.com
@@ -69,7 +65,7 @@ jobs:
 
       - name: Verify the public domain serves the new build
         env:
-          VERCEL_TOKEN: ${{ inputs.vercel_token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           {
           API=https://api.vercel.com
@@ -115,16 +111,18 @@ jobs:
 
       - name: Commit the repair report
         if: ${{ always() && inputs.commit_to_branch != '' }}
+        env:
+          COMMIT_BRANCH: ${{ inputs.commit_to_branch }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin "${{ inputs.commit_to_branch }}"
-          git checkout "${{ inputs.commit_to_branch }}"
+          git fetch origin "$COMMIT_BRANCH"
+          git checkout "$COMMIT_BRANCH"
           mkdir -p results
           cat /tmp/repair.txt /tmp/verify.txt > results/domain_repair.txt
           git add results/domain_repair.txt
           git commit -m "ops: production domain re-bound to newest deployment" || echo "no changes"
-          git push origin "${{ inputs.commit_to_branch }}"
+          git push origin "$COMMIT_BRANCH"
 
       - name: Fail if the new build is not live
         run: |
