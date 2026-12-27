@@ -142,7 +142,7 @@ def test_sitemap_xml_valid_and_public_only():
     root = ET.fromstring(r.text)  # raises if malformed
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [el.text for el in root.findall("s:url/s:loc", ns)]
-    assert len(locs) == len(set(locs)) == 9, locs
+    assert len(locs) == len(set(locs)) == 11, locs
     for loc in locs:
         assert loc.startswith(ORIGIN + "/") or loc == ORIGIN, loc
         assert "/app" not in loc and "/docs" not in loc and "/api/" not in loc, loc
@@ -150,6 +150,8 @@ def test_sitemap_xml_valid_and_public_only():
     assert ORIGIN + "/api" in locs
     assert ORIGIN + "/trust" in locs
     assert ORIGIN + "/documentation" in locs
+    assert ORIGIN + "/terms" in locs       # legal pages are public + indexable
+    assert ORIGIN + "/privacy" in locs
 
 
 def test_unknown_paths_404():

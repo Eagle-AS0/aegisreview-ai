@@ -137,3 +137,14 @@ pending deploy — see §8).
 - Consent reminder for Google/Microsoft/Apple native OAuth buttons (non-GIS
   providers are not configured on this deployment); if they are enabled later,
   they inherit the same onboarding gate automatically.
+
+## Review corrections (2026-12-27)
+
+The Terms TOC previously rendered raw Python tuple reprs (section titles plus
+full section HTML), duplicating all Terms content in the DOM; bracketed
+placeholders shipped in both documents; and several security claims were
+incomplete against the implementation (flagged-code-line retention in
+findings, report-record vs. file storage, provider list, rule-count claim).
+All corrected — see `docs/LEGAL_REVIEW_REPORT.md` for the claim-by-claim
+audit and `docs/LEGAL_OWNER_CHECKLIST.md` for remaining owner/legal items.
+Regression coverage: `tests/test_legal_pages.py`.

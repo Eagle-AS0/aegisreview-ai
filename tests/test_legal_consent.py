@@ -19,9 +19,13 @@ def test_terms_and_privacy_are_public(client):
         assert marker in r.text
         assert "Version 1.0" in r.text            # version stamp
         assert 'aria-label=' in r.text            # TOC navigation present
-    # honest placeholders — no invented business details
-    assert "[contact email" in client.get("/terms").text
-    assert "[legal entity name" in client.get("/privacy").text
+    # no unresolved placeholders: missing operator details are surfaced in
+    # an explicit owner configuration checklist, never as bracketed filler
+    for path in ("/terms", "/privacy"):
+        body = client.get(path).text
+        assert "owner to provide" not in body
+        assert "[contact email" not in body and "[legal entity" not in body
+        assert "owner configuration checklist" in body.lower()
 
 
 def test_auth_card_links_both_legal_pages(client):

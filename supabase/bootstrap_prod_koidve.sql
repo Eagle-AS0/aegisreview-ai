@@ -2,11 +2,12 @@
 -- PRODUCTION BOOTSTRAP — project koidvejsmviqocbkclgr (us-east-1) ONLY
 -- Owner decision 2026-12-27: this project is the canonical production DB.
 --
--- WHAT: all 15 repo migrations concatenated in filename order (72 KB,
--- no secrets inside). Applying them to an EMPTY Supabase project recreates
+-- WHAT: all 16 repo migrations concatenated in filename order
+-- (no secrets inside). Applying them to an EMPTY Supabase project recreates
 -- the full schema (tables, types, indexes, RLS + policies, storage
--- buckets/policies, role/permission seeds) exactly as on the staging
--- project ikmopfgsmifnsycpbtfe (verified 31 tables, schema parity 15/15).
+-- buckets/policies, role/permission seeds, legal consent records) exactly
+-- as on the staging project ikmopfgsmifnsycpbtfe (verified 32 tables,
+-- schema parity 16/16).
 --
 -- BEFORE RUNNING:
 --   1. Supabase dashboard (koidvejsmviqocbkclgr) -> Table Editor.
@@ -17,7 +18,7 @@
 --
 -- AFTER RUNNING:
 --   - Verify: SELECT count(*) FROM information_schema.tables
---             WHERE table_schema='public';  -- expect 31
+--             WHERE table_schema='public';  -- expect 32
 --   - Set Vercel env (dashboard, never chat):
 --       DATABASE_URL   = Session-pooler string from THIS project dashboard
 --                        (Settings -> Database -> Connection string,
@@ -34,7 +35,7 @@
 -- ============================================================================
 
 
--- ===== [1/15] 20261223190519_rbac_role_permissions_and_super_admin.sql =====
+-- ===== [1/16] 20261223190519_rbac_role_permissions_and_super_admin.sql =====
 -- =========================================================================== --
 -- Legacy migration 20261223190519: rbac_role_permissions_and_super_admin
 -- (2026-12-23, dashboard era — recreated verbatim from the statements recorded
@@ -155,7 +156,7 @@ INSERT INTO public.platform_settings (key, value) VALUES
     ('maintenance_mode', 'false')
 ON CONFLICT (key) DO NOTHING;
 
--- ===== [2/15] 20261223190545_rls_policies_users_rbac.sql =====
+-- ===== [2/16] 20261223190545_rls_policies_users_rbac.sql =====
 -- =========================================================================== --
 -- Legacy migration 20261223190545: rls_policies_users_rbac
 -- (2026-12-23, dashboard era — recreated verbatim from the statements recorded
@@ -229,7 +230,7 @@ REVOKE TRUNCATE, TRIGGER, REFERENCES ON public.admins           FROM anon, authe
 REVOKE ALL ON public.role_permissions  FROM anon;
 REVOKE ALL ON public.platform_settings FROM anon;
 
--- ===== [3/15] 20261225135122_aegis_core_identity.sql =====
+-- ===== [3/16] 20261225135122_aegis_core_identity.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261225135122: core identity & auth tables
 --
@@ -355,7 +356,7 @@ CREATE TABLE IF NOT EXISTS public.oauth_codes (
 CREATE INDEX IF NOT EXISTS ix_oauth_codes_code    ON public.oauth_codes (code);
 CREATE INDEX IF NOT EXISTS ix_oauth_codes_user_id ON public.oauth_codes (user_id);
 
--- ===== [4/15] 20261225135145_aegis_projects_and_scans.sql =====
+-- ===== [4/16] 20261225135145_aegis_projects_and_scans.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261225135145: projects, scans, findings, artifacts
 --
@@ -548,7 +549,7 @@ CREATE TABLE IF NOT EXISTS public.scan_jobs (
 CREATE INDEX IF NOT EXISTS ix_scan_jobs_status   ON public.scan_jobs (status);
 CREATE INDEX IF NOT EXISTS ix_scan_jobs_owner_id ON public.scan_jobs (owner_id);
 
--- ===== [5/15] 20261225135158_aegis_collaboration.sql =====
+-- ===== [5/16] 20261225135158_aegis_collaboration.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261225135158: human review collaboration
 --
@@ -645,7 +646,7 @@ CREATE TABLE IF NOT EXISTS public.project_messages (
 );
 CREATE INDEX IF NOT EXISTS ix_project_messages_project_id ON public.project_messages (project_id);
 
--- ===== [6/15] 20261225135226_aegis_support_and_platform.sql =====
+-- ===== [6/16] 20261225135226_aegis_support_and_platform.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261225135226: support, notifications, platform
 --
@@ -802,7 +803,7 @@ CREATE INDEX IF NOT EXISTS ix_api_request_log_api_key_id ON public.api_request_l
 CREATE INDEX IF NOT EXISTS ix_api_request_log_scan_id    ON public.api_request_log (scan_id);
 CREATE INDEX IF NOT EXISTS ix_api_request_log_created_at ON public.api_request_log (created_at);
 
--- ===== [7/15] 20261225135238_aegis_ai_byok.sql =====
+-- ===== [7/16] 20261225135238_aegis_ai_byok.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261225135238: AI (bring-your-own-key) integration
 --
@@ -900,7 +901,7 @@ ALTER TABLE public.ai_recommendations DROP CONSTRAINT IF EXISTS ck_ai_recommenda
 ALTER TABLE public.ai_recommendations ADD CONSTRAINT ck_ai_recommendations_severity
     CHECK (severity IN ('critical', 'high', 'medium', 'low', 'info'));
 
--- ===== [8/15] 20261225135300_aegis_rbac_seed_refresh.sql =====
+-- ===== [8/16] 20261225135300_aegis_rbac_seed_refresh.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261225135300: RBAC permission-matrix refresh
 --
@@ -983,7 +984,7 @@ INSERT INTO public.role_permissions (id, role, permission) VALUES
     (md5('user:reviews.request.own'), 'user', 'reviews.request.own')
 ON CONFLICT (id) DO NOTHING;
 
--- ===== [9/15] 20261225135309_aegis_rls.sql =====
+-- ===== [9/16] 20261225135309_aegis_rls.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261225135309: Row Level Security on every table
 --
@@ -1051,7 +1052,7 @@ ALTER TABLE public.admins ENABLE ROW LEVEL SECURITY;
 -- Belt-and-braces: no table-creating shortcuts for REST roles on the schema.
 REVOKE CREATE ON SCHEMA public FROM anon, authenticated;
 
--- ===== [10/15] 20261225135334_aegis_storage.sql =====
+-- ===== [10/16] 20261225135334_aegis_storage.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261225135334: private storage buckets + policies
 --
@@ -1106,7 +1107,7 @@ BEGIN
     END LOOP;
 END $$;
 
--- ===== [11/15] 20261225135942_aegis_type_alignment.sql =====
+-- ===== [11/16] 20261225135942_aegis_type_alignment.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261225135942: FK column type alignment
 --
@@ -1155,7 +1156,7 @@ ALTER TABLE public.ticket_messages       ALTER COLUMN author_id           TYPE V
 ALTER TABLE public.user_ai_provider_configs ALTER COLUMN user_id          TYPE VARCHAR(32);
 ALTER TABLE public.user_identities       ALTER COLUMN user_id             TYPE VARCHAR(32);
 
--- ===== [12/15] 20261225140246_aegis_index_names.sql =====
+-- ===== [12/16] 20261225140246_aegis_index_names.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261225140246: index-name alignment
 --
@@ -1200,7 +1201,7 @@ CREATE INDEX IF NOT EXISTS ix_ticket_messages_author_id
 CREATE INDEX IF NOT EXISTS ix_ticket_messages_created_at
     ON public.ticket_messages (created_at);
 
--- ===== [13/15] 20261227080227_aegis_storage_policy_fix.sql =====
+-- ===== [13/16] 20261227080227_aegis_storage_policy_fix.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261227080227: fix storage owner policy predicates
 --
@@ -1236,7 +1237,7 @@ BEGIN
     END LOOP;
 END $$;
 
--- ===== [14/15] 20261227080558_aegis_rls_enable_all_public_tables.sql =====
+-- ===== [14/16] 20261227080558_aegis_rls_enable_all_public_tables.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261227080558: RLS on ALL public tables (dynamic)
 --
@@ -1286,7 +1287,7 @@ END $$;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
 
--- ===== [15/15] 20261227085423_aegis_developer_permissions_review.sql =====
+-- ===== [15/16] 20261227085423_aegis_developer_permissions_review.sql =====
 -- =========================================================================== --
 -- AegisReview — migration 20261227085423: developer permissions review
 --
@@ -1344,3 +1345,52 @@ CREATE INDEX IF NOT EXISTS ix_dev_approval_events_created_at ON public.developer
 ALTER TABLE public.user_permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.developer_approval_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.user_permissions, public.developer_approval_events FROM anon, authenticated;
+
+-- ===== [16/16] 20261227120000_legal_consent_records.sql =====
+-- Legal consent records (Terms of Service + Privacy Policy acceptance).
+--
+-- The application server creates the equivalent table automatically on
+-- cold start via SQLAlchemy create_all (additive, safe on existing
+-- databases — no drops, no recreation). This migration provides the same
+-- structure for Supabase-managed schemas with proper RLS for the
+-- PostgREST/anon+authenticated roles used by the dashboard project.
+--
+-- IMPORTANT: the application connects with its own database role and
+-- performs all consent writes server-side after authentication; the RLS
+-- policies below only need to guarantee that the REST surface can never
+-- read or write another user's consent rows.
+
+CREATE TABLE IF NOT EXISTS public.consent_records (
+    id               VARCHAR(32) PRIMARY KEY,
+    user_id          VARCHAR(32) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    terms_version    VARCHAR(16) NOT NULL,
+    privacy_version  VARCHAR(16) NOT NULL,
+    consent_method   VARCHAR(24) NOT NULL DEFAULT 'signup',
+    accepted_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS ix_consent_records_user_id ON public.consent_records (user_id);
+CREATE INDEX IF NOT EXISTS ix_consent_records_accepted_at ON public.consent_records (accepted_at);
+
+ALTER TABLE public.consent_records ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'consent_records'
+  ) THEN
+    -- a user may see only their own consent history
+    CREATE POLICY consent_select_own ON public.consent_records
+      FOR SELECT USING (user_id = current_setting('request.jwt.claims', true)::json->>'sub');
+
+    -- consent is written by the application server (service role bypasses
+    -- RLS); the REST surface is denied inserts/updates/deletes explicitly
+    CREATE POLICY consent_no_rest_insert ON public.consent_records
+      FOR INSERT WITH CHECK (false);
+    CREATE POLICY consent_no_rest_update ON public.consent_records
+      FOR UPDATE USING (false);
+    CREATE POLICY consent_no_rest_delete ON public.consent_records
+      FOR DELETE USING (false);
+  END IF;
+END $$;

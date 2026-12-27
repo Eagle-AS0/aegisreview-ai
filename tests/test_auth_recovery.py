@@ -71,7 +71,7 @@ def test_db_fallback_guard_blocks_auth_writes(client, monkeypatch):
     try:
         r = client.post("/api/auth/register", json={
             "email": "fallback@test.dev", "full_name": "F B",
-            "password": "fallback-pass-9"})
+            "password": "fallback-pass-9", "accept_terms": True})
         assert r.status_code == 503, r.text
 
         r = client.post("/api/auth/login", json={

@@ -37,7 +37,7 @@ def uniq(tag):
 def register_developer(client, email, requested=None):
     r = client.post("/api/auth/register", json={
         "email": email, "full_name": "Dev Applicant", "password": PW,
-        "role": "developer",
+        "accept_terms": True, "role": "developer",
         "developer": {"headline": "Security tinkerer",
                       "requested_permissions": requested},
     })
@@ -47,7 +47,8 @@ def register_developer(client, email, requested=None):
 
 def register_user(client, email):
     r = client.post("/api/auth/register", json={
-        "email": email, "full_name": "Plain User", "password": PW})
+        "email": email, "full_name": "Plain User", "password": PW,
+        "accept_terms": True})
     assert r.status_code in (200, 201), r.text
     return login(client, email), r.json()["user"]["id"]
 
@@ -159,7 +160,7 @@ def test_registration_role_tampering_rejected(client):
     for role in ("admin", "super_admin", "support"):
         r = client.post("/api/auth/register", json={
             "email": uniq("tamper"), "full_name": "Tamper", "password": PW,
-            "role": role})
+            "accept_terms": True, "role": role})
         assert r.status_code == 422, (role, r.text)
 
 

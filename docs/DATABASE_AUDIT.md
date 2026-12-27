@@ -111,6 +111,6 @@ Vercel for reset/verify mail (PF-03).
 ## Owner decision — canonical production project (2026-12-27)
 
 - **Canonical production DB: `koidvejsmviqocbkclgr` (us-east-1)** — owner-confirmed 2026-12-27.
-- `ikmopfgsmifnsycpbtfe` (eu-west-1) holds a verified mirror schema (31 public tables, 15/15 repo migrations, 3 SUPER_ADMIN accounts, 0 scans/projects — re-verified 2026-12-27) and is treated as staging/reference. Do not point production at it without a deliberate data migration.
+- `ikmopfgsmifnsycpbtfe` (eu-west-1) holds a verified mirror schema (31 public tables, 16/16 repo migrations (incl. legal consent records, applied 2026-12-27), 3 SUPER_ADMIN accounts, 0 scans/projects — re-verified 2026-12-27) and is treated as staging/reference. Do not point production at it without a deliberate data migration.
 - PF-1 fix path is dashboard-only (Arena connectors lack access: Supabase connector returns 403 for koidve; Vercel connector token denied): rotate the koidve DB password + secret/service key → apply `supabase/bootstrap_prod_koidve.sql` if the schema is absent → set production `DATABASE_URL` in Vercel (Session pooler string, `:6543`, `sslmode=require`) plus `SECRET_KEY`, `RESEND_*`, `GOOGLE_*` → merge PR #81 → redeploy → verify `/api/health` (`database_fallback:false`).
 - The app reads only `DATABASE_URL`; Vercel/Supabase-integration `POSTGRES_*` / `NEXT_PUBLIC_*` variables are unused by this codebase and may be ignored or removed.
