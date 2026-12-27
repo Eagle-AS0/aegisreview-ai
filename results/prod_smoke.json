@@ -1,6 +1,6 @@
 {
   "base": "https://aegisreview-ai.vercel.app",
-  "time": "2026-12-27T07:57:06Z",
+  "time": "2026-12-27T08:17:10Z",
   "results": [
     {
       "step": "health",
@@ -53,9 +53,19 @@
       "detail": "status=200 rows=10"
     },
     {
+      "step": "pdf_report",
+      "ok": true,
+      "detail": "status=200 bytes=4257 magic=b'%PDF-'"
+    },
+    {
+      "step": "project_history",
+      "ok": true,
+      "detail": "status=200 rows=6 (snippet + zip expected)"
+    },
+    {
       "step": "dashboard_stats",
       "ok": true,
-      "detail": "status=200 total_scans=8 by_severity={'critical': 8, 'high': 8, 'medium': 0, 'low': 0, 'info': 0}"
+      "detail": "status=200 total_scans=12 by_severity={'critical': 12, 'high': 12, 'medium': 0, 'low': 0, 'info': 0}"
     }
   ]
 }

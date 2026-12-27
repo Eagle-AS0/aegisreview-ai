@@ -4123,8 +4123,10 @@ curl -s ${base}/api/scans/snippet \\
        server-side — the login screen stays minimal otherwise */
     const showSocial = (isLogin || isRegister) && !!state.oauthAny;
     document.getElementById('oauth-block').classList.toggle('hide', !showSocial);
-    document.getElementById('pw-strength').classList.toggle('hide', !isRegister);
-    document.getElementById('pw-strength').classList.toggle('show', isRegister);
+    /* strength meter helps on BOTH new-password modes (register + reset) */
+    const wantsStrength = isRegister || isReset;
+    document.getElementById('pw-strength').classList.toggle('hide', !wantsStrength);
+    document.getElementById('pw-strength').classList.toggle('show', wantsStrength);
       document.getElementById('auth-error').classList.remove('show');
       document.getElementById('resend-line').classList.add('hide');
       document.getElementById('email-field').classList.toggle('hide', isReset);
@@ -4464,12 +4466,11 @@ curl -s ${base}/api/scans/snippet \\
       let anyOn = false;
       document.querySelectorAll('.oauth-btn').forEach((btn) => {
         const p = btn.dataset.provider;
-        const label = (btn.querySelector('span') || {}).textContent || p;
         if (prov[p]) {
           anyOn = true;
           btn.classList.remove('hide');
           btn.disabled = false;
-          btn.title = `Continue with ${label}`;
+          btn.title = `Continue with ${p.charAt(0).toUpperCase() + p.slice(1)}`;
           btn.addEventListener('click', () => { location.href = '/api/auth/oauth/' + p; });
         } else {
           btn.classList.add('hide');
@@ -4521,7 +4522,15 @@ curl -s ${base}/api/scans/snippet \\
               width: gisEl.clientWidth > 60 ? Math.min(gisEl.clientWidth, 400) : 320,
             });
           };
-          s.onerror = () => { gisEl.classList.add('hide'); };  /* blocked CDN → redirect flow still available */
+          s.onerror = () => {
+            gisEl.classList.add('hide');
+            /* GIS CDN blocked: fall back to the redirect flow — but only
+               when the server says it is actually usable (secret present);
+               otherwise hide entirely rather than dead-ending on a 503. */
+            if (prov.google_redirect) {
+              document.querySelector('.oauth-btn[data-provider="google"]')?.classList.remove('hide');
+            }
+          };  /* blocked CDN → redirect flow only when configured */
           document.head.appendChild(s);
         } catch { gisEl.classList.add('hide'); }
       }

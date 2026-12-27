@@ -486,3 +486,104 @@ def test_gis_unconfigured_returns_401_not_crash(google, monkeypatch):
 def test_gis_missing_fields_400(gis):
     assert gis.post("/api/auth/google/gis", json={}).status_code == 400
     assert gis.post("/api/auth/google/gis", json={"credential": "x"}).status_code == 400
+
+
+# --------------------------------------------------------------------------- #
+# brief §8/§6 chain tests: session persistence, onboarding → developer
+# request (never auto-approved), redirect-manipulation safety
+# --------------------------------------------------------------------------- #
+def test_gis_session_persists_and_refreshes(gis):
+    """An OAuth-minted session behaves exactly like a password session:
+    /me works, the refresh token issues a fresh access token."""
+    body = _gis_ok(gis)
+    auth = {"Authorization": "Bearer " + body["access_token"]}
+    me = gis.get("/api/auth/me", headers=auth)
+    assert me.status_code == 200 and me.json()["email"] == GIS_EMAIL
+
+    r = gis.post("/api/auth/refresh", json={"refresh_token": body["refresh_token"]})
+    assert r.status_code == 200 and r.json()["access_token"]
+    me2 = gis.get("/api/auth/me",
+                  headers={"Authorization": "Bearer " + r.json()["access_token"]})
+    assert me2.status_code == 200 and me2.json()["email"] == GIS_EMAIL
+
+
+def test_gis_onboarding_developer_request_never_auto_approves(gis):
+    """The full §8 flow: new Google user → first-login onboarding → selects
+    Developer → pending application → restricted tools stay blocked →
+    returning Google login preserves the profile and pending state."""
+    body = _gis_ok(gis)
+    auth = {"Authorization": "Bearer " + body["access_token"]}
+
+    me = gis.get("/api/auth/me", headers=auth).json()
+    assert me["role"] == "user"
+    assert me["onboarding_completed"] is False  # first-login wizard expected
+
+    # complete onboarding choosing the Developer path
+    r = gis.patch("/api/auth/onboarding", headers=auth,
+                  json={"account_type": "developer", "display_name": "GIS Dev",
+                        "headline": "security engineer", "skills": "python"})
+    assert r.status_code == 200, r.text
+    assert r.json()["role"] == "user"          # developer is NEVER auto-granted
+    assert r.json()["onboarding_completed"] is True
+
+    # application is on file, pending a Super Admin decision
+    dr = gis.get("/api/auth/developer-request", headers=auth).json()
+    assert dr["status"] == "pending"
+
+    # restricted tools remain blocked before approval (no self-approval path)
+    assert gis.get("/api/developer/review-queue", headers=auth).status_code == 403
+    assert gis.get("/api/admin/settings", headers=auth).status_code == 403
+
+    # returning Google login: same profile, role unchanged, wizard not re-shown
+    body2 = _gis_ok(gis)
+    assert body2["user"]["role"] == "user"
+    assert body2["user"]["onboarding_completed"] is True
+    dr2 = gis.get("/api/auth/developer-request",
+                  headers={"Authorization": "Bearer " + body2["access_token"]}).json()
+    assert dr2["status"] == "pending"
+
+
+def test_oauth_fail_redirects_always_target_the_app_shell(google):
+    """Fail paths redirect to the app shell with an error message — never to
+    a caller-controlled URL (no open redirect via callback parameters)."""
+    from urllib.parse import urlparse
+    google.cookies.clear()
+    r = google.get("/api/auth/oauth/google/callback",
+                   params={"code": "x", "state": "forged"},
+                   follow_redirects=False)
+    assert r.status_code == 302
+    loc = urlparse(r.headers["location"])
+    assert loc.netloc == urlparse("http://testserver/app").netloc
+    assert loc.path == "/app"
+    assert "oauth_error" in loc.query
+
+
+# --------------------------------------------------------------------------- #
+# configuration-shape honesty: GIS needs only the client ID (PR-017 fix)
+# --------------------------------------------------------------------------- #
+def test_providers_gis_only_configuration(google, monkeypatch):
+    """GOOGLE_CLIENT_ID without a secret is a complete GIS deployment:
+    google=true (button must appear) + client id exposed + google_redirect
+    honestly false (the code flow cannot exchange without the secret)."""
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "", raising=False)
+    body = google.get("/api/auth/oauth/providers").json()
+    assert body["google"] is True
+    assert body["google_client_id"] == "test-client-id"
+    assert body["google_redirect"] is False
+    assert "secret" not in _json.dumps(body).lower()
+
+
+def test_providers_full_configuration_reports_redirect(google, monkeypatch):
+    """ID + secret: both flows usable — GIS primary, redirect fallback."""
+    body = google.get("/api/auth/oauth/providers").json()
+    assert body["google"] is True and body["google_redirect"] is True
+
+
+def test_redirect_start_gis_only_is_honest_503(google, monkeypatch):
+    """GIS-only deployment: the redirect start endpoint must not redirect to
+    Google (no secret to exchange the code with) — honest 503 instead."""
+    monkeypatch.setattr(settings, "GOOGLE_CLIENT_SECRET", "", raising=False)
+    google.cookies.clear()
+    r = google.get("/api/auth/oauth/google", follow_redirects=False)
+    assert r.status_code == 503
+    assert "not configured" in r.json()["detail"].lower()

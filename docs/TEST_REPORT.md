@@ -2,6 +2,50 @@
 
 Current test status with evidence. Updated per iteration.
 
+## Iteration 9 — 2026-12-27 (final mandate)
+
+- Suite 519 passed (ruff clean). Browser E2E pipeline live (3 prod runs;
+  evidence artifacts). **P0: prod on SQLite fallback — DATABASE_URL password
+  rejected** (see PRODUCTION_FAILURES PF-1); all remaining red gates trace
+  to owner env actions PF-1/2/3/4.
+
+## Iteration 8 — 2026-12-27 (flagship Google button)
+
+- Suite **520 passed** (+1 markup test). Live preview: google:true, button
+  markup served, GIS nonce 200.
+
+## Iteration 7 — 2026-12-27 (email transports + live proof)
+
+- **498 passed** (+4 transport tests). ruff clean.
+- Live: forgot→email→reset→login verified end-to-end on the preview with the
+  dev mail sink; anti-enumeration confirmed live (unknown address: same
+  response, no mail). Prod: still honest-unconfigured until RESEND_API_KEY.
+
+## Iteration 5 — 2026-12-27 (Google + Forgot Password completion)
+
+- **494 passed** (+4: branded mail content, replay-after-use, weak-password
+  422; +2 seam-updated flows). ruff clean.
+- Live preview: forgot honest-unconfigured; 422 on short password; GIS-only
+  providers true. Real SMTP delivery untestable from sandbox (no outbound).
+
+## Iteration 4 — 2026-12-27 (Google Sign-In)
+
+- **491 passed** (+6 OAuth integration tests). OAuth suite now 34 tests.
+- Live verification: preview in GIS-only and full configuration states;
+  prod honestly `google:false` until the owner sets GOOGLE_CLIENT_ID.
+
+## Iteration 3 — 2026-12-27 (security response)
+
+- Suite green including 3 new repo-hygiene tests (485 total).
+- Smoke journey = 12 steps (adds pdf_report magic-byte check,
+  project_history ownership-scoped listing).
+- **Prod smoke run 52080128381: 11/12 PASS** — pdf_report 200, 4257 bytes,
+  `%PDF-` magic ✓; project_history 200, 6 scans ✓; all functional flows ✓.
+  Only `headers_and_busting` FAIL = PR-012 (prod aliased build predates
+  #69; owner Vercel action pending — tracker PR-014).
+- Credentials removed from prod-smoke.yml; probe-account-only policy pinned
+  by tests. Rotation = owner env action (see tracker PR-015).
+
 ## Iteration 2 — 2026-12-27 (emergency schema recovery)
 
 - **Full suite: 482 passed** (152.9 s), ruff clean.

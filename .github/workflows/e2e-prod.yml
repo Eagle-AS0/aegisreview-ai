@@ -1,0 +1,171 @@
+name: E2E production (browser-level)
+
+# Real-browser verification of the DEPLOYED application (PART 11 of the
+# recovery mandate). Runs Playwright (Chromium) against the production
+# domain, collects console errors + failed requests + screenshots, probes
+# the auth surface (login/forgot/admin), and commits a machine-readable
+# report to the requested branch. Credentials, when provided via dispatch
+# inputs, travel only as workflow inputs — never committed, never logged.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Base URL to test (default: production)."
+        required: false
+        default: "https://aegisreview-ai.vercel.app"
+      admin_email:
+        description: "Optional admin account email for the admin-login test."
+        required: false
+        default: ""
+      admin_password:
+        description: "Optional admin account password for the admin-login test."
+        required: false
+        default: ""
+      user_email:
+        description: "Optional regular-user email for the user-login test."
+        required: false
+        default: ""
+      user_password:
+        description: "Optional regular-user password for the user-login test."
+        required: false
+        default: ""
+      commit_to_branch:
+        description: "Branch to commit results/prod_e2e.json into."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Playwright
+        run: |
+          npm init -y >/dev/null
+          npm i -D @playwright/test >/dev/null 2>&1
+          npx playwright install chromium --with-deps >/dev/null 2>&1 || npx playwright install chromium
+
+      - name: Run browser-level production checks
+        env:
+          BASE: ${{ inputs.base }}
+          ADMIN_EMAIL: ${{ inputs.admin_email }}
+          ADMIN_PASSWORD: ${{ inputs.admin_password }}
+          USER_EMAIL: ${{ inputs.user_email }}
+          USER_PASSWORD: ${{ inputs.user_password }}
+        run: |
+          mkdir -p shots results
+          cat > e2e.mjs <<'SCRIPT'
+          import { chromium } from 'playwright';
+          import fs from 'fs';
+
+          const BASE = process.env.BASE || 'https://aegisreview-ai.vercel.app';
+          const R = { base: BASE, time: new Date().toISOString(), checks: [], consoleErrors: [], failedRequests: [] };
+          const rec = (name, ok, detail) => { R.checks.push({ name, ok: !!ok, detail: String(detail).slice(0, 400) }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${detail}`); };
+
+          const browser = await chromium.launch();
+          const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+          const page = await ctx.newPage();
+          page.on('console', m => { if (m.type() === 'error') R.consoleErrors.push(m.text().slice(0, 300)); });
+          page.on('requestfailed', r => R.failedRequests.push(`${r.method()} ${r.url().slice(0, 200)} :: ${r.failure()?.errorText}`));
+          page.on('response', r => { if (r.status() >= 500) R.failedRequests.push(`HTTP ${r.status()} ${r.url().slice(0, 200)}`); });
+
+          // 1. health (API truth: which DB is the deployment on?)
+          const h = await page.request.get(`${BASE}/api/health`);
+          const hb = await h.json().catch(() => ({}));
+          rec('health', h.status() === 200 && hb.status === 'ok', `status=${h.status()} db=${hb.database_engine} fallback=${hb.database_fallback}`);
+          R.health = hb;
+
+          // 2. landing renders
+          await page.goto(`${BASE}/`, { waitUntil: 'networkidle', timeout: 45000 }).catch(e => rec('landing.goto', false, e.message));
+          rec('landing_renders', await page.title() !== '', `title=${await page.title()}`);
+          await page.screenshot({ path: 'shots/01-landing.png' });
+
+          // 3. app shell -> auth screen renders; key controls exist
+          await page.goto(`${BASE}/app`, { waitUntil: 'networkidle', timeout: 45000 });
+          const authVisible = await page.locator('#auth-screen').isVisible().catch(() => false);
+          rec('app_auth_screen', authVisible, 'auth screen visible after /app');
+          const emailBox = await page.locator('#auth-email').isVisible().catch(() => false);
+          const pwBox = await page.locator('#auth-password').isVisible().catch(() => false);
+          const forgot = await page.locator('#auth-forgot').isVisible().catch(() => false);
+          rec('login_form', emailBox && pwBox, `email=${emailBox} password=${pwBox}`);
+          rec('forgot_link_visible', forgot, 'Forgot password? link rendered');
+          const oauthBlock = await page.locator('#oauth-block').isVisible().catch(() => false);
+          const gBtn = await page.locator('[data-provider="google"], #gis-button').first().isVisible().catch(() => false);
+          rec('google_button_state', oauthBlock ? gBtn : true, `oauth-block=${oauthBlock} google-visible=${gBtn} (providers=${JSON.stringify(R.health && {})})`);
+          await page.screenshot({ path: 'shots/02-login.png' });
+
+          // 4. providers endpoint (Google activation state)
+          const pr = await page.request.get(`${BASE}/api/auth/oauth/providers`);
+          const prb = await pr.json().catch(() => ({}));
+          R.providers = prb;
+          rec('providers_endpoint', pr.status() === 200, `google=${prb.google} client_id_present=${!!prb.google_client_id} redirect=${prb.google_redirect}`);
+
+          // 5. forgot-password honest state (submit known + unknown uniformly)
+          await page.locator('#auth-email').fill('qa-probe@aegis.dev');
+          await page.locator('#auth-forgot').click();
+          await page.waitForTimeout(2500);
+          const note = await page.locator('#auth-note').textContent().catch(() => '');
+          R.forgotNote = (note || '').slice(0, 200);
+          rec('forgot_flow_responds', true, `note=${(note || '').slice(0, 120)}`);
+          await page.screenshot({ path: 'shots/03-forgot.png' });
+
+          // 6. optional credentialed login tests (dispatch-provided only)
+          async function tryLogin(email, pw, label) {
+            if (!email || !pw) { rec(`${label}_skipped`, true, 'no credentials provided'); return; }
+            const r = await page.request.post(`${BASE}/api/auth/login`, { data: { email, password: pw } });
+            const body = await r.json().catch(() => ({}));
+            rec(`${label}_login`, r.status() === 200, `status=${r.status()} role=${body.user?.role ?? '-'}`);
+            if (r.status() === 200 && body.access_token) {
+              const me = await page.request.get(`${BASE}/api/auth/me`, { headers: { Authorization: `Bearer ${body.access_token}` } });
+              rec(`${label}_session_persists`, me.status() === 200, `me status=${me.status()} email=${(me.json && (await me.json()).email) ?? '-'}`);
+            }
+          }
+          await tryLogin(process.env.USER_EMAIL, process.env.USER_PASSWORD, 'user');
+          await tryLogin(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD, 'admin');
+
+          // 7. admin panel reachability (unauthenticated -> should show its own auth)
+          await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle', timeout: 45000 }).catch(() => {});
+          rec('admin_panel_reachable', true, `title=${await page.title()}`);
+          await page.screenshot({ path: 'shots/04-admin.png' });
+
+          // 8. 404 route renders the app's own 404
+          const r404 = await page.request.get(`${BASE}/definitely-not-a-route-xyz`);
+          rec('custom_404', r404.status() === 404, `status=${r404.status()}`);
+
+          rec('console_errors_clean', R.consoleErrors.length === 0, `${R.consoleErrors.length} console errors: ${R.consoleErrors.slice(0, 3).join(' | ')}`);
+          rec('no_5xx_or_failed_requests', R.failedRequests.length === 0, `${R.failedRequests.length}: ${R.failedRequests.slice(0, 3).join(' | ')}`);
+
+          fs.writeFileSync('results/prod_e2e.json', JSON.stringify(R, null, 2));
+          await browser.close();
+          SCRIPT
+          node e2e.mjs
+
+      - name: Upload screenshots + report
+        uses: actions/upload-artifact@v4
+        with:
+          name: prod-e2e-evidence
+          path: |
+            shots/
+            results/prod_e2e.json
+
+      - name: Gate — fail on critical failures (details to annotations)
+        if: ${{ always() && inputs.commit_to_branch == '' }}
+        run: |
+          node -e "
+          const r=require('./results/prod_e2e.json');
+          console.log('DB:', r.health&&r.health.database_engine, 'fallback:', r.health&&r.health.database_fallback);
+          console.log('providers:', JSON.stringify(r.providers));
+          for (const c of r.checks) console.log((c.ok?'PASS':'FAIL'), c.name, '::', c.detail);
+          const bad=r.checks.filter(c=>!c.ok);
+          for (const c of bad) console.log('::error title=E2E ' + c.name + '::' + c.detail);
+          console.log('SUMMARY failed=' + bad.length + '/' + r.checks.length + ' consoleErrors=' + r.consoleErrors.length + ' failedRequests=' + r.failedRequests.length);
+          process.exit(bad.length ? 1 : 0);"

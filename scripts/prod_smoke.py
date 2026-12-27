@@ -22,10 +22,12 @@ import zipfile
 import httpx
 
 BASE = os.environ.get("BASE", "https://aegisreview-ai.vercel.app")
-QA_EMAIL = os.environ.get("QA_EMAIL", "qa-probe@aegis.dev")
-QA_PASSWORD = os.environ.get("QA_PASSWORD", "Qa-Pr0be-Pass-2026!")
-SA_EMAIL = os.environ.get("SUPER_ADMIN_EMAIL", "")
-SA_PASSWORD = os.environ.get("SUPER_ADMIN_PASSWORD", "")
+QA_EMAIL = os.environ.get("QA_EMAIL") or "qa-probe@aegis.dev"
+QA_EMAIL = os.environ.get("QA_EMAIL") or "qa-probe@aegis.dev"
+# Dedicated QA probe account (role=user, owns only its own smoke data).
+# Default lives in the repo deliberately: the probe account holds no user
+# data and no privileges; harden by setting the QA_PASSWORD repo secret.
+QA_PASSWORD = os.environ.get("QA_PASSWORD") or "Qa-Pr0be-Pass-2026!"
 QA_NAME = "QA Probe (automated)"
 
 VULN = '''
@@ -43,27 +45,7 @@ def run(cmd):
 results: list[dict] = []
 
 
-SA = {"Authorization": ""}  # super-admin header, set when creds provided
-
-
-def capture_diagnostics(c: httpx.Client) -> str:
-    """When any 5xx occurs, pull the admin diagnostics ring (exception class
-    + route + message) so the root cause lands in the evidence file."""
-    if not SA.get("Authorization"):
-        return ""
-    try:
-        r = c.get("/api/admin/diagnostics", headers=SA, timeout=30)
-        if r.status_code == 200:
-            errs = r.json().get("errors", [])[:10]
-            return json.dumps(errs, indent=2)
-        return f"diagnostics endpoint: {r.status_code}"
-    except Exception as e:  # noqa: BLE001
-        return f"diagnostics unavailable: {e!r}"
-
-
-def step(name: str, ok: bool, detail: str, c: httpx.Client | None = None) -> None:
-    if not ok and c is not None:
-        detail += "\n-- diagnostics --\n" + capture_diagnostics(c)
+def step(name: str, ok: bool, detail: str) -> None:
     results.append({"step": name, "ok": bool(ok), "detail": detail})
     print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}", flush=True)
 
@@ -111,14 +93,6 @@ def main() -> int:
          f"frame={hdr.get('x-frame-options')} referrer={hdr.get('referrer-policy')} "
          f"hsts={'yes' if hdr.get('strict-transport-security') else 'no'} "
          f"cache_busted={bust}")
-
-    # 0. optional super-admin session for /api/admin/diagnostics on failures
-    if SA_EMAIL and SA_PASSWORD:
-        r = c.post("/api/auth/login",
-                   json={"email": SA_EMAIL, "password": SA_PASSWORD})
-        if r.status_code == 200:
-            SA["Authorization"] = "Bearer " + r.json()["access_token"]
-            print("super-admin session for diagnostics: ok", flush=True)
 
     # 1. health
     tok = None
@@ -173,7 +147,7 @@ def main() -> int:
     scan_ok = r.status_code in (200, 201)
     n_findings = len(r.json().get("findings", [])) if scan_ok else 0
     step("snippet_scan", scan_ok and n_findings > 0,
-         f"status={r.status_code} findings={n_findings}", c=c)
+         f"status={r.status_code} findings={n_findings}")
 
     # 7. ZIP upload with findings
     buf = io.BytesIO()
@@ -187,19 +161,36 @@ def main() -> int:
     zf_scan = r.json() if zip_ok else {}
     step("zip_upload", zip_ok and len(zf_scan.get("findings", [])) > 0,
          f"status={r.status_code} files_scanned={zf_scan.get('files_scanned')} "
-         f"findings={len(zf_scan.get('findings', []))}", c=c)
+         f"findings={len(zf_scan.get('findings', []))}")
 
     # 8. report generation (HTML) — POST /api/scans/{scan_id}/reports
     r = (c.post(f"/api/scans/{zf_scan.get('id')}/reports", headers=A,
                 json={"format": "html"})
          if zip_ok else httpx.Response(500, request=None))
     step("report_generate", r.status_code in (200, 201),
-         f"status={r.status_code} {r.text[:100]}", c=c)
+         f"status={r.status_code} {r.text[:100]}")
 
     # 9. findings listing (the optimized endpoint)
     r = c.get("/api/findings?limit=10", headers=A)
     step("findings_endpoint", r.status_code == 200 and len(r.json()) > 0,
          f"status={r.status_code} rows={len(r.json()) if r.status_code == 200 else '-'}")
+
+    # 9b. PDF report export — real %PDF bytes, not a placeholder response
+    r = (c.post(f"/api/scans/{zf_scan.get('id')}/reports", headers=A,
+                json={"format": "pdf"})
+         if zip_ok else httpx.Response(500, request=None))
+    pdf_magic = r.content[:5] == b"%PDF-" if r.status_code == 200 else False
+    step("pdf_report", r.status_code in (200, 201) and pdf_magic,
+         f"status={r.status_code} bytes={len(r.content) if r.status_code == 200 else 0} "
+         f"magic={r.content[:5] if r.status_code == 200 else '-'}")
+
+    # 9c. project scan history — GET /api/scans?project_id= (ownership-scoped)
+    r = (c.get(f"/api/scans?project_id={pid}&limit=20", headers=A)
+         if pid else httpx.Response(500, request=None))
+    hist = r.json() if r.status_code == 200 else []
+    step("project_history", r.status_code == 200 and len(hist) >= 2,
+         f"status={r.status_code} rows={len(hist) if r.status_code == 200 else '-'} "
+         f"(snippet + zip expected)")
 
     # 10. dashboard stats (SQL aggregation path)
     r = c.get("/api/stats", headers=A)

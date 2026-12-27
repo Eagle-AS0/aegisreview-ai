@@ -434,13 +434,18 @@ def consume_exchange_code(code: str) -> User | None:
 def oauth_providers() -> dict[str, Any]:
     """Which sign-in buttons are actually usable (never guess client-side).
 
-    ``google_client_id`` is public by design (Google Identity Services
-    initializes in the browser with it); secrets are never included. The
-    boolean map stays first so existing consumers keep working unchanged.
+    ``google`` is true when Google Identity Services is usable — which needs
+    only the public client ID (the browser initializes GIS with it; no
+    secret exists in that flow). ``google_redirect`` is true only when the
+    authorization-code fallback is usable too (client ID + server-side
+    secret). Secrets are never included. The boolean map stays first so
+    existing consumers keep working unchanged.
     """
     out: dict[str, Any] = configured_map()
     if settings.GOOGLE_CLIENT_ID:
+        out["google"] = True  # GIS needs the client ID only, not a secret
         out["google_client_id"] = settings.GOOGLE_CLIENT_ID
+        out["google_redirect"] = credentials("google") is not None
     return out
 
 

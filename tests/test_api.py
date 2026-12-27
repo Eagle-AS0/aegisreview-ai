@@ -571,3 +571,16 @@ def test_cache_busted_assets_still_resolve(client):
     # sha-only cache means lru_cache keys differ; bare asset path unchanged
     assert client.get("/static/js/app.js").status_code == 200
     assert client.get("/static/js/app.js?v=anything").status_code == 200
+
+
+def test_google_button_markup_on_auth_shell(client):
+    """The auth shell ships the flagship Google button (official G mark,
+    'Continue with Google', accessible label); JS unhides it server-driven
+    when the provider is configured."""
+    r = client.get("/app")
+    assert 'data-provider="google"' in r.text
+    assert "Continue with Google" in r.text
+    assert 'aria-label="Continue with Google"' in r.text
+    assert "oauth-google" in r.text  # flagship styling hook
+    # the compact provider row still exists for other providers
+    assert 'data-provider="github"' in r.text
