@@ -2,6 +2,13 @@
 
 Current test status with evidence. Updated per iteration.
 
+## Iteration 9 — 2026-12-27 (final mandate)
+
+- Suite 519 passed (ruff clean). Browser E2E pipeline live (3 prod runs;
+  evidence artifacts). **P0: prod on SQLite fallback — DATABASE_URL password
+  rejected** (see PRODUCTION_FAILURES PF-1); all remaining red gates trace
+  to owner env actions PF-1/2/3/4.
+
 ## Iteration 8 — 2026-12-27 (flagship Google button)
 
 - Suite **520 passed** (+1 markup test). Live preview: google:true, button
