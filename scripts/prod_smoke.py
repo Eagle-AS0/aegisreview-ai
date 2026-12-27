@@ -96,6 +96,20 @@ def main() -> int:
          f"status={r.status_code} db={h.get('database_engine')} "
          f"fallback={h.get('database_fallback')} super_admin={h.get('super_admin_exists')}")
 
+    # 1b. security headers + asset cache busting on the app shell
+    r = c.get("/app")
+    hdr = r.headers
+    bust = "/static/js/app.js?v=" in r.text
+    sec = (hdr.get("x-content-type-options") == "nosniff"
+           and hdr.get("x-frame-options") == "SAMEORIGIN"
+           and hdr.get("referrer-policy") == "strict-origin-when-cross-origin"
+           and "max-age=" in (hdr.get("strict-transport-security") or ""))
+    step("headers_and_busting", r.status_code == 200 and sec and bust,
+         f"status={r.status_code} nosniff={hdr.get('x-content-type-options')} "
+         f"frame={hdr.get('x-frame-options')} referrer={hdr.get('referrer-policy')} "
+         f"hsts={'yes' if hdr.get('strict-transport-security') else 'no'} "
+         f"cache_busted={bust}")
+
     # 0. optional super-admin session for /api/admin/diagnostics on failures
     if SA_EMAIL and SA_PASSWORD:
         r = c.post("/api/auth/login",
