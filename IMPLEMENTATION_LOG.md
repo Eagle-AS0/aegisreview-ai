@@ -1,0 +1,67 @@
+# Implementation Log
+
+Chronological record of engineering iterations. Findings/evidence detail:
+`PROJECT_AUDIT.md`. Test evidence: `TEST_REPORT.md`.
+
+## 2026-12-27 — Emergency: Vercel `buildCommand` 256-char schema failure
+
+**Symptoms:** deployments of `7985084` and merge `18027aa`
+(branch `arena/38483fe4-aegisreview-ai`) rejected:
+`vercel.json schema validation failed: buildCommand should NOT be longer
+than 256 characters`.
+
+**Root cause (verified via GitHub API contents at each ref):** both parents
+of `18027aa` (`7985084`, `dd9df7f`) already contained a **497-char**
+`buildCommand` — the copy chain plus an inline cache-busting `sed` loop
+(`for f in public/*.html; do ... sed ?v=$SHA ...`). `7985084` itself didn't
+touch `vercel.json` (workflows/docs only), so its deployment failed on the
+inherited file; the merge `18027aa` inherited it again. No generator
+script or workflow writes `vercel.json` (grepped `scripts/`, `.github/`,
+`aegis/`); there is exactly one `vercel.json` (repo root), no
+`package.json`/lockfiles (Python project), no `vercel.toml/.ts`.
+
+**Why the previous repair didn't resolve it:** the fix was implemented and
+verified in a *different* Arena branch's working tree
+(`arena/f62f434b-aegisreview-ai`) but never committed/pushed, so the
+failing branch's deployments were byte-identical. Lesson recorded:
+**verify the committed file, and land fixes on the branch that deploys.**
+
+**Fix:**
+- Moved the entire build (stage `aegis/static` → `public/`, copy the three
+  shells, stamp `?v=${VERCEL_GIT_COMMIT_SHA}` onto `/static` asset URLs in
+  the staged HTML) into `scripts/vercel_build.sh` — byte-for-byte the
+  18027aa logic, `if [ -f ]`-guarded.
+- `vercel.json`: `"buildCommand": "bash scripts/vercel_build.sh"`
+  (28 chars) — all other config preserved (framework/install/output pins,
+  `regions`, `functions`, headers). Header alignment with the 18027aa
+  smoke expectations: `X-Frame-Options: SAMEORIGIN` + `Strict-Transport-
+  Security` added in both `vercel.json` and the API middleware.
+- `.vercelignore`: removed `scripts` exclusion (the build script must
+  ship), kept `scripts/loadtest|perf` excluded.
+- `scripts/prod_smoke.py`: ported the 1b headers-and-busting step.
+- Regression tests: `len(buildCommand) <= 256`, script staging+stamping
+  (incl. idempotent re-run), vercelignore must not exclude `scripts/`.
+
+**Verification:** production build executed (`BUILD_OK`, 11 stamped refs in
+`public/app.html`); full backend suite 497 passed; jsdom harnesses passed
+(app E2E 23, onboarding 47, UI-23, console clean); live local server checks
+(headers, routes, ZIP-slip, CI gate). Vercel CLI 69.10.0 installed but
+cannot reach `api.vercel.com` from this sandbox, and the connector token
+cannot read projects — **preview/production deployment of this fix is NOT
+yet verified**; first green build must be confirmed in the dashboard /
+`prod-smoke` workflow after merge (see `ENGINEERING_BACKLOG.md` P0).
+
+## 2026-12-27 — Iteration 2: Vercel project configuration
+
+Pinned `framework: fastapi`, `installCommand`, `outputDirectory` in
+`vercel.json` (override dashboard drift); split static cache rules
+(JS/CSS `must-revalidate`, images long-cache; PR-005); added
+`.vercelignore` and `.github/dependabot.yml`. Detail: `PROJECT_AUDIT.md` #15–18.
+
+## 2026-12-27 — Iteration 1: security hardening audit
+
+Bounded ZIP extraction + capped uploads + shared extractor, CI-gate and
+snippet rate limits, Redis fixed-window TTL fix, login timing parity +
+failure clearing, security headers, same-origin CORS default, workflow
+secrets-via-inputs removal, `pyproject.toml` sync, duplicate OpenAPI
+operationId fix. Detail: `PROJECT_AUDIT.md` #1–14. Suite then: 493 passed.

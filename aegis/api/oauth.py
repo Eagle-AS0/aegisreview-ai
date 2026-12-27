@@ -482,7 +482,11 @@ def oauth_start(provider: str, request: Request):
     return resp
 
 
-@router.api_route("/oauth/{provider}/callback", methods=["GET", "POST"])
+# Two registrations of one handler (providers redirect with GET, Apple
+# form_posts with POST). Explicit per-method operation_ids keep the OpenAPI
+# schema free of duplicate operationId warnings.
+@router.get("/oauth/{provider}/callback", operation_id="oauth_callback_get")
+@router.post("/oauth/{provider}/callback", operation_id="oauth_callback_post")
 async def oauth_callback(provider: str, request: Request):
     if provider not in PROVIDERS:
         raise HTTPException(404, "Unknown provider.")

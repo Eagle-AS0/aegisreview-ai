@@ -46,15 +46,17 @@ jobs:
 
       - name: Commit results to the requested branch
         if: ${{ always() && inputs.commit_to_branch != '' }}
+        env:
+          COMMIT_BRANCH: ${{ inputs.commit_to_branch }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin "${{ inputs.commit_to_branch }}"
-          git checkout "${{ inputs.commit_to_branch }}"
+          git fetch origin "$COMMIT_BRANCH"
+          git checkout "$COMMIT_BRANCH"
           git add results/
           if git diff --cached --quiet; then
             echo "No result changes to commit."
           else
             git commit -m "prod-smoke: verified live deployment ($(date -u +%Y-%m-%dT%H:%MZ))"
-            git push origin "${{ inputs.commit_to_branch }}"
+            git push origin "$COMMIT_BRANCH"
           fi

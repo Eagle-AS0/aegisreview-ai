@@ -31,14 +31,30 @@ def hit(bucket: str, key: str, limit: int, window_s: float) -> bool:
     if r is not None:
         name = redis_client.key(f"rl:{bucket}:{key}")
         try:
-            pipe = r.pipeline(transaction=True)
-            pipe.incr(name)
-            pipe.expire(name, max(1, int(window_s)))
-            count = pipe.execute()[0]
-            return int(count) <= limit
+            count = int(r.incr(name))
+            if count == 1:
+                # Arm the expiry only when the window opens. Re-arming it on
+                # every hit would turn the fixed window into a sliding one:
+                # a caller making one call per window would accumulate counts
+                # forever and never reset.
+                r.expire(name, max(1, int(window_s)))
+            return count <= limit
         except Exception:  # noqa: BLE001 — fall through to memory
             pass
     return _mem_hit(bucket, key, limit, window_s)
+
+
+def clear(bucket: str, key: str) -> None:
+    """Forget all hits for (bucket, key) — e.g. a successful sign-in clears
+    that account's recorded failures instead of leaving them to expire."""
+    r = redis_client.client()
+    if r is not None:
+        try:
+            r.delete(redis_client.key(f"rl:{bucket}:{key}"))
+        except Exception:  # noqa: BLE001 — best effort, memory cleared below
+            pass
+    with _mem_lock:
+        _mem.pop(f"{bucket}:{key}", None)
 
 
 def current(bucket: str, key: str, window_s: float) -> int:

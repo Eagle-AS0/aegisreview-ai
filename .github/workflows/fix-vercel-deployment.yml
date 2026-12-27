@@ -8,31 +8,7 @@ name: Fix Vercel deployment (restore production)
 
 on:
   workflow_dispatch:
-    inputs:
-      vercel_token:
-        description: "Optional fallback token (prefer the VERCEL_TOKEN repository secret). Visible only to repo admins in the run event — rotate after use."
-        required: false
-        default: ""
-      super_admin_email:
-        description: "Optional fallback bootstrap email (prefer the repository secret)."
-        required: false
-        default: ""
-      super_admin_password:
-        description: "Optional fallback bootstrap password (prefer the repository secret)."
-        required: false
-        default: ""
-      super_admin_name:
-        description: "Optional fallback bootstrap display name (prefer the repository secret)."
-        required: false
-        default: ""
-      google_client_id:
-        description: "Optional Google OAuth Client ID (enables Google Identity Services sign-in). Prefer the Vercel dashboard."
-        required: false
-        default: ""
-      google_client_secret:
-        description: "Optional Google Client Secret (redirect flow only). Prefer the Vercel dashboard; rotate if it transited chat."
-        required: false
-        default: ""
+    inputs: {}
 
 permissions:
   contents: read
@@ -41,19 +17,19 @@ jobs:
   fix:
     runs-on: ubuntu-latest
     env:
-      VERCEL_TOKEN: ${{ inputs.vercel_token || secrets.VERCEL_TOKEN }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       TEAM_SLUG: amansaiyeddev-3325
-      SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL || inputs.super_admin_email }}
-      SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD || inputs.super_admin_password }}
-      SUPER_ADMIN_NAME: ${{ secrets.SUPER_ADMIN_NAME || inputs.super_admin_name }}
-      GOOGLE_CLIENT_ID_IN: ${{ secrets.GOOGLE_CLIENT_ID || inputs.google_client_id }}
-      GOOGLE_CLIENT_SECRET_IN: ${{ secrets.GOOGLE_CLIENT_SECRET || inputs.google_client_secret }}
+      SUPER_ADMIN_EMAIL: ${{ secrets.SUPER_ADMIN_EMAIL }}
+      SUPER_ADMIN_PASSWORD: ${{ secrets.SUPER_ADMIN_PASSWORD }}
+      SUPER_ADMIN_NAME: ${{ secrets.SUPER_ADMIN_NAME }}
+      GOOGLE_CLIENT_ID_IN: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET_IN: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       VERCEL_API: https://api.vercel.com
     steps:
       - name: Resolve scope (team or personal) and project
         run: |
           if [ -z "$VERCEL_TOKEN" ]; then
-            echo "::error::No token: set the VERCEL_TOKEN repository secret or pass the vercel_token input."; exit 1
+            echo "::error::No token: set the VERCEL_TOKEN repository secret."; exit 1
           fi
           SCOPE=""
           if [ -n "$TEAM_SLUG" ]; then

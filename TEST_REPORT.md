@@ -1,0 +1,35 @@
+# Test Report
+
+Latest full validation run: **2026-12-27 (emergency deployment-recovery
+iteration)**. Environment: Python 3.11 venv (`requirements-dev.txt`),
+Node 22, SQLite test DB unless noted. Sandbox network is restricted to
+GitHub/PyPI/npm — anything needing `api.vercel.com` or Google Fonts is
+marked accordingly.
+
+| Suite / check | Command | Result |
+|---|---|---|
+| Backend (full) | `pytest tests -q` | **497 passed**, 1 upstream warning (Starlette TestClient deprecation) |
+| Hardening subset | `pytest tests/test_security_hardening.py` | **18 passed** — ZIP containment/caps/symlink, capped reads, CI-gate budget, Redis TTL, login clearing + timing path, headers, CORS default, OpenAPI ids, Vercel pins, **buildCommand ≤256**, build-script staging/stamping, cache rules, vercelignore |
+| Vercel config | JSON parse + length asserts | `buildCommand` 28 chars, `installCommand` 31 chars — within the 256-char schema limit (regression: 497 at `18027aa`-era commits) |
+| Vercel CLI | `vercel build` (CLI 69.10.0, scratch copy) | **Blocked by sandbox**: `Couldn't reach api.vercel.com` before validation — CLI schema validation of the fixed file is **not** evidenced here; use dashboard/prod-smoke after deploy |
+| Production build | `bash scripts/vercel_build.sh` | **BUILD_OK** — `public/` staged, `?v=<sha>` stamped (11 refs in `app.html`); idempotent on re-run (unit-tested) |
+| Frontend syntax | `node --check aegis/static/js/*.js` | Clean |
+| Frontend jsdom harness | `tests/ui/assert_app_e2e.js` (seeded local server) | **23 passed, 0 failed** |
+| Frontend onboarding | `tests/ui/assert_onboarding.js` | **47 passed, 0 failed** |
+| Frontend UI-23 | `tests/ui/assert_ui23.js` | **All checks passed** |
+| Frontend console | `tests/ui/console_check.js` | **No console/jsdom errors** on public pages |
+| Live server smoke (local) | curl vs uvicorn (SQLite) | `/api/health` 200 with nosniff/SAMEORIGIN/HSTS/Referrer/CSP; `/`, `/app`, `/demo`, `/admin` 200; ZIP upload 1 file scanned, slip entry blocked+reported; CI gate vuln→409, clean→200 |
+| Supabase (production, read-only) | connector health + schema queries | db/rest/auth `ACTIVE_HEALTHY`; 29 public tables, RLS enabled on all; applied migrations match `supabase/migrations/` |
+| Production site | `GET https://aegisreview-ai.vercel.app/api/health` | `status ok`, v2.6.0, PostgreSQL pooler, no fallback (pre-fix build — this branch not yet merged) |
+| Lint | `ruff check aegis tests api` | Clean |
+
+**Coverage notes / gaps**
+
+- The failing commits' 497-char command was reproduced from the GitHub API
+  (`contents/vercel.json?ref=…`) and measured directly — root-cause
+  evidence, not inference.
+- Docker/Terraform/Kubernetes CI jobs were not run (no Docker/Terraform in
+  sandbox); they remain CI-only.
+- Playwright screenshot capture not run (no Chrome in sandbox).
+- **Deployment of this fix is unverified** until a Vercel build of this
+  branch (preview) or `main` (production) succeeds — see backlog P0.

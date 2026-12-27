@@ -1,0 +1,51 @@
+# Known Limitations
+
+Current, honest boundaries of the system (updated 2026-12-27). Design
+detail: `docs/`; audit trail: `PROJECT_AUDIT.md`.
+
+## Deployment
+
+- **The `buildCommand` fix is not yet deployed.** It is committed on
+  `arena/f62f434b-aegisreview-ai`; branches still carrying the 497-char
+  inline command (`arena/38483fe4-aegisreview-ai` @ `7985084`/`18027aa`)
+  will keep failing Vercel schema validation until they merge it.
+- **Vercel dashboard state is unverified from this environment** — the
+  connector token cannot read projects (scope denied) and the sandbox
+  cannot reach `api.vercel.com`. Root directory, env-var presence, SSO and
+  domain bindings must be confirmed in the dashboard. Repo-pinned
+  `vercel.json` (framework/install/output/regions/functions/headers)
+  overrides the risky settings, but env vars and domains are dashboard-only.
+- Production runs **without Redis**: rate limits are per-process memory
+  counters (serverless instances multiply effective budgets) and background
+  scan jobs run inline within the 300 s function limit.
+- Production DB identity has an open owner decision (PR-009 in
+  `docs/PRODUCTION_RECOVERY_TRACKER.md`): which Supabase project prod
+  should use. Schema drift is reconciled at boot regardless.
+
+## Security model boundaries
+
+- Authorization is enforced in the FastAPI layer; Supabase RLS is
+  deny-by-default defense-in-depth (enabled on all 29 tables, only four
+  restrictive SELECT policies), but the app's DB role is not row-level
+  constrained (`FORCE RLS` off) — least-privilege of that role is assumed,
+  not verified.
+- Access tokens live in `localStorage`/`sessionStorage` (XSS ⇒ theft);
+  a strict CSP is pending the inline-script extraction (see backlog).
+- `X-Frame-Options: SAMEORIGIN` is sent alongside CSP
+  `frame-ancestors 'none'`; browsers enforcing CSP apply the stricter rule.
+- bcrypt truncates passwords at 72 bytes (documented in code; UI does not
+  yet surface a byte ceiling).
+- Rate limiting keys on `request.client.host`; behind the Vercel proxy
+  this may not be the true client IP (backlog P1 #5).
+
+## Platform & tooling
+
+- Scanner output is deterministic rules only; AI suggestions are BYOK,
+  labelled unverified, and never merged into deterministic verdicts.
+- ZIP guard notes (`skipped_files`) are returned on the immediate upload
+  response only; they are not persisted for later detail views.
+- A malformed `DATABASE_URL` boots the app on a SQLite fallback (reported
+  in `/api/health` as `database_fallback=true`) rather than fail-fast.
+- Docker/Kubernetes/Terraform deployment paths exist in `deploy/` but are
+  not the production path and are CI-validated only (manifests/format),
+  not exercised live from this environment.

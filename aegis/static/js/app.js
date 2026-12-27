@@ -3278,7 +3278,7 @@ def restore():
           <div class="panel-head"><h3>${UI.icon('lock', 15)} Profile</h3></div>
           <div class="panel-body">
             <div class="avatar-row">
-              <div class="avatar-preview" id="avatar-preview">${me.avatar ? `<img src="${me.avatar}" alt="avatar">` : (me.full_name || 'U').slice(0, 1).toUpperCase()}</div>
+              <div class="avatar-preview" id="avatar-preview">${me.avatar ? `<img src="${UI.esc(me.avatar)}" alt="avatar">` : UI.esc((me.full_name || 'U').slice(0, 1).toUpperCase())}</div>
               <div class="field" style="flex:1">
                 <label for="pr-avatar">Profile picture <span class="opt">optional, ≤256 KB image</span></label>
                 <input id="pr-avatar" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
@@ -3391,7 +3391,7 @@ def restore():
       const rd = new FileReader();
       rd.onload = () => {
         const url = String(rd.result);
-        host.querySelector('#avatar-preview').innerHTML = `<img src="${url}" alt="avatar">`;
+        host.querySelector('#avatar-preview').innerHTML = `<img src="${UI.esc(url)}" alt="avatar">`;
         avInput.dataset.dataurl = url;
       };
       rd.readAsDataURL(f);
@@ -3424,7 +3424,7 @@ def restore():
         if (u) {
           document.getElementById('user-name').textContent = u.full_name;
           const av = document.getElementById('user-avatar');
-          if (u.avatar) av.innerHTML = `<img src="${u.avatar}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`;
+          if (u.avatar) av.innerHTML = `<img src="${UI.esc(u.avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`;
           else av.textContent = (u.full_name || 'U').slice(0, 1).toUpperCase();
         }
       } catch (e) { UI.toast(e.message, 'err'); }

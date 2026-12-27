@@ -91,6 +91,12 @@ Last updated: 2026-12-26T18:40Z (post-repair verification pass).
   may serve the previous bundle for up to 1 h (SWR up to 24 h). Deploy
   verification therefore uses `/api/health` fields (never cached) and hard
   refreshes. **VERIFIED (accepted).**
+- **Update (audit iteration 2):** the blanket rule is replaced — JS/CSS now
+  get `max-age=0, must-revalidate` (unhashed filenames; revalidation is a
+  cheap CDN 304) and only images keep the 1 h+SWR cache. Mitigation is in
+  repo config (`vercel.json`, covered by `tests/test_security_hardening.py`);
+  production verification still requires a deploy + `curl -I` on
+  `/static/js/app.js`.
 
 ### PR-006 / PR-007 — Smoke pipeline fixes
 - #59: report step now `POST /api/scans/{id}/reports {"format": ...}`.
