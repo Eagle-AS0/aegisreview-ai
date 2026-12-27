@@ -150,10 +150,57 @@ def permissions_for_role(role_value: str) -> set[str]:
     return set(ROLE_PERMISSIONS.get(role_value, []))
 
 
-def user_permissions(user: "User | None") -> set[str]:
-    """Effective permission set for a user (Super Admin always has all)."""
+# Granular developer permission catalog: exactly the DEVELOPER role
+# defaults. Developer approval / permission-management endpoints validate
+# selections against this set; per-user overrides layer on top of it.
+DEVELOPER_PERMISSIONS: list[str] = list(ROLE_PERMISSIONS[UserRole.DEVELOPER.value])
+
+
+def _apply_permission_overrides(base: set[str], overrides) -> set[str]:
+    """Apply grant/revoke override rows (objects with .permission/.effect)."""
+    out = set(base)
+    for row in overrides or []:
+        if row.effect == "grant":
+            out.add(row.permission)
+        elif row.effect == "revoke":
+            out.discard(row.permission)
+    return out
+
+
+def effective_permissions(db, user: "User | None") -> set[str]:
+    """Effective permission set for a user, with a live session.
+
+    Role defaults, adjusted for Developers by (a) suspension — a suspended
+    developer drops to plain-USER permissions (their own AI config and own
+    review requests keep working; every developer-restricted capability is
+    denied) — and (b) per-user grant/revoke override rows written by Super
+    Admin approval/permission management. Super Admin always holds all.
+    """
     if user is None:
         return set()
+    role_value = user.role.value if hasattr(user.role, "value") else str(user.role)
+    if role_value == UserRole.SUPER_ADMIN.value:
+        return set(ALL_PERMISSIONS)
+    base = permissions_for_role(role_value)
+    if db is None or role_value != UserRole.DEVELOPER.value:
+        return base
+    req = db.query(DeveloperRequest).filter_by(user_id=user.id).first()
+    if req is not None and req.status == "suspended":
+        return permissions_for_role(UserRole.USER.value)
+    rows = db.query(UserPermission).filter_by(user_id=user.id).all()
+    return _apply_permission_overrides(base, rows)
+
+
+def user_permissions(user: "User | None", db=None) -> set[str]:
+    """Effective permission set for a user (Super Admin always has all).
+
+    Without a session this is the role-default set (back-compat for pure
+    callers/tests); pass ``db`` for developer overrides/suspension.
+    """
+    if user is None:
+        return set()
+    if db is not None:
+        return effective_permissions(db, user)
     role_value = user.role.value if hasattr(user.role, "value") else str(user.role)
     if role_value == UserRole.SUPER_ADMIN.value:
         return set(ALL_PERMISSIONS)
@@ -257,6 +304,34 @@ class User(Base):
             return None
         return req.status if req is not None else None
 
+    permission_overrides = relationship(
+        "UserPermission", back_populates="user", foreign_keys="UserPermission.user_id",
+        cascade="all, delete-orphan",
+    )
+
+    @property
+    def permissions(self) -> list[str]:
+        """Effective permissions for serialization (UserOut.permissions).
+
+        Relationship-based twin of ``effective_permissions``: role defaults
+        ± per-user overrides, with a suspended developer reduced to
+        plain-user permissions. Falls back to role defaults when detached
+        from a session (e.g. serialized right after an OAuth exchange).
+        """
+        role_value = self.role.value if hasattr(self.role, "value") else str(self.role)
+        if role_value == UserRole.SUPER_ADMIN.value:
+            return sorted(ALL_PERMISSIONS)
+        base = permissions_for_role(role_value)
+        try:
+            if role_value == UserRole.DEVELOPER.value:
+                req = self.developer_request
+                if req is not None and req.status == "suspended":
+                    return sorted(permissions_for_role(UserRole.USER.value))
+                base = _apply_permission_overrides(base, self.permission_overrides)
+        except DetachedInstanceError:
+            pass
+        return sorted(base)
+
     projects = relationship(
         "Project", back_populates="owner", foreign_keys="Project.owner_id",
         cascade="all, delete-orphan",
@@ -296,7 +371,9 @@ class DeveloperRequest(Base):
     created as a plain user and this application row records the pending
     request. Only a Super Admin approval moves the user to DEVELOPER.
     Lifecycle: pending → approved | rejected | info_required
-    (rejected / info_required may be edited + resubmitted → pending).
+    (rejected / info_required may be edited + resubmitted → pending);
+    approved ↔ suspended (Super Admin suspend/reactivate); approved or
+    suspended → revoked (role withdrawn; the user may re-apply → pending).
     """
 
     __tablename__ = "developer_requests"
@@ -306,6 +383,10 @@ class DeveloperRequest(Base):
         String(32), ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True
     )
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    # JSON-encoded list of catalog permissions the applicant asked for
+    # (null = no preference → the DEVELOPER role defaults). The approving
+    # Super Admin may grant any subset at approval time.
+    requested_permissions: Mapped[str | None] = mapped_column(Text, nullable=True)
     # reviewer note — rejection reason or the additional information asked for
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     # ondelete SET NULL: deleting a reviewer must not orphan the application
@@ -319,6 +400,60 @@ class DeveloperRequest(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     user = relationship("User", back_populates="developer_request", foreign_keys=[user_id])
+
+
+class UserPermission(Base):
+    """Per-user granular permission override (one grant or revoke per row).
+
+    Role defaults come from ROLE_PERMISSIONS; a row here is one explicit
+    adjustment for one user, written ONLY by Super Admin developer
+    management endpoints (approve / assign / revoke) — never from client
+    input. The effective set is ``effective_permissions(db, user)``.
+    """
+
+    __tablename__ = "user_permissions"
+    __table_args__ = (UniqueConstraint("user_id", "permission", name="uq_user_permission"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    permission: Mapped[str] = mapped_column(String(64), index=True)
+    effect: Mapped[str] = mapped_column(String(10))  # grant | revoke
+    granted_by_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    user = relationship("User", back_populates="permission_overrides", foreign_keys=[user_id])
+
+
+class DeveloperApprovalEvent(Base):
+    """Append-only audit trail of developer-application lifecycle actions.
+
+    One row per submitted / approved / rejected / info_required /
+    suspended / reactivated / permissions_updated / revoked / resubmitted
+    transition, with the acting admin (or the applicant) and the reason /
+    permission selection where applicable. Complements system_logs (which
+    carries the free-text action log) with a request-scoped history.
+    """
+
+    __tablename__ = "developer_approval_events"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    request_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("developer_requests.id", ondelete="CASCADE"), index=True
+    )
+    actor_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    details: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON object
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True)
 
 
 class PasswordResetToken(Base):

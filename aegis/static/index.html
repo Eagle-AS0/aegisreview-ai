@@ -82,6 +82,20 @@
           <div class="field"><label for="auth-intro">Short professional introduction <span class="opt">optional</span></label>
             <textarea id="auth-intro" maxlength="2000" style="min-height:70px"
               placeholder="One or two lines — only claim skills you actually have."></textarea></div>
+          <div class="field"><label>Developer permissions I am requesting <span class="opt">optional — a Super Admin confirms the final set</span></label>
+<div id="auth-dev-perms" style="display:grid;grid-template-columns:1fr 1fr;gap:2px 14px">
+              <label><input type="checkbox" name="reqperm" value="projects.read"> View assigned projects</label>
+              <label><input type="checkbox" name="reqperm" value="projects.manage"> Manage assigned projects</label>
+              <label><input type="checkbox" name="reqperm" value="scans.read"> View assigned scans</label>
+              <label><input type="checkbox" name="reqperm" value="scans.manage"> Run scans on assigned projects</label>
+              <label><input type="checkbox" name="reqperm" value="reports.read"> View reports</label>
+              <label><input type="checkbox" name="reqperm" value="tickets.ai_support"> Assigned support requests</label>
+              <label><input type="checkbox" name="reqperm" value="ai.diagnostics.read"> AI diagnostics (sanitized)</label>
+              <label><input type="checkbox" name="reqperm" value="ai.config.own"> Own AI configuration</label>
+              <label><input type="checkbox" name="reqperm" value="reviews.perform"> Review security findings</label>
+              <label><input type="checkbox" name="reqperm" value="reviews.request.own"> Request reviews of own scans</label>
+            </div>
+          </div>
           <div class="hint">Your application is <b>pending</b> until the Super Admin approves it. Until then your account works as a normal User — you can scan your own projects right away.</div>
         </div>
       </div>

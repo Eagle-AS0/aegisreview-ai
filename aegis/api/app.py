@@ -52,6 +52,10 @@ from ..db import (
     SystemLog,
     SystemNotification,
     DeveloperRequest,
+    DeveloperApprovalEvent,
+    UserPermission,
+    DEVELOPER_PERMISSIONS,
+    effective_permissions,
     UserIdentity,
     SupportTicket,
     FindingVerification,
@@ -116,6 +120,9 @@ from .schemas import (
     DeveloperProfileIn,
     OnboardingIn,
     ReviewNoteIn,
+    ApproveDeveloperIn,
+    DeveloperPermissionsIn,
+    SuspendDeveloperIn,
     UnlinkIdentityIn,
     TicketMessageOut,
     HealthScoreOut,
@@ -683,7 +690,15 @@ def register(payload: RegisterIn, db: Db, request: Request):
                + (" + developer application (pending)" if developer_pending else ""),
                request)
     if developer_pending:
-        db.add(DeveloperRequest(user=user, status="pending"))  # FK via relationship
+        req = DeveloperRequest(
+            user=user, status="pending",
+            requested_permissions=_encode_requested_permissions(dev.requested_permissions))
+        db.add(req)
+        _record_developer_event(db, req, user.id, "submitted",
+                                details={"requested_permissions": _parse_requested_permissions(req)})
+        notify(db, user.id, "Developer request submitted",
+               "Your developer access request is awaiting Super Admin approval. "
+               "Developer permissions stay locked until then.")
     db.commit()
     db.refresh(user)
     if verify_required:
@@ -855,10 +870,26 @@ def complete_onboarding(payload: OnboardingIn, db: Db, user: CurrentUser, reques
         if avatar and not _valid_avatar(avatar):
             raise HTTPException(422, "Avatar must be a data:image/… URL under 256 KB.")
         user.avatar = avatar or None
-    if payload.account_type == "developer":
+    if payload.account_type == "developer" and user.role == UserRole.USER:
         existing = db.query(DeveloperRequest).filter_by(user_id=user.id).first()
-        if existing is None and user.role == UserRole.USER:
-            db.add(DeveloperRequest(user_id=user.id, status="pending"))
+        if existing is None or existing.status == "revoked":
+            requested = _encode_requested_permissions(payload.requested_permissions)
+            if existing is None:
+                existing = DeveloperRequest(
+                    user_id=user.id, status="pending", requested_permissions=requested)
+                db.add(existing)
+            else:  # a revoked application may be submitted afresh
+                existing.status = "pending"
+                existing.note = None
+                existing.reviewed_by_id = None
+                existing.reviewed_at = None
+                existing.requested_permissions = requested
+            _record_developer_event(
+                db, existing, user.id, "submitted",
+                details={"requested_permissions": _parse_requested_permissions(existing)})
+            notify(db, user.id, "Developer request submitted",
+                   "Your developer access request is awaiting Super Admin approval. "
+                   "Developer permissions stay locked until then.")
             log_action(db, user, "developer.request_created",
                        f"Developer application submitted by {user.email} (onboarding)", request)
     user.onboarding_completed = True
@@ -934,12 +965,18 @@ def unlink_identity(payload: UnlinkIdentityIn, db: Db, user: CurrentUser, reques
 def get_developer_request(db: Db, user: CurrentUser):
     """The caller's own developer application (§17-C/D status display)."""
     req = db.query(DeveloperRequest).filter_by(user_id=user.id).first()
+    base = {"status": None, "note": None, "created_at": None, "reviewed_at": None,
+            "can_resubmit": False, "requested_permissions": None,
+            "effective_permissions": sorted(effective_permissions(db, user))}
     if req is None:
-        return {"status": None, "note": None, "created_at": None,
-                "reviewed_at": None, "can_resubmit": False}
-    return {"status": req.status, "note": req.note, "created_at": req.created_at,
-            "reviewed_at": req.reviewed_at,
-            "can_resubmit": req.status in ("rejected", "info_required")}
+        return base
+    base.update({
+        "status": req.status, "note": req.note, "created_at": req.created_at,
+        "reviewed_at": req.reviewed_at,
+        "can_resubmit": req.status in ("rejected", "info_required"),
+        "requested_permissions": _parse_requested_permissions(req),
+    })
+    return base
 
 
 @app.post("/api/auth/developer-request", tags=["auth"])
@@ -950,7 +987,8 @@ def create_developer_request(payload: DeveloperProfileIn, db: Db, user: CurrentU
     account does not apply for itself."""
     if user.role != UserRole.USER:
         raise HTTPException(409, "This account already holds a staff or developer role.")
-    if db.query(DeveloperRequest).filter_by(user_id=user.id).first():
+    existing = db.query(DeveloperRequest).filter_by(user_id=user.id).first()
+    if existing is not None and existing.status != "revoked":
         raise HTTPException(409, "An application is already on file — check its status.")
     for name in ("headline", "skills", "expertise", "portfolio_url", "linkedin_url"):
         value = getattr(payload, name)
@@ -959,7 +997,23 @@ def create_developer_request(payload: DeveloperProfileIn, db: Db, user: CurrentU
     if payload.introduction:
         user.bio = payload.introduction.strip()[:2000]
     user.experience_level = payload.experience_level
-    db.add(DeveloperRequest(user_id=user.id, status="pending"))
+    requested = _encode_requested_permissions(payload.requested_permissions)
+    if existing is None:
+        existing = DeveloperRequest(user_id=user.id, status="pending",
+                                    requested_permissions=requested)
+        db.add(existing)
+    else:  # a revoked application may be submitted afresh
+        existing.status = "pending"
+        existing.note = None
+        existing.reviewed_by_id = None
+        existing.reviewed_at = None
+        existing.requested_permissions = requested
+    _record_developer_event(
+        db, existing, user.id, "submitted",
+        details={"requested_permissions": _parse_requested_permissions(existing)})
+    notify(db, user.id, "Developer request submitted",
+           "Your developer access request is awaiting Super Admin approval. "
+           "Developer permissions stay locked until then.")
     log_action(db, user, "developer.request_created",
                f"Developer application submitted by {user.email}", request)
     db.commit()
@@ -980,6 +1034,7 @@ def resubmit_developer_request(db: Db, user: CurrentUser, request: Request):
     req.note = None
     req.reviewed_by_id = None
     req.reviewed_at = None
+    _record_developer_event(db, req, user.id, "resubmitted")
     log_action(db, user, "developer.request_resubmitted",
                f"Developer application resubmitted by {user.email}", request)
     db.commit()
@@ -1027,37 +1082,203 @@ def admin_list_developer_requests(db: Db, _: SuperAdminUser):
         out.append({
             "id": req.id, "status": req.status, "note": req.note,
             "created_at": req.created_at, "reviewed_at": req.reviewed_at,
+            "requested_permissions": _parse_requested_permissions(req),
+            "effective_permissions": sorted(effective_permissions(db, u)),
             "user": {
                 "id": u.id, "email": u.email, "full_name": u.full_name,
                 "headline": u.headline, "skills": u.skills, "expertise": u.expertise,
                 "experience_level": u.experience_level, "portfolio_url": u.portfolio_url,
                 "linkedin_url": u.linkedin_url, "bio": u.bio,
-                "role": u.role.value,
+                "role": u.role.value, "is_active": u.is_active,
+                "created_at": u.created_at,
             },
         })
     return out
 
 
-def _review_developer_request(db: Session, admin: User, request: Request,
-                              request_id: str, action: str, note: str | None):
-    if action not in ("approve", "reject", "info-required"):
-        raise HTTPException(422, "Unknown review action.")
+@app.get("/api/admin/developer-requests/summary", tags=["admin"])
+def admin_developer_requests_summary(db: Db, _: SuperAdminUser):
+    """Counts for the Developer Management dashboard cards."""
+    def _count(status: str) -> int:
+        return db.query(DeveloperRequest).filter_by(status=status).count()
+
+    return {
+        "total_developers": db.query(User).filter(User.role == UserRole.DEVELOPER).count(),
+        "pending_requests": _count("pending"),
+        "approved_developers": _count("approved"),
+        "rejected_requests": _count("rejected"),
+        "suspended_developers": _count("suspended"),
+        "info_required_requests": _count("info_required"),
+        "revoked_requests": _count("revoked"),
+    }
+
+
+@app.get("/api/admin/developer-requests/{request_id}", tags=["admin"])
+def admin_get_developer_request(request_id: str, db: Db, _: SuperAdminUser):
+    """One application: profile, requested/effective permissions, history."""
+    req = _get_developer_request_or_404(db, request_id)
+    u = req.user
+    reviewer = db.get(User, req.reviewed_by_id) if req.reviewed_by_id else None
+    events = (db.query(DeveloperApprovalEvent)
+              .filter_by(request_id=req.id)
+              .order_by(DeveloperApprovalEvent.created_at.desc()).all())
+    history = []
+    for ev in events:
+        actor = db.get(User, ev.actor_id) if ev.actor_id else None
+        try:
+            details = json.loads(ev.details) if ev.details else None
+        except (TypeError, ValueError):
+            details = None
+        history.append({
+            "id": ev.id, "action": ev.action, "reason": ev.reason,
+            "details": details, "created_at": ev.created_at,
+            "actor_id": ev.actor_id,
+            "actor_email": actor.email if actor else None,
+        })
+    return {
+        "id": req.id, "status": req.status, "note": req.note,
+        "created_at": req.created_at, "reviewed_at": req.reviewed_at,
+        "reviewed_by_id": req.reviewed_by_id,
+        "reviewed_by": ({"id": reviewer.id, "email": reviewer.email,
+                         "full_name": reviewer.full_name} if reviewer else None),
+        "requested_permissions": _parse_requested_permissions(req),
+        "effective_permissions": sorted(effective_permissions(db, u)),
+        "user": {
+            "id": u.id, "email": u.email, "full_name": u.full_name,
+            "headline": u.headline, "skills": u.skills, "expertise": u.expertise,
+            "experience_level": u.experience_level, "portfolio_url": u.portfolio_url,
+            "linkedin_url": u.linkedin_url, "bio": u.bio,
+            "role": u.role.value, "is_active": u.is_active,
+            "created_at": u.created_at, "email_verified": u.email_verified,
+        },
+        "history": history,
+    }
+
+
+def _validated_permission_subset(values) -> list[str] | None:
+    """Validate a requested/selected permission list against the catalog.
+
+    None passes through (no preference → role defaults). Unknown names are
+    a 422 — the catalog is server-side truth, never client-asserted.
+    """
+    if values is None:
+        return None
+    unknown = sorted({v for v in values if v not in DEVELOPER_PERMISSIONS})
+    if unknown:
+        raise HTTPException(422, f"Unknown developer permission(s): {', '.join(unknown)}")
+    out: list[str] = []
+    for v in values:
+        if v not in out:
+            out.append(v)
+    return out
+
+
+def _parse_requested_permissions(req) -> list[str] | None:
+    raw = getattr(req, "requested_permissions", None)
+    if not raw:
+        return None
+    try:
+        vals = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(vals, list):
+        return None
+    parsed = [v for v in vals if isinstance(v, str) and v in DEVELOPER_PERMISSIONS]
+    return parsed or None
+
+
+def _encode_requested_permissions(values) -> str | None:
+    validated = _validated_permission_subset(values)
+    return json.dumps(validated) if validated is not None else None
+
+
+def _record_developer_event(db, req, actor_id, action, reason=None, details=None) -> None:
+    # Flush first: a just-created application has no id until INSERT
+    # (Python-side defaults fire at flush), and the event FK needs it.
+    db.flush()
+    db.add(DeveloperApprovalEvent(
+        request_id=req.id, actor_id=actor_id, action=action,
+        reason=((reason or "").strip()[:2000] or None),
+        details=json.dumps(details)[:4000] if details is not None else None))
+
+
+def _apply_developer_permissions(db, user, selected: list[str], actor_id) -> None:
+    """Write grant/revoke override rows so the effective catalog set == selected."""
+    defaults = set(DEVELOPER_PERMISSIONS)
+    want = set(selected)
+    existing = {r.permission: r for r in db.query(UserPermission).filter_by(user_id=user.id).all()}
+    for perm in DEVELOPER_PERMISSIONS:
+        if perm in want and perm not in defaults:
+            desired = "grant"
+        elif perm not in want and perm in defaults:
+            desired = "revoke"
+        else:
+            desired = None
+        row = existing.get(perm)
+        if desired is None:
+            if row is not None:
+                db.delete(row)
+        elif row is None:
+            db.add(UserPermission(user_id=user.id, permission=perm,
+                                  effect=desired, granted_by_id=actor_id))
+        elif row.effect != desired:
+            row.effect = desired
+            row.granted_by_id = actor_id
+
+
+def _get_developer_request_or_404(db, request_id: str) -> DeveloperRequest:
     req = db.get(DeveloperRequest, request_id)
     if req is None:
         raise HTTPException(404, "Developer application not found.")
+    return req
+
+
+def _is_developer_suspended(db, user_id: str) -> bool:
+    req = db.query(DeveloperRequest).filter_by(user_id=user_id).first()
+    return req is not None and req.status == "suspended"
+
+
+def _review_developer_request(db: Session, admin: User, request: Request,
+                              request_id: str, action: str, note: str | None,
+                              permissions: list[str] | None = None):
+    if action not in ("approve", "reject", "info-required"):
+        raise HTTPException(422, "Unknown review action.")
+    req = _get_developer_request_or_404(db, request_id)
     applicant = req.user
+    # Self-review is never allowed, even for a Super Admin: approval state
+    # changes only through a *different* trusted server-side actor.
+    if admin.id == applicant.id:
+        raise HTTPException(403, "You cannot review your own developer application.")
     if action == "approve":
         if applicant.role != UserRole.USER:
             raise HTTPException(409,
                                 "Only a plain user account can be approved as Developer.")
+        selected = (_validated_permission_subset(permissions)
+                    if permissions is not None else list(DEVELOPER_PERMISSIONS))
         applicant.role = UserRole.DEVELOPER
         req.status = "approved"
+        _apply_developer_permissions(db, applicant, selected, admin.id)
+        _record_developer_event(
+            db, req, admin.id, "approved", reason=note,
+            details={"permissions": sorted(effective_permissions(db, applicant))})
+        notify(db, applicant.id, "Developer access approved",
+               "Your developer access has been approved. "
+               "Open your Developer workspace to get started.")
         detail = f"Developer APPROVED: {applicant.email} by {admin.email}"
     elif action == "reject":
         req.status = "rejected"
+        _record_developer_event(db, req, admin.id, "rejected", reason=note)
+        reason_text = (note or "").strip()
+        notify(db, applicant.id, "Developer request not approved",
+               "Your developer access request was not approved."
+               + (f" Reason: {reason_text[:300]}" if reason_text else ""))
         detail = f"Developer REJECTED: {applicant.email} by {admin.email}"
     else:
         req.status = "info_required"
+        _record_developer_event(db, req, admin.id, "info_required", reason=note)
+        notify(db, applicant.id, "More information needed",
+               "A Super Admin needs more detail on your developer application: "
+               f"{(note or '')[:300]}")
         detail = f"Developer application → info required: {applicant.email} by {admin.email}"
     req.note = (note or "").strip()[:2000] or None
     req.reviewed_by_id = admin.id
@@ -1066,13 +1287,19 @@ def _review_developer_request(db: Session, admin: User, request: Request,
     db.commit()
     db.refresh(req)
     return {"id": req.id, "status": req.status, "note": req.note,
-            "user_email": applicant.email, "user_role": applicant.role.value}
+            "user_email": applicant.email, "user_role": applicant.role.value,
+            "requested_permissions": _parse_requested_permissions(req),
+            "permissions": sorted(effective_permissions(db, applicant))}
 
 
 @app.post("/api/admin/developer-requests/{request_id}/approve", tags=["admin"])
-def admin_approve_developer_request(request_id: str, db: Db, admin: SuperAdminUser,
-                                    request: Request):
-    return _review_developer_request(db, admin, request, request_id, "approve", None)
+def admin_approve_developer_request(request_id: str, payload: ApproveDeveloperIn | None = None,
+                                    db: Db = None, admin: SuperAdminUser = None,
+                                    request: Request = None):
+    return _review_developer_request(
+        db, admin, request, request_id, "approve",
+        payload.note if payload else None,
+        permissions=payload.permissions if payload else None)
 
 
 @app.post("/api/admin/developer-requests/{request_id}/reject", tags=["admin"])
@@ -1089,6 +1316,117 @@ def admin_info_required_developer_request(request_id: str, payload: ReviewNoteIn
     return _review_developer_request(db, admin, request, request_id,
                                      "info-required", payload.note)
 
+
+def _developer_action_guard(db, admin, request_id, allowed_statuses, verb,
+                            require_developer_role=False):
+    """Load a developer application and enforce state/self-review guards."""
+    req = _get_developer_request_or_404(db, request_id)
+    applicant = req.user
+    if admin.id == applicant.id:
+        raise HTTPException(403, f"You cannot {verb} your own developer application.")
+    if req.status not in allowed_statuses:
+        raise HTTPException(
+            409, f"Cannot {verb} a developer application in '{req.status}' state.")
+    if require_developer_role and applicant.role != UserRole.DEVELOPER:
+        raise HTTPException(409, "This account no longer holds the Developer role.")
+    return req, applicant
+
+
+def _developer_action_result(db, req, applicant) -> dict:
+    return {"id": req.id, "status": req.status, "note": req.note,
+            "user_email": applicant.email, "user_role": applicant.role.value,
+            "permissions": sorted(effective_permissions(db, applicant))}
+
+
+def _clean_reason(payload) -> str | None:
+    raw = getattr(payload, "reason", None) if payload is not None else None
+    return (raw or "").strip()[:2000] or None
+
+
+@app.post("/api/admin/developer-requests/{request_id}/suspend", tags=["admin"])
+def admin_suspend_developer(request_id: str, payload: SuspendDeveloperIn | None = None,
+                            db: Db = None, admin: SuperAdminUser = None,
+                            request: Request = None):
+    """Temporarily suspend an approved developer (role kept, access denied)."""
+    reason = _clean_reason(payload)
+    req, applicant = _developer_action_guard(
+        db, admin, request_id, ("approved",), "suspend", require_developer_role=True)
+    req.status = "suspended"
+    req.note = reason
+    req.reviewed_by_id = admin.id
+    req.reviewed_at = func.now()
+    _record_developer_event(db, req, admin.id, "suspended", reason=reason)
+    log_action(db, admin, "developer.suspended",
+               f"Developer SUSPENDED: {applicant.email} by {admin.email}", request)
+    notify(db, applicant.id, "Developer access suspended",
+           "Your developer access has been temporarily suspended."
+           + (f" Reason: {reason[:300]}" if reason else ""))
+    db.commit()
+    return _developer_action_result(db, req, applicant)
+
+
+@app.post("/api/admin/developer-requests/{request_id}/reactivate", tags=["admin"])
+def admin_reactivate_developer(request_id: str, db: Db, admin: SuperAdminUser,
+                               request: Request):
+    """Restore a suspended developer's access (role + permissions intact)."""
+    req, applicant = _developer_action_guard(
+        db, admin, request_id, ("suspended",), "reactivate", require_developer_role=True)
+    req.status = "approved"
+    req.note = None
+    req.reviewed_by_id = admin.id
+    req.reviewed_at = func.now()
+    _record_developer_event(db, req, admin.id, "reactivated")
+    log_action(db, admin, "developer.reactivated",
+               f"Developer REACTIVATED: {applicant.email} by {admin.email}", request)
+    notify(db, applicant.id, "Developer access reactivated",
+           "Your developer access has been reactivated.")
+    db.commit()
+    return _developer_action_result(db, req, applicant)
+
+
+@app.post("/api/admin/developer-requests/{request_id}/permissions", tags=["admin"])
+def admin_set_developer_permissions(request_id: str, payload: DeveloperPermissionsIn,
+                                    db: Db, admin: SuperAdminUser, request: Request):
+    """Replace an approved developer's granular permission set."""
+    req, applicant = _developer_action_guard(
+        db, admin, request_id, ("approved",), "change permissions for",
+        require_developer_role=True)
+    selected = _validated_permission_subset(payload.permissions) or []
+    _apply_developer_permissions(db, applicant, selected, admin.id)
+    _record_developer_event(
+        db, req, admin.id, "permissions_updated", reason=_clean_reason(payload),
+        details={"permissions": sorted(effective_permissions(db, applicant))})
+    log_action(db, admin, "developer.permissions_updated",
+               f"Developer permissions updated: {applicant.email} by {admin.email}", request)
+    notify(db, applicant.id, "Developer permissions updated",
+           "Your developer permissions were updated by a Super Admin.")
+    db.commit()
+    return _developer_action_result(db, req, applicant)
+
+
+@app.post("/api/admin/developer-requests/{request_id}/revoke-permissions", tags=["admin"])
+def admin_revoke_developer_permissions(request_id: str,
+                                       payload: SuspendDeveloperIn | None = None,
+                                       db: Db = None, admin: SuperAdminUser = None,
+                                       request: Request = None):
+    """Withdraw developer access entirely (back to plain USER; re-appliable)."""
+    reason = _clean_reason(payload)
+    req, applicant = _developer_action_guard(
+        db, admin, request_id, ("approved", "suspended"), "revoke permissions from")
+    applicant.role = UserRole.USER
+    req.status = "revoked"
+    req.note = reason
+    req.reviewed_by_id = admin.id
+    req.reviewed_at = func.now()
+    db.query(UserPermission).filter_by(user_id=applicant.id).delete()
+    _record_developer_event(db, req, admin.id, "revoked", reason=reason)
+    log_action(db, admin, "developer.permissions_revoked",
+               f"Developer permissions REVOKED: {applicant.email} by {admin.email}", request)
+    notify(db, applicant.id, "Developer access revoked",
+           "Your developer access has been revoked."
+           + (f" Reason: {reason[:300]}" if reason else ""))
+    db.commit()
+    return _developer_action_result(db, req, applicant)
 
 # --------------------------------------------------------------------------- #
 # scanning
@@ -2812,6 +3150,8 @@ def assign_ticket_developer(
     dev = db.get(User, dev_id) if dev_id else None
     if dev is None or dev.role != UserRole.DEVELOPER or not dev.is_active:
         raise HTTPException(400, "Assign to an active developer account")
+    if _is_developer_suspended(db, dev.id):
+        raise HTTPException(400, "Selected developer is suspended")
     t.developer_id = dev.id
     t.assigned_to_id = t.assigned_to_id or user.id
     if t.status != TicketStatus.FORWARDED:
@@ -2833,7 +3173,8 @@ def list_developers_for_assignment(db: Db, _: User = require_permission("tickets
         .order_by(User.full_name.asc())
         .all()
     )
-    return [{"id": u.id, "full_name": u.full_name, "email": u.email} for u in rows]
+    return [{"id": u.id, "full_name": u.full_name, "email": u.email}
+            for u in rows if not _is_developer_suspended(db, u.id)]
 
 
 @app.post("/api/support/ai-tickets/{ticket_id}/resolve", tags=["support"])
@@ -3043,12 +3384,13 @@ def _review_visible_or_404(db: Session, review_id: str, user) -> ReviewRequest:
 
 
 def _active_developers(db: Session) -> list:
-    return (
+    rows = (
         db.query(User)
         .filter(User.role == UserRole.DEVELOPER, User.is_active.is_(True))
         .order_by(User.full_name.asc())
         .all()
     )
+    return [u for u in rows if not _is_developer_suspended(db, u.id)]
 
 
 @app.post("/api/scans/{scan_id}/review-request", response_model=ReviewRequestOut,
@@ -3152,6 +3494,8 @@ def assign_review(
     developer = db.get(User, payload.developer_id)
     if not developer or developer.role != UserRole.DEVELOPER or not developer.is_active:
         raise HTTPException(400, "Selected account is not an active Developer")
+    if _is_developer_suspended(db, developer.id):
+        raise HTTPException(400, "Selected developer is suspended")
     review_service.assign(db, r, developer)
     db.commit()
     db.refresh(r)
@@ -3174,6 +3518,8 @@ def start_review(review_id: str, db: Db, user: CurrentUser):
     r = _review_visible_or_404(db, review_id, user)
     if not review_service.may_perform(r, user):
         raise HTTPException(403, "Only the assigned Developer can work this review")
+    if user.role == UserRole.DEVELOPER and not has_permission(user, "reviews.perform", db):
+        raise HTTPException(403, "Your reviews.perform permission is not active.")
     if r.status not in ("assigned", "under_review"):
         raise HTTPException(409, f"Cannot start a review in the '{r.status}' state")
     r.status = "under_review"
@@ -3195,6 +3541,8 @@ def record_finding_verdict(
     r = _review_visible_or_404(db, review_id, user)
     if not review_service.may_perform(r, user):
         raise HTTPException(403, "Only the assigned Developer can record verdicts")
+    if user.role == UserRole.DEVELOPER and not has_permission(user, "reviews.perform", db):
+        raise HTTPException(403, "Your reviews.perform permission is not active.")
     if r.status in ("completed", "cancelled"):
         raise HTTPException(409, "This review is closed")
     finding = db.get(Finding, finding_id)

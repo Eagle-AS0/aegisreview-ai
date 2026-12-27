@@ -67,3 +67,12 @@ completed items move to `IMPLEMENTATION_LOG.md`. Updated 2026-12-27.
     as a CI-visible check (already in `tests/test_security_hardening.py`).
 14. **Split-origin CORS operators** — the `CORS_ORIGINS` default changed
     from `*` to empty; announce in release notes.
+
+## Completed 2026-12-27 — Developer Approval & Permission Management
+
+Shipped on branch `arena/f62f434b-aegisreview-ai` (see IMPLEMENTATION_LOG):
+Super-Admin-gated developer onboarding with granular per-user permission
+overrides, suspension/revocation lifecycle, audit events, notifications,
+and SPA + admin-panel management UI. Production migration
+`20261227085423` applied. Follow-up candidates (not blocking): per-developer
+permission preset templates; bulk actions in the management table.
