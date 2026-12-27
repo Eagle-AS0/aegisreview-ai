@@ -27,9 +27,14 @@ dashboard report (commit 18027aa).
 build script run twice locally (fresh bust + SHA override + idempotency, no
 double-bust) · ruff clean · **482 passed** (152.9 s).
 
-**Next:** merge → GitHub-integration deploy must BUILD (schema-valid) →
-prod smoke decides whether aliasing also works or PR-012 (SSO protection /
-token scope) remains the only blocker.
+**Outcome:** merged (PR #73); CI success on main (653a316); build command
+on main verified 28 chars. Prod smoke after 2.5 min and again after ~6 min
+(run 52078482839): functional 10/10 PASS, fresh-build marker still absent →
+delivery blocked by PR-012 (Vercel API unreadable with the scoped-out token;
+cannot distinguish build-ERROR vs alias-blocked from here). Owner action
+scoped in tracker PR-014: check the deployment in the dashboard and flip
+Deployment Protection to preview-only, or supply a fresh token for
+`repair-domain.yml`.
 
 ---
 
