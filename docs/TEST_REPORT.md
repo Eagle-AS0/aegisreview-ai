@@ -2,6 +2,11 @@
 
 Current test status with evidence. Updated per iteration.
 
+## Iteration 8 — 2026-12-27 (flagship Google button)
+
+- Suite **520 passed** (+1 markup test). Live preview: google:true, button
+  markup served, GIS nonce 200.
+
 ## Iteration 7 — 2026-12-27 (email transports + live proof)
 
 - **498 passed** (+4 transport tests). ruff clean.
