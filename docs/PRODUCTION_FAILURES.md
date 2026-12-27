@@ -183,3 +183,7 @@ Detailed findings from the parallel recovery session, merged into this canonical
 - **Status:** RESOLVED (PR #74). Logic lives in `scripts/vercel_build.sh`;
   `buildCommand` is 28 chars. Regression-tested. Recorded here so the
   failure mode is not reintroduced: never inline long shell in `vercel.json`.
+
+## PF-1 update (2026-12-27) — owner decision recorded
+
+Canonical production project confirmed by the owner as `koidvejsmviqocbkclgr` (us-east-1). Remediation is dashboard-only because the Arena connectors cannot access that project (Supabase 403) or write Vercel env vars (token denied): rotate exposed credentials, apply `supabase/bootstrap_prod_koidve.sql` if the schema is absent, correct Vercel `DATABASE_URL`, merge PR #81, redeploy, and verify `/api/health`. See the owner-decision section in `DATABASE_AUDIT.md`.
