@@ -170,12 +170,20 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          ls -la results/ shots/ | head -12
           git add results/prod_e2e.json
           git commit -m "e2e: production browser-level verification report" || echo "no changes"
-          git push origin "${{ inputs.commit_to_branch }}"
+          git pull --rebase origin "${{ inputs.commit_to_branch }}" || true
+          git push origin "${{ inputs.commit_to_branch }}" || { sleep 5; git pull --rebase origin "${{ inputs.commit_to_branch }}" || true; git push origin "${{ inputs.commit_to_branch }}"; }
 
-      - name: Gate — fail on critical failures
+      - name: Gate — fail on critical failures (details to annotations)
         if: ${{ always() }}
         run: |
-          node -e "const r=require('./results/prod_e2e.json'); const bad=r.checks.filter(c=>!c.ok).map(c=>c.name); console.log('failed checks:', bad.join(', ')||'none'); process.exit(bad.length ? 1 : 0)"
+          node -e "
+          const r=require('./results/prod_e2e.json');
+          console.log('DB:', r.health&&r.health.database_engine, 'fallback:', r.health&&r.health.database_fallback);
+          console.log('providers:', JSON.stringify(r.providers));
+          for (const c of r.checks) console.log((c.ok?'PASS':'FAIL'), c.name, '::', c.detail);
+          const bad=r.checks.filter(c=>!c.ok);
+          for (const c of bad) console.log('::error title=E2E ' + c.name + '::' + c.detail);
+          console.log('SUMMARY failed=' + bad.length + '/' + r.checks.length + ' consoleErrors=' + r.consoleErrors.length + ' failedRequests=' + r.failedRequests.length);
+          process.exit(bad.length ? 1 : 0);"
