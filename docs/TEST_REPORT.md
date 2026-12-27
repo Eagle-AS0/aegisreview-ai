@@ -2,6 +2,14 @@
 
 Current test status with evidence. Updated per iteration.
 
+## Iteration 3 — 2026-12-27 (security response)
+
+- Suite green including 3 new repo-hygiene tests (485 total).
+- Smoke journey = 12 steps (adds pdf_report magic-byte check,
+  project_history ownership-scoped listing).
+- Credentials removed from prod-smoke.yml; probe-account-only policy pinned
+  by tests. Rotation = owner env action (see tracker PR-015).
+
 ## Iteration 2 — 2026-12-27 (emergency schema recovery)
 
 - **Full suite: 482 passed** (152.9 s), ruff clean.

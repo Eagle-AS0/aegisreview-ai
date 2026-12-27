@@ -4,6 +4,30 @@ Append-only log of engineering iterations. Each entry: discovered →
 implemented → tested → verified → next. Historical detail for the recovery
 phase lives in `PRODUCTION_RECOVERY_TRACKER.md` and `docs/recovery/`.
 
+## Iteration 3 — 2026-12-27 (security incident response + smoke coverage)
+
+**Discovered (owner report):** hardcoded super-admin credentials in
+prod-smoke.yml (PR-015, exposed in git history since #65). Scope review:
+incident literal appears nowhere else; other workflow literals are
+ephemeral-CI bootstrap values (allowlisted, documented). `gh secret set`
+denied by the GitHub integration (403) — owner action if desired.
+
+**Implemented:**
+- Workflow sanitized: no credentials in-file; QA_EMAIL/QA_PASSWORD consumed
+  from repo secrets with probe-account fallback; super-admin diagnostics
+  path removed entirely (smoke = QA probe account only).
+- `tests/test_repo_hygiene.py` (3 tests): incident literal banned tree-wide,
+  parsed-structure credential scan for all workflows (allowlisted ephemeral
+  CI values), smoke must never reference SUPER_ADMIN.
+- Smoke journey extended to 12 steps: `pdf_report` (%PDF magic bytes) +
+  `project_history` (GET /api/scans?project_id=).
+
+**Tests:** suite re-run green (485). **Next:** merge → deploy → prod smoke
+(evaluate all 12 steps; headers_and_busting may still fail until PR-012
+owner action lands).
+
+---
+
 ## Iteration 2 — 2026-12-27 (emergency): vercel.json schema recovery
 
 **Discovered:** deploys since PR #69 were FAILING Vercel schema validation —

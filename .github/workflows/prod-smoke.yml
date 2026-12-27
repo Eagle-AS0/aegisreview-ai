@@ -35,8 +35,12 @@ jobs:
       - name: Run production smoke test
         env:
           BASE: "https://aegisreview-ai.vercel.app"
-          SUPER_ADMIN_EMAIL: "superadmin@aegis.dev"
-          SUPER_ADMIN_PASSWORD: "Aegis#BD321-M1SPodnNw4"
+          # Security (PR-015): no credentials in this file. The smoke uses the
+          # dedicated QA probe account only — never a super-admin account.
+          # Optional hardening: create repo secrets QA_EMAIL / QA_PASSWORD and
+          # they override the probe-account defaults below (empty = defaults).
+          QA_EMAIL: "${{ secrets.QA_EMAIL }}"
+          QA_PASSWORD: "${{ secrets.QA_PASSWORD }}"
         run: |
           mkdir -p results
           python scripts/prod_smoke.py 2>&1 | tee results/prod_smoke_output.txt || true
