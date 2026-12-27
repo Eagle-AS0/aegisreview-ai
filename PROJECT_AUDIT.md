@@ -54,6 +54,22 @@ in one file to avoid duplicating `docs/`). Updated per iteration.
   (no Chrome/browser or Docker in this sandbox) — they remain CI-only.
   Production behaviour of this change-set is unverified until merged/deployed.
 
+## Addendum — Supabase Preview failure on `main` (migration parity)
+
+The Supabase Preview failure was on the `main` tip (`ac1d3a0`, PR #75
+merge), not on PR #74: production's migration history held
+`20261227080227` + `20261227080558` while `main`'s
+`supabase/migrations/` lacked both files (12 vs 14), failing
+persistent-branch validation. `origin/main` was merged into the PR #74
+branch with conflicts reconciled (runtime cache-busting and tracker/
+results/tests from main kept; superset `vercel.json` + build script,
+security hardening, and both migration files from this branch kept;
+duplicate subset headers middleware dropped). Parity is exact on the
+branch (14 = 14); merging PR #74 puts the files on `main`, after which
+the main-tip Supabase Preview check must go green — verified
+post-merge (see final report to owner; cannot be committed from this
+branch after its PR merges).
+
 ## Addendum — Advisor lint 0013 (`public.projects` RLS) investigated
 
 A Supabase Security Advisor finding claimed `public.projects` had RLS

@@ -39,6 +39,18 @@ jobs:
           PID=prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1
           DOMAIN=aegisreview-ai.vercel.app
           echo "=== repair $(date -u +%Y-%m-%dT%H:%MZ) ==="
+          # SYSTEMIC FIX (2026-12-27): ssoProtection=all_except_custom_domains
+          # stops auto-aliasing of the default production domain on every new
+          # deployment (the domain is .vercel.app, not a custom domain).
+          # Relax to "standard" (preview-only authentication) so production
+          # deploys alias automatically again. Public production must be
+          # reachable; previews stay protected.
+          echo "--- relax ssoProtection to standard ---"
+          curl -s -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" \
+            -H "Content-Type: application/json" \
+            "$API/v9/projects/$PID" \
+            -d '{"ssoProtection":{"deploymentType":"standard"}}' \
+            | jq -c '{ssoProtection, error: .error.code}'
           DPL_ID=$(curl -s -H "Authorization: Bearer $VERCEL_TOKEN" \
             "$API/v6/deployments?projectId=$PID&target=production&limit=1" \
             | jq -r '.deployments[] | select(.readyState=="READY") | .id' | head -1)
@@ -60,17 +72,21 @@ jobs:
           PID=prj_hyzqJTk0PY70GyWrPKlAJfsZSLC1
           DOMAIN=aegisreview-ai.vercel.app
           for i in $(seq 1 30); do
-            H=$(curl -s -m 10 "https://$DOMAIN/api/health" || true)
-            if echo "$H" | grep -q "database_host_domain"; then
-              echo "=== NEW BUILD LIVE on public domain ==="
-              echo "$H" | jq -c '.'
-              echo "HEALTH_OK=true" >> "$GITHUB_ENV"
+            # freshness marker: ?v=<sha> cache busting + security headers
+            # exist ONLY in builds after PR #69/#70 — health fields alone
+            # cannot distinguish recent builds (they exist since #66).
+            A=$(curl -s -m 10 "https://$DOMAIN/app" || true)
+            if echo "$A" | grep -q "/static/js/app.js?v=" \
+               && echo "$A" | grep -qi "x-content-type-options\|nosniff"; then
+              echo "=== NEW BUILD LIVE on public domain (marker + headers) ==="
+              curl -s -m 10 "https://$DOMAIN/api/health" | jq -c '.'
+              echo true > /tmp/health_ok
               break
             fi
-            echo "[$i] not yet: $(echo "$H" | head -c 120)"
+            echo "[$i] not fresh yet (no cache-bust marker / headers): $(echo "$A" | head -c 100)"
             sleep 10
           done
-          if [ "$HEALTH_OK" != "true" ]; then
+          if [ "$(cat /tmp/health_ok 2>/dev/null)" != "true" ]; then
             echo "=== public domain still not serving the new build — checking SSO wall ==="
             WALL=$(curl -s -m 10 "https://$DOMAIN/api/health" | grep -c "Log in to Vercel" || true)
             if [ "${WALL:-0}" != "0" ]; then
@@ -79,8 +95,8 @@ jobs:
                 "$API/v9/projects/$PID" -d '{"ssoProtection":{"deploymentType":"standard"}}' | jq -c '{ssoProtection}'
               sleep 5
               for i in $(seq 1 12); do
-                H=$(curl -s -m 10 "https://$DOMAIN/api/health" || true)
-                if echo "$H" | grep -q "database_host_domain"; then
+                A=$(curl -s -m 10 "https://$DOMAIN/app" || true)
+                if echo "$A" | grep -q "/static/js/app.js?v="; then
                   echo "=== NEW BUILD LIVE after ssoProtection=standard ==="
                   echo "$H" | jq -c '.'
                   break
@@ -110,7 +126,7 @@ jobs:
 
       - name: Fail if the new build is not live
         run: |
-          if [ "$HEALTH_OK" != "true" ]; then
-            curl -s -m 10 "https://aegisreview-ai.vercel.app/api/health" | grep -q "database_host_domain" && HEALTH_OK=true || true
+          if [ "$(cat /tmp/health_ok 2>/dev/null)" != "true" ]; then
+            curl -s -m 10 "https://aegisreview-ai.vercel.app/app" | grep -q "/static/js/app.js?v=" && echo true > /tmp/health_ok || true
           fi
-          [ "$HEALTH_OK" = "true" ] && echo "production verified" || { echo "::error::production still stale"; exit 1; }
+          [ "$(cat /tmp/health_ok 2>/dev/null)" = "true" ] && echo "production verified (fresh build)" || { echo "::error::production still serves a stale build"; exit 1; }

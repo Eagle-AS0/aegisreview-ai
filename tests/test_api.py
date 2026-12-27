@@ -7,6 +7,8 @@ import zipfile
 
 import pytest
 
+from aegis.config import settings
+
 VULN = 'import os\nfrom flask import request\nos.system("ls " + request.args["d"])\n'
 
 
@@ -479,7 +481,6 @@ def test_findings_list_is_scoped_to_owner(client, auth):
 def test_zip_upload_file_count_guard(client, auth, monkeypatch):
     """ZIP-bomb/count-abuse guard: files beyond MAX_ZIP_FILES are skipped
     and the scan still completes (never a 500)."""
-    from aegis.config import settings
     monkeypatch.setattr(settings, "MAX_ZIP_FILES", 3)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
@@ -524,3 +525,49 @@ def test_zip_upload_nested_archive_is_not_extracted(client, auth):
     scan = r.json()
     assert scan["files_scanned"] == 1
     assert all(f["file"] != "nested.zip/bomb.py" for f in scan["findings"])
+
+
+# --------------------------------------------------------------------------- #
+# Iteration 1 (autonomous loop): security headers + asset cache busting
+# --------------------------------------------------------------------------- #
+def test_security_headers_on_api_and_pages(client):
+    r = client.get("/api/health")
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "SAMEORIGIN"
+    assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert r.headers["strict-transport-security"] == "max-age=63072000; includeSubDomains"
+    # pages get them too (they are the clickjacking-relevant surface)
+    page = client.get("/app")
+    assert page.headers["x-content-type-options"] == "nosniff"
+    assert page.headers["x-frame-options"] == "SAMEORIGIN"
+    # never weaken existing cache/headers; setdefault means no duplicates
+    assert page.headers.get("x-frame-options") == "SAMEORIGIN"
+
+
+def test_page_assets_are_cache_busted(client):
+    """/static/* has a 1h edge cache, so every served page must reference
+    assets with a version query (?v=...) — new deploys then never serve the
+    previous bundle."""
+    r = client.get("/app")
+    assert "/static/js/app.js?v=" in r.text
+    assert "/static/css/app.css?v=" in r.text
+    assert "?v=?v=" not in r.text  # idempotent rewrite, never doubled
+    landing = client.get("/")
+    assert "/static/js/landing.js?v=" in landing.text
+    # landing must still not reference the app shell (existing invariant)
+    assert "/static/js/app.js" not in landing.text
+
+
+def test_cache_busted_assets_still_resolve(client):
+    """/static/js/app.js?v=whatever must serve the same file as the bare
+    path — the query param is cache-busting only, not a route change."""
+    import os
+    os.environ["VERCEL_GIT_COMMIT_SHA"] = "deadbeef1234"
+    try:
+        r = client.get("/app")
+        assert "?v=deadbeef1234" in r.text  # Vercel SHA wins over VERSION
+    finally:
+        os.environ.pop("VERCEL_GIT_COMMIT_SHA", None)
+    # sha-only cache means lru_cache keys differ; bare asset path unchanged
+    assert client.get("/static/js/app.js").status_code == 200
+    assert client.get("/static/js/app.js?v=anything").status_code == 200

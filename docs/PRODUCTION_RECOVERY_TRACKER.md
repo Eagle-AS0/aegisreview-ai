@@ -7,7 +7,7 @@ Database Reconciliation & Complete QA effort. Statuses: `DISCOVERED`,
 **No issue is marked VERIFIED without production evidence (run IDs, health
 probes, or test output) linked in the row.**
 
-Last updated: 2026-12-26T18:40Z (post-repair verification pass).
+Last updated: 2026-12-27T07:25Z (PR-009 closed by owner decision).
 
 ## Issue index
 
@@ -21,7 +21,10 @@ Last updated: 2026-12-26T18:40Z (post-repair verification pass).
 | PR-006 | medium | qa-pipeline | Smoke used non-existent POST /api/reports route | VERIFIED |
 | PR-007 | low | qa-pipeline | Smoke not idempotent (project 409 on re-run) | VERIFIED |
 | PR-008 | high | upload | ZIP extraction lacked file-count cap and zip-slip reporting | VERIFIED |
-| PR-009 | critical | database | Prod DATABASE_URL points to a Supabase project other than the dashboard-connected one | OPEN DECISION |
+| PR-009 | critical | database | Prod DATABASE_URL points to a Supabase project other than the dashboard-connected one | VERIFIED (closed by owner decision) |
+| PR-012 | high | deployment | Owner-provided Vercel token lost scope access (`forbidden, saml:true`) — SSO relaxation + domain re-bind BLOCKED; #69–#71 builds (headers, cache-busting) ready but not aliased | BLOCKED (owner action) |
+| PR-014 | critical | deployment | vercel.json buildCommand 497 chars > 256 schema limit → ALL deploys since #69 failed validation | FIX MERGED (PR #73); delivery to prod BLOCKED by PR-012 (no API visibility) |
+| PR-013 | medium | qa-pipeline | repair-domain freshness gate too weak (health fields exist since #66 → false "success") | VERIFIED (fixed: `?v=` marker + headers gate) |
 | PR-010 | high | auth | Three legitimate Super Admin accounts exist; brief demands exactly one | OPEN DECISION |
 | PR-011 | low | diagnostics | repair workflow GITHUB_ENV not visible within same step (cosmetic misfire of SSO-wall check) | VERIFIED (harmless) |
 
@@ -111,15 +114,25 @@ Last updated: 2026-12-26T18:40Z (post-repair verification pass).
   reporting, nested non-extraction). **VERIFIED** (unit) — prod ZIP step PASS
   in run 51990442516.
 
-### PR-009 — OPEN DECISION: prod database identity
-- Prod `DATABASE_URL` host is `pooler.supabase.com` (a Supabase pooler), but
-  the dashboard-connected project `ikmopfgsmifnsycpbtfe` cannot be the one
-  prod uses: while prod served smoke traffic, that project showed users=3
-  (owner accounts only), all app tables 0 rows. The exact project ref lives
-  in the DB username and is deliberately not exposed by `/api/health`.
-- Options (owner decision): (A) keep the current (now schema-reconciled) DB;
-  (B) repoint prod `DATABASE_URL` to `ikmopfgsmifnsycpbtfe` (12 migrations +
-  RLS ready but never used by prod). **BLOCKED on owner decision.**
+### PR-009 — RESOLVED (owner decision 2026-12-27): prod database identity
+- Prod `DATABASE_URL` host is `pooler.supabase.com` (a Supabase pooler), and
+  the **actual prod project is `koidvejsmviqocbkclgr`** — owner-confirmed
+  from the Supabase dashboard on 2026-12-27. The automation's connected
+  Supabase account has no access to that project (API 403; `list_projects`
+  sees only `ikmopfgsmifnsycpbtfe`), which is why it stayed unidentified
+  during the investigation.
+- **Owner visually confirmed the two expected post-repair signatures** on
+  that database: (1) new columns from the additive reconciler (findings
+  provenance columns; users.phone/bio where absent), (2) QA smoke rows
+  (`qa-probe@aegis.dev`, "QA Smoke Project", 2 scans, 4 findings, 1 report).
+  Both match the documented behavior exactly — no unexplained changes.
+- Decision: **keep this DB as prod** — no repointing to
+  `ikmopfgsmifnsycpbtfe` (which becomes a staging/unused asset, untouched).
+- QA probe rows: recommended KEEP (smoke reuses the account; no owner
+  personal data). Removal only on explicit authorization, backup-first.
+- Pending: direct RLS/migration review of `koidvejsmviqocbkclgr` requires
+  connector access (invite the connected account to the project org, or
+  reconnect with an authorized account).
 
 ### PR-010 — OPEN DECISION: Super Admin consolidation
 - Brief requires exactly one Super Admin. Dashboard Supabase has 3
@@ -132,3 +145,56 @@ Last updated: 2026-12-26T18:40Z (post-repair verification pass).
 - `HEALTH_OK` written to GITHUB_ENV is not visible inside the same step; the
   mid-step SSO-wall check misfired once. The final gate re-checks health and
   passed. Harmless; left for a future cleanup. **VERIFIED (no impact).**
+
+### PR-012 — BLOCKED on owner action: token lost scope; latest builds not aliased (2026-12-27)
+- **Found:** prod smoke run 52076708810 — `headers_and_busting FAIL`
+  (nosniff absent, no `?v=` marker) while all 8 functional steps PASS on the
+  pre-#69 build. Diagnosis run 52076613683 returned empty (silent 403s).
+- **Root cause:** the owner-provided Vercel token now returns
+  `forbidden — Not authorized: Trying to access resource under scope
+  "amansaiyeddev-3325" … saml:true` (SAML re-authentication required).
+  Yesterday the same token performed the re-bind.
+- **Systemic aliasing cause (understood, fix staged):**
+  `ssoProtection=all_except_custom_domains` protects the *default* vercel.app
+  production domain too (it is not a "custom domain"), so every NEW
+  deployment stops auto-aliasing it. Repair workflow (PR #71) now relaxes
+  protection to `standard` (preview-only) before re-binding.
+- **Owner options (either unblocks instantly):**
+  1. Flip Vercel → Project → Settings → Deployment Protection to
+     "Only Preview Deployments" in the dashboard (no token needed; next
+     deploy auto-aliases), **or**
+  2. Provide a fresh Full-Account token authorized for the SAML scope, then
+     run `repair-domain.yml`.
+- No data or functionality regression: the aliased (older) build is fully
+  functional — smoke 8/8 functional steps PASS (run 52076708810).
+
+### PR-013 — repair freshness gate strengthened (2026-12-27)
+- The old gate accepted any post-#66 health payload and could claim success
+  while a stale build was aliased. Gate now requires the `?v=` cache-bust
+  marker + security headers on `/app` (unique to #69+ builds).
+
+### PR-014 — vercel.json schema failure (found 2026-12-27 via owner dashboard report) — FIX MERGED
+- `buildCommand` (inlined in #69) was 497 chars → schema validation failed →
+  every deploy after #69 never built. Correction of the iteration-1
+  attribution: the schema error, not only aliasing, kept prod on the #66
+  build.
+- **Fix (PR #73, merged):** build logic moved verbatim to
+  `scripts/build_static.sh`; `buildCommand = "bash scripts/build_static.sh"`
+  (28 chars); functions/headers/regions preserved. Validated locally (two
+  runs: bust + idempotency + SHA override); CI success on main
+  (653a316); 482 tests green.
+- **Delivery to prod still blocked by PR-012:** the token cannot read the
+  Vercel API (`saml:true`), so the deployment state of 653a316 is not
+  externally observable. Prod smoke run 52078482839: functional steps 10/10
+  PASS on the (old) aliased build; fresh-build marker still absent ~6 min
+  after merge.
+- **Owner actions (choose either):**
+  1. Vercel dashboard → project `aegisreview-ai` → **Deployments**: check
+     the commit `653a316` ("fix(deploy): vercel.json schema-valid again").
+     If READY → Settings → Deployment Protection → **Only Preview
+     Deployments** (restores auto-aliasing; one-time action).
+     If ERROR → share the build log line.
+  2. **Or** provide a fresh Full-Account Vercel token authorized for the
+     SAML scope (`amansaiyeddev-3325`); I then run `repair-domain.yml`
+     (relaxes protection to preview-only + re-binds + verifies with the
+     strict fresh-build gate).

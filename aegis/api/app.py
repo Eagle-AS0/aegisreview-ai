@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import logging
 import hashlib
 from functools import lru_cache
@@ -4399,8 +4400,35 @@ async def not_found_handler(request: Request, exc: HTTPException):
     detail = exc.detail if isinstance(getattr(exc, "detail", None), str) else "Not Found"
     if request.url.path.startswith("/api"):
         return JSONResponse({"detail": detail}, status_code=404)
-    return HTMLResponse(
-        (STATIC_DIR / "404.html").read_text(encoding="utf-8"), status_code=404
+    return HTMLResponse(_cache_busted("404.html", _asset_version()), status_code=404)
+
+
+def _asset_version() -> str:
+    """Deploy-unique asset version for cache busting.
+
+    Vercel injects VERCEL_GIT_COMMIT_SHA into the serverless environment, so
+    every production deploy gets fresh asset URLs; local/dev falls back to
+    the app version. Combined with the 1-hour edge cache on /static/* this
+    closes the "stale bundle after deploy" window: new commit -> new query
+    param -> cache miss on every changed asset.
+    """
+    sha = os.environ.get("VERCEL_GIT_COMMIT_SHA", "")
+    return sha[:12] if sha else settings.VERSION
+
+
+@lru_cache(maxsize=32)
+def _cache_busted(filename: str, version: str) -> str:
+    """Rewrite /static/ asset references to /static/...?v=<version>.
+
+    Idempotent: the pattern requires the file extension to be immediately
+    followed by a quote, so a reference that already carries a query string
+    (?v=...) cannot match again. Only the URL changes — never file contents.
+    """
+    text = (STATIC_DIR / filename).read_text(encoding="utf-8")
+    return re.sub(
+        r"(/static/[A-Za-z0-9_./-]+\.(?:js|css|png|svg|jpe?g|ico|webp))(?=[\"'])",
+        rf"\1?v={version}",
+        text,
     )
 
 
@@ -4413,29 +4441,29 @@ if STATIC_DIR.exists():
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def landing():
         """Public landing page; the working dashboard lives at /app."""
-        return (STATIC_DIR / "landing.html").read_text(encoding="utf-8")
+        return _cache_busted("landing.html", _asset_version())
 
     @app.get("/app", response_class=HTMLResponse, include_in_schema=False)
     def app_shell():
-        return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        return _cache_busted("index.html", _asset_version())
 
     @app.get("/app/{page:path}", response_class=HTMLResponse, include_in_schema=False)
     def app_shell_page(page: str):
         """Deep links for the role dashboards (/app/admin, /app/developer, …)."""
-        return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        return _cache_busted("index.html", _asset_version())
 
     @app.get("/settings/ai-provider", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/settings/ai-provider/{page:path}", response_class=HTMLResponse, include_in_schema=False)
     def ai_provider_settings_page(page: str = ""):
         """AI Provider Configuration (BYOK) — the SPA renders it and every
         /api/ai-provider/* call is scoped server-side to the signed-in user."""
-        return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        return _cache_busted("index.html", _asset_version())
 
     @app.get("/superadmin", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/superadmin/{page:path}", response_class=HTMLResponse, include_in_schema=False)
     def superadmin_shell(page: str = ""):
         """Super Admin console — only accounts with role=super_admin can use it."""
-        return (STATIC_DIR / "superadmin.html").read_text(encoding="utf-8")
+        return _cache_busted("superadmin.html", _asset_version())
 
     @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/admin/{page:path}", response_class=HTMLResponse, include_in_schema=False)
@@ -4445,7 +4473,7 @@ if STATIC_DIR.exists():
         role=admin can sign in there — the panel rejects other roles and
         clears their panel session, and every /api/admin/* endpoint
         independently returns 403 for non-admins."""
-        return (STATIC_DIR / "admin.html").read_text(encoding="utf-8")
+        return _cache_busted("admin.html", _asset_version())
 
     # ------------------------------------------------------------------ #
     # public SEO pages (single source: aegis/pages/, never under /static

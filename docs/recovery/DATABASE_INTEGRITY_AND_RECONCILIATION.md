@@ -1,24 +1,42 @@
-# Database Integrity & Reconciliation — Phase 12 (2026-12-26)
+# Database Integrity & Reconciliation — Phase 12 (updated 2026-12-27)
 
-## Production database identity (PR-009)
+## Production database identity (PR-009) — RESOLVED by owner decision
 
-- Prod `DATABASE_URL` hostname: **`pooler.supabase.com`** (a Supabase
-  connection pooler) — `/api/health` `database_host_domain` field (added so
-  provenance is visible without exposing credentials; the exact project ref
-  travels in the DB username and is deliberately not exposed).
-- **The dashboard-connected Supabase project `ikmopfgsmifnsycpbtfe`
-  (eu-west-1, PG 17, ACTIVE_HEALTHY) is NOT what prod uses.** Proof: while
-  prod served smoke traffic (account + project + 2 scans persisted), the
-  dashboard project still showed `users=3` (owner accounts only) and **0
-  rows** in every app table. Its 12 migrations (20261223190519 →
-  20261225140246; rbac → rls → storage → type_alignment → index_names), 29
-  RLS-enabled tables and 4 storage buckets are ready but unused by prod.
-- Prod DB schema **had drifted** (PR-002): `findings` predated
-  `verification_state`/provenance columns. Repaired 2026-12-26 by the
-  additive reconciler (`aegis/db.py::_reconcile_columns`, PR #66): every
-  mapped table is compared to the live schema; missing columns are ADDED
-  (nullable, scalar defaults backfilled); no drops, no type changes, no
-  table recreation, no resets. Verified: prod smoke 51990442516 all-PASS.
+**Owner decision (2026-12-27): keep the current production database.** The
+prod Supabase project is **`koidvejsmviqocbkclgr`** (owner-confirmed via the
+Supabase dashboard; the automation's connected Supabase account has no
+access to it — 403 — which is exactly why it stayed invisible during the
+investigation). Connection stays via the Supabase pooler:
+`/api/health` → `database_host_domain: pooler.supabase.com` (health shows
+the hostname only, never credentials; the full DATABASE_URL lives only in
+Vercel env vars).
+
+- **Owner visually confirmed (2026-12-27) the two expected post-repair
+  signatures on this database**, independently validating the diagnosis:
+  1. **new columns** added by the additive reconciler (PR #66) — at minimum
+     `findings.verification_state`, `findings.verified_by_name`,
+     `findings.verified_at`, `findings.review_notes`, and
+     `users.phone`/`users.bio` where absent — with no columns dropped and
+     no tables recreated;
+  2. **QA smoke rows** — user `qa-probe@aegis.dev` ("QA Probe (automated)"),
+     project "QA Smoke Project", 2 scans, 4 findings, 1 report — created by
+     prod smoke runs 51986940477 / 51990442516, never from owner personal
+     data.
+- **QA probe rows policy:** recommended to KEEP — the smoke test reuses this
+  dedicated account (register-or-login), so future runs stay idempotent and
+  no owner data is ever used for testing. If the owner later wants them
+  removed, the procedure is: explicit authorization → backup export first →
+  delete only QA-probe-owned rows → next smoke run recreates the probe
+  account (noted so the decision is informed). Not executed.
+- The dashboard-connected project `ikmopfgsmifnsycpbtfe` (12 migrations,
+  29 RLS tables, 4 buckets) is now explicitly a **staging/unused** asset —
+  not the production DB. No repointing performed; its data remains untouched
+  (owner accounts only, 0 app rows).
+- **Pending:** direct SQL review (RLS status, migration history) on
+  `koidvejsmviqocbkclgr` requires Supabase access the automation currently
+  lacks — either invite the connected account to that project's organization
+  or reconnect the connector with an authorized account. The app-level
+  verification (smoke 10/10, schema probe ok) stands regardless.
 
 ## Integrity guarantees in code
 
@@ -47,11 +65,9 @@
   `qa-probe@aegis.dev` only; owner accounts untouched).
 - No DB resets, no table recreation, no user deletion at any point.
 
-## Owner decisions required
+## Owner decisions
 
-1. **PR-009:** keep the current (now reconciled) prod DB, or repoint prod
-   `DATABASE_URL` to the dashboard project `ikmopfgsmifnsycpbtfe` (migrations
-   + RLS ready; would consolidate data). Any repoint must be a deliberate
-   cutover with a backup of both databases first.
+1. **PR-009 — RESOLVED (2026-12-27):** keep current prod DB
+   (`koidvejsmviqocbkclgr`); no repointing. See top section.
 2. **PR-010:** Super Admin consolidation (3 accounts → 1) on the dashboard
    project — requires explicit authorization + verified backup.

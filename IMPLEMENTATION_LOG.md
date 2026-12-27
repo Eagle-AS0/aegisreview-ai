@@ -55,6 +55,33 @@ deployment check, not by fetching the preview body. Remaining: merge PR
 #74, then confirm the production deployment + `prod_smoke.py` headers/
 busting step on the public domain (see `ENGINEERING_BACKLOG.md` P0).
 
+## 2026-12-27 — Supabase Preview failure on main root-caused; main merged into this branch
+
+The reported failure was the **Supabase Preview check on `main`** (tip
+`ac1d3a0`, merge of PR #75; check-run 161029943786, failure in 5s), not
+PR #74 (its Supabase Preview checks were `skipped`). Root cause: the two
+corrective migrations applied directly to the production DB on
+2026-12-27 — `20261227080227` (storage policies) and `20261227080558`
+(RLS) — existed in the remote migration history but **not** in `main`'s
+`supabase/migrations/` (12 files vs 14 remote versions), so the
+persistent-branch sync validation failed with "Remote migration
+versions not found in local migrations directory."
+
+`origin/main` (PRs #68–#75, incl. the parallel deployment-recovery work:
+runtime cache-busting, `scripts/build_static.sh`, tracker/results
+updates, repair-workflow freshness gate) was merged into this branch
+and reconciled: production-proven `_cache_busted`/`_asset_version`
+runtime stamping kept; this branch's superset `vercel.json` +
+`scripts/vercel_build.sh` (28-char buildCommand) kept as the build
+path, with `build_static.sh` retained as an unused alternate; the
+duplicate subset `security_headers` middleware from main dropped (the
+observability middleware already sets a superset incl. HSTS 63072000);
+repair-domain kept main's freshness logic with secrets-only credentials
+(auto-merged); tracker/results/test_api taken from main. Migrations
+parity on this branch is exact (14 files = 14 remote versions), so
+merging PR #74 to `main` restores parity there — the main-tip Supabase
+Preview check is the acceptance test after merge.
+
 ## 2026-12-27 — RLS enabled on all public tables (advisor lint 0013 investigated)
 
 A Supabase Security Advisor finding reported `public.projects` public

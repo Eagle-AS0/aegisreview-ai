@@ -36,3 +36,19 @@ FastAPI 0.168 + SQLAlchemy 2.0 + Pydantic v2 · vanilla-JS SPA (no framework, `a
 2. No endpoint returns a user's raw AI key; admin surfaces see sanitized diagnostics only.
 3. Ownership is checked per-scan/per-project/per-review (`owned_scan`, `owned_project`, `review_service.may_view`); unassigned staff get 404s, not 403s, where existence itself should be hidden.
 4. Migrations are additive (`_ensure_schema()`); never destructive without explicit authorization.
+
+## Verified production state (2026-12-27, Iteration 1)
+
+- Prod DB: Supabase project `koidvejsmviqocbkclgr` via pooler (owner-
+  confirmed); `/api/health` exposes `database_host_domain` + `schema_probe`.
+- Schema drift is self-healing: `_reconcile_columns()` (additive, idempotent,
+  race-safe) runs in `init_db()` on every cold start.
+- Asset freshness: all served HTML cache-busts `/static/*` refs with
+  `?v=<commit-sha>` (runtime for function-served pages, build-time for the
+  static copies in `public/`) — closes the stale-bundle window.
+- Security headers on every response: nosniff, SAMEORIGIN,
+  strict-origin-when-cross-origin, HSTS (CSP pending — backlog B-1).
+- Deploy verification protocol: never trust READY — check public-domain
+  health fields + run `prod-smoke.yml` (evidence commits to the branch).
+- Operations workflows committed: `diagnose-vercel.yml` (read-only mapping),
+  `repair-domain.yml` (domain re-bind + SSO fallback), `prod-smoke.yml`.

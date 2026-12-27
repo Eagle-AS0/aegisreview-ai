@@ -1,0 +1,47 @@
+# TEST REPORT — AegisReview AI
+
+Current test status with evidence. Updated per iteration.
+
+## Iteration 2 — 2026-12-27 (emergency schema recovery)
+
+- **Full suite: 482 passed** (152.9 s), ruff clean.
+- vercel.json validated (28-char buildCommand, config preserved); build
+  script exercised twice locally (bust + idempotency + SHA override).
+- Deploy status: verified via prod smoke after merge (headers_and_busting
+  step is the fresh-build marker). No fake deploy claims.
+
+## Iteration 1 — 2026-12-27
+
+- **Full suite: 482 passed** (167 s), ruff clean. Growth: 479 → 482 (+3).
+- New coverage: security headers on API+pages; asset cache-busting
+  (idempotency, SHA-priority, bare-asset equivalence); build-time sed
+  validated locally (bust + idempotent second pass).
+
+## Production verification
+
+| Check | Evidence |
+|-------|----------|
+| Full smoke 10/10 PASS | run **51990442516** (`results/prod_smoke.json`), 2026-12-26 |
+| Health probe | `status=ok, postgresql, fallback=false, schema_probe=ok, pooler.supabase.com` |
+| Headers live | pending this iteration's deploy → verify `x-content-type-options` on `/app` |
+| Cache busting live | pending this iteration's deploy → verify `?v=` on `/app` asset refs |
+| Post-iteration smoke | run id recorded here after deploy |
+
+## Suite composition (482)
+
+| Area | Files |
+|------|-------|
+| API surface | `test_api.py` (57 — ZIP guards, smoke-adjacent flows, headers, busting) |
+| Platform/admin | `test_platform.py`, `test_platform_upgrade.py` |
+| RBAC | `test_rbac_matrix.py` (12), `test_super_admin_rbac.py` (32) |
+| Auth/OAuth | `test_auth_flows.py`, `test_seo.py` |
+| Database | `test_database.py`, `test_schema_drift.py` (3) |
+| Product/AI | `test_api_product.py`, `test_byok_ai_provider.py`, `test_background_jobs.py`, `test_repofetch.py`, `test_rbac_matrix.py` |
+
+## Gates (CI)
+
+- pytest + ruff + pip-audit (known-CVE gate) + RLS checks — `ci.yml`.
+- Load test: staging-only k6 (9854 req, 87.9 req/s, 0 failures, p50 9 ms /
+  p95 66 ms) — `docs/performance/`.
+- Prod smoke: `prod-smoke.yml` — evidence-committing, fails only after
+  committing artifacts.
