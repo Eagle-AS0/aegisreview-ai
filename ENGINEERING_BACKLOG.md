@@ -46,7 +46,11 @@ completed items move to `IMPLEMENTATION_LOG.md`. Updated 2026-12-27.
    confirm the app's connecting role is least-privilege, not the table owner.
    (Storage owner policies had a separate live bug — `bucket_id` compared
    to the policy name — fixed 2026-12-27 by migration `20261227080227` and
-   re-verified; see `IMPLEMENTATION_LOG.md`.)
+   re-verified; see `IMPLEMENTATION_LOG.md`.) RLS enablement itself was
+   re-verified the same day (lint-0013 flag on `projects` did not match
+   this DB — 29/29 already enabled); dynamic migration `20261227080558`
+   and startup enforcement close the fresh-database gap. `FORCE` remains
+   deliberately off (postgres role is BYPASSRLS).
 
 ## P2 — maintainability & DX
 

@@ -32,7 +32,11 @@ detail: `docs/`; audit trail: `PROJECT_AUDIT.md`.
   constrained (`FORCE RLS` off) — least-privilege of that role is assumed,
   not verified. Storage owner policies were verified/fixed live on
   2026-12-27 (migration `20261227080227`); the app still persists no blobs
-  by design, so buckets remain provisioned-but-unused.
+  by design, so buckets remain provisioned-but-unused. RLS enablement on
+  all public tables was likewise re-verified live on 2026-12-27 (29/29
+  enabled; dynamic migration `20261227080558` plus `init_db` startup
+  enforcement cover future/fresh-database tables) — the advisor's
+  `rls_enabled_no_policy` INFO is expected under deny-by-default.
 - Access tokens live in `localStorage`/`sessionStorage` (XSS ⇒ theft);
   a strict CSP is pending the inline-script extraction (see backlog).
 - `X-Frame-Options: SAMEORIGIN` is sent alongside CSP

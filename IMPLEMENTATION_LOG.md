@@ -55,6 +55,41 @@ deployment check, not by fetching the preview body. Remaining: merge PR
 #74, then confirm the production deployment + `prod_smoke.py` headers/
 busting step on the public domain (see `ENGINEERING_BACKLOG.md` P0).
 
+## 2026-12-27 — RLS enabled on all public tables (advisor lint 0013 investigated)
+
+A Supabase Security Advisor finding reported `public.projects` public
+with RLS not enabled, and the request was to put all tables under RLS.
+Live inspection of the only accessible Supabase project
+(`ikmopfgsmifnsycpbtfe`; REST schemas `public,graphql_public`) showed
+all 29 public tables already `relrowsecurity=true` (migration
+`20261225135309`, hardcoded list) and zero SELECT/INSERT/UPDATE/DELETE
+grants for `anon`/`authenticated`. Lint 0013 fires only when RLS is off
+**and** a REST role holds SELECT, so the finding cannot describe this
+database (stale advisor cache or a different database/branch DB; the
+connector exposes exactly one project and one `main` branch).
+
+Applied regardless, as production migration `20261227080558`
+(`aegis_rls_enable_all_public_tables`): a dynamic `pg_class` loop
+ENABLEs RLS on every current public table (ordinary + partitioned — no
+hardcoded list to drift), REVOKE ALL removes every remaining
+anon/authenticated table privilege (residual
+REFERENCES/TRIGGER/TRUNCATE on 25 tables), and ALTER DEFAULT PRIVILEGES
+stops future postgres-created tables inheriting REST grants. Verified
+live: 0 public tables without RLS, 0 REST-role grants, db/rest/auth
+`ACTIVE_HEALTHY`. Deliberately no FORCE ROW LEVEL SECURITY and no new
+policies — the backend connects as `postgres` (`rolbypassrls=true`) and
+is the authorization layer; REST roles stay deny-by-default (the
+advisor's `rls_enabled_no_policy` INFO is expected by design).
+
+App-side durability: `aegis/db.py` gained
+`_enable_rls_on_public_tables()`, called from `init_db()` — on
+PostgreSQL it enables RLS on any public table missing it (tables
+created by `create_all` on a fresh database included) at a steady-state
+cost of one catalog query; SQLite is a no-op. Regression tests pin the
+migration's dynamic coverage/revokes and the startup wiring (targeted
+suites: 49 passed; ruff clean). Same SQL committed as
+`supabase/migrations/20261227080558_aegis_rls_enable_all_public_tables.sql`.
+
 ## 2026-12-27 — Supabase Storage integration: broken owner policies fixed in production
 
 The Vercel dashboard's Supabase Storage guide link prompted a live

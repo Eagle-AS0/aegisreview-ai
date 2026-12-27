@@ -322,6 +322,45 @@ def test_storage_policy_fix_migration_uses_bucket_literals():
         assert bucket in mig
 
 
+# --------------------------------------------------------------------------- #
+# RLS on all public tables (Supabase advisor lint 0013 regression)
+# --------------------------------------------------------------------------- #
+def test_rls_enable_all_migration_covers_every_public_table():
+    """The fix migration must enable RLS dynamically on ALL public tables
+    (pg_class relkind r/p — no hardcoded list to drift), with one format()
+    argument per placeholder (the storage-policy bug class), and revoke
+    REST-role privileges now and by default for future tables."""
+    from pathlib import Path
+
+    matches = list((Path(__file__).parent.parent / "supabase" / "migrations")
+                   .glob("*_aegis_rls_enable_all_public_tables.sql"))
+    assert len(matches) == 1
+    mig = matches[0].read_text(encoding="utf-8")
+    assert "c.relkind IN ('r', 'p')" in mig
+    assert "n.nspname = 'public'" in mig
+    assert ("format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', "
+            "r.table_name)") in mig
+    assert "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;" in mig
+    assert ("ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES "
+            "FROM anon, authenticated;") in mig
+
+
+def test_enable_rls_helper_wired_into_init_db_and_noop_on_sqlite():
+    """init_db must call the RLS helper (tables created by create_all on a
+    fresh database get RLS too); on SQLite the helper is a no-op."""
+    from pathlib import Path
+
+    from sqlalchemy import create_engine
+
+    from aegis.db import _enable_rls_on_public_tables
+
+    src = (Path(__file__).parent.parent / "aegis" / "db.py").read_text(encoding="utf-8")
+    assert "_enable_rls_on_public_tables(conn)" in src
+    eng = create_engine("sqlite://")
+    with eng.begin() as conn:
+        assert _enable_rls_on_public_tables(conn) == 0
+
+
 def test_openapi_operation_ids_are_unique(client):
     r = client.get("/openapi.json")
     assert r.status_code == 200

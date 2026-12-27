@@ -1348,6 +1348,38 @@ def set_setting(key: str, value: str) -> None:
         sdb.commit()
 
 
+def _enable_rls_on_public_tables(conn) -> int:
+    """Enable RLS on every PostgreSQL public-schema table that lacks it.
+
+    PostgreSQL only (SQLite has no RLS concept — returns 0 immediately).
+    Mirrors the production migration
+    ``20261227080558_aegis_rls_enable_all_public_tables``: tables created
+    by ``create_all`` on a fresh database would otherwise sit in the
+    PostgREST-exposed ``public`` schema with RLS off until a migration
+    runs. Idempotent — only tables missing RLS are altered, so the
+    steady-state cost is a single catalog query per ``init_db`` call.
+    Deliberately no FORCE ROW LEVEL SECURITY and no policies: the backend
+    is the authorization layer (on Supabase it connects as postgres, a
+    BYPASSRLS role), while anon/authenticated stay deny-by-default.
+    Returns the number of tables altered.
+    """
+    if conn.dialect.name != "postgresql":
+        return 0
+    preparer = conn.dialect.identifier_preparer
+    rows = conn.execute(text(
+        "SELECT c.relname FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') "
+        "AND NOT c.relrowsecurity "
+        "ORDER BY c.relname"
+    )).all()
+    for (name,) in rows:
+        conn.exec_driver_sql(
+            f"ALTER TABLE public.{preparer.quote(name)} ENABLE ROW LEVEL SECURITY"
+        )
+    return len(rows)
+
+
 def init_db() -> None:
     """Create tables and apply additive migrations.
 

@@ -54,6 +54,25 @@ in one file to avoid duplicating `docs/`). Updated per iteration.
   (no Chrome/browser or Docker in this sandbox) — they remain CI-only.
   Production behaviour of this change-set is unverified until merged/deployed.
 
+## Addendum — Advisor lint 0013 (`public.projects` RLS) investigated
+
+A Supabase Security Advisor finding claimed `public.projects` had RLS
+disabled. Live `pg_class` inspection of the only accessible project
+(`ikmopfgsmifnsycpbtfe`) showed all 29 public tables already
+`relrowsecurity=true` (migration `20261225135309`) and zero
+SELECT/INSERT/UPDATE/DELETE grants for `anon`/`authenticated` — lint
+0013 requires both conditions, so the finding was stale (advisor cache)
+or from another database. Applied dynamic migration `20261227080558`
+anyway (ENABLE RLS on every public table via `pg_class` loop, REVOKE ALL
+from REST roles incl. residual REFERENCES/TRIGGER/TRUNCATE, default-
+privileges revoke) and verified 0 tables without RLS / 0 REST grants /
+healthy db+rest+auth. Added startup enforcement
+(`_enable_rls_on_public_tables` in `init_db`, PostgreSQL-only, one
+catalog query steady-state) so tables created by `create_all` on fresh
+databases are covered too. FORCE left off deliberately: the backend
+connects as `postgres` (BYPASSRLS) and is the authorization layer; the
+residual `rls_enabled_no_policy` INFO is expected by design.
+
 ## Addendum — Supabase Storage owner policies were broken in production (fixed)
 
 Live `pg_policies` inspection (prompted by the Vercel↔Supabase Storage

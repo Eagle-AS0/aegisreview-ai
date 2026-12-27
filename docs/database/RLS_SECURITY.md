@@ -4,6 +4,21 @@
 against the production Supabase PostgreSQL (probes 8–10, see
 `DATABASE_TEST_REPORT.md`).
 
+> **2026-12-27 re-verification:** a Security Advisor lint-0013 finding
+> against `public.projects` prompted a live re-check: all 29 public
+> tables already had RLS enabled (migration `aegis_rls`) and the REST
+> roles held no DML grants, so the finding did not reflect this
+> database's state (stale advisor cache or a different database).
+> Migration `20261227080558` now enables RLS dynamically on every public
+> table, revokes all REST-role table privileges (including the residual
+> `REFERENCES`/`TRIGGER`/`TRUNCATE` grants), and revokes defaults for
+> future tables; `init_db()` enforces the same at startup on PostgreSQL
+> (tables created by `create_all` on a fresh database included). The
+> advisor's residual `rls_enabled_no_policy` INFO is expected —
+> deny-by-default is the design. `FORCE ROW LEVEL SECURITY` remains
+> deliberately off: the backend connects as `postgres` (`BYPASSRLS`)
+> and is the authorization layer.
+
 ---
 
 ## 1. The three enforcement layers (defense in depth)
