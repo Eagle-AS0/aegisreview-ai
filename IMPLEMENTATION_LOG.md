@@ -45,11 +45,15 @@ failing branch's deployments were byte-identical. Lesson recorded:
 **Verification:** production build executed (`BUILD_OK`, 11 stamped refs in
 `public/app.html`); full backend suite 497 passed; jsdom harnesses passed
 (app E2E 23, onboarding 47, UI-23, console clean); live local server checks
-(headers, routes, ZIP-slip, CI gate). Vercel CLI 69.10.0 installed but
-cannot reach `api.vercel.com` from this sandbox, and the connector token
-cannot read projects — **preview/production deployment of this fix is NOT
-yet verified**; first green build must be confirmed in the dashboard /
-`prod-smoke` workflow after merge (see `ENGINEERING_BACKLOG.md` P0).
+(headers, routes, ZIP-slip, CI gate). Committed as `28f6d0d` on
+`arena/f62f434b-aegisreview-ai` and pushed; **PR #74** opened to `main`.
+The Vercel GitHub check on PR #74 concluded **SUCCESS** (preview
+deployment built and READY) — the first green deployment since the
+497-char command landed. Preview content itself is behind the project's
+SSO protection (`all_except_custom_domains`), so it was verified by the
+deployment check, not by fetching the preview body. Remaining: merge PR
+#74, then confirm the production deployment + `prod_smoke.py` headers/
+busting step on the public domain (see `ENGINEERING_BACKLOG.md` P0).
 
 ## 2026-12-27 — Iteration 2: Vercel project configuration
 

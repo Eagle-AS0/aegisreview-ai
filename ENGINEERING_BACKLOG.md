@@ -6,15 +6,16 @@ completed items move to `IMPLEMENTATION_LOG.md`. Updated 2026-12-27.
 ## P0 — deployment recovery follow-ups
 
 1. **Land the buildCommand fix everywhere it is needed.** The 256-char
-   schema fix (`bash scripts/vercel_build.sh`, 28 chars) is committed on
-   `arena/f62f434b-aegisreview-ai`. Commits on `arena/38483fe4-aegisreview-ai`
-   (`7985084`, merge `18027aa`) still carry the 497-char inline command and
-   will keep failing validation until that branch merges/replaces this fix.
-   Merge this branch to `main` (PR opened from it) and let `main` be the
-   only deployment source; retire or fast-forward the 38483 branch.
-2. **Verify the first green Vercel build after merge** — check the
-   deployment logs (not just status), confirm `/app` serves
-   `?v=<sha>`-stamped assets and security headers, and run
+   schema fix (`bash scripts/vercel_build.sh`, 28 chars) is committed
+   (`28f6d0d`) on `arena/f62f434b-aegisreview-ai` in **PR #74**; its Vercel
+   preview deployment already concluded SUCCESS. Remaining: merge PR #74
+   to `main` and let `main` be the only deployment source; retire or
+   fast-forward `arena/38483fe4-aegisreview-ai` (its `7985084`/`18027aa`
+   still carry the 497-char command and will keep failing validation).
+2. **Verify production after merge** — preview is verified green via the
+   PR #74 Vercel check (body SSO-walled). After merge, check the production
+   deployment logs, confirm `/app` serves `?v=<sha>`-stamped assets and
+   security headers, and run
    `BASE=https://aegisreview-ai.vercel.app python scripts/prod_smoke.py`.
    Note: sandbox Vercel CLI cannot reach `api.vercel.com`; use the
    dashboard or the `prod-smoke` workflow.

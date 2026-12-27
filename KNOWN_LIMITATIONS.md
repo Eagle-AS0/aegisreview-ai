@@ -5,10 +5,12 @@ detail: `docs/`; audit trail: `PROJECT_AUDIT.md`.
 
 ## Deployment
 
-- **The `buildCommand` fix is not yet deployed.** It is committed on
-  `arena/f62f434b-aegisreview-ai`; branches still carrying the 497-char
-  inline command (`arena/38483fe4-aegisreview-ai` @ `7985084`/`18027aa`)
-  will keep failing Vercel schema validation until they merge it.
+- **The `buildCommand` fix is preview-verified, not yet production.** It
+  is committed on `arena/f62f434b-aegisreview-ai` (PR #74; Vercel preview
+  check SUCCESS, body behind SSO protection). Branches still carrying the
+  497-char inline command (`arena/38483fe4-aegisreview-ai` @
+  `7985084`/`18027aa`) will keep failing validation until they merge it
+  and production redeploys from `main` after PR #74 merges.
 - **Vercel dashboard state is unverified from this environment** — the
   connector token cannot read projects (scope denied) and the sandbox
   cannot reach `api.vercel.com`. Root directory, env-var presence, SSO and

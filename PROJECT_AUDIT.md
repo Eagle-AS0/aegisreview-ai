@@ -75,10 +75,11 @@ Headers aligned to the 18027aa smoke contract (`SAMEORIGIN` + HSTS in
 `vercel.json` and API middleware; `scripts/prod_smoke.py` step 1b
 ported). `.vercelignore` no longer excludes `scripts/`. Regression
 tests pin `len(buildCommand) <= 256` and the script's behavior.
-**Deployment itself remains unverified** — Vercel CLI cannot reach
-`api.vercel.com` from this sandbox and the connector token can't read
-projects; see `TEST_REPORT.md` / backlog P0 in `ENGINEERING_BACKLOG.md`
-(the living backlog/log/test/limitations docs split out of this file).
+**Deployment verified at preview level:** committed `28f6d0d`, pushed,
+PR #74 to `main` — Vercel GitHub check concluded SUCCESS (preview built
+READY; body behind `all_except_custom_domains` SSO). Production deploy +
+prod-smoke confirmation remain after merge (`ENGINEERING_BACKLOG.md` P0).
+CLI/connector dashboard reads remain blocked in-sandbox.
 
 ## Iteration 2 — Vercel project configuration (docs: project-configuration)
 

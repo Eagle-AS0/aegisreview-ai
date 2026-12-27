@@ -1,7 +1,7 @@
 # Test Report
 
 Latest full validation run: **2026-12-27 (emergency deployment-recovery
-iteration)**. Environment: Python 3.11 venv (`requirements-dev.txt`),
+iteration, commit `28f6d0d` + docs evidence commit)**. Environment: Python 3.11 venv (`requirements-dev.txt`),
 Node 22, SQLite test DB unless noted. Sandbox network is restricted to
 GitHub/PyPI/npm — anything needing `api.vercel.com` or Google Fonts is
 marked accordingly.
@@ -11,7 +11,8 @@ marked accordingly.
 | Backend (full) | `pytest tests -q` | **497 passed**, 1 upstream warning (Starlette TestClient deprecation) |
 | Hardening subset | `pytest tests/test_security_hardening.py` | **18 passed** — ZIP containment/caps/symlink, capped reads, CI-gate budget, Redis TTL, login clearing + timing path, headers, CORS default, OpenAPI ids, Vercel pins, **buildCommand ≤256**, build-script staging/stamping, cache rules, vercelignore |
 | Vercel config | JSON parse + length asserts | `buildCommand` 28 chars, `installCommand` 31 chars — within the 256-char schema limit (regression: 497 at `18027aa`-era commits) |
-| Vercel CLI | `vercel build` (CLI 69.10.0, scratch copy) | **Blocked by sandbox**: `Couldn't reach api.vercel.com` before validation — CLI schema validation of the fixed file is **not** evidenced here; use dashboard/prod-smoke after deploy |
+| Vercel CLI | `vercel build` (CLI 69.10.0, scratch copy) | **Blocked by sandbox**: `Couldn't reach api.vercel.com` before validation — CLI schema validation of the fixed file is **not** evidenced here |
+| Vercel preview deployment | PR #74 GitHub check rollup | **SUCCESS** — preview of `28f6d0d` built and READY (Vercel check `pass`); preview body is SSO-walled (`all_except_custom_domains`), so content was not fetched. Production deploy pending merge |
 | Production build | `bash scripts/vercel_build.sh` | **BUILD_OK** — `public/` staged, `?v=<sha>` stamped (11 refs in `app.html`); idempotent on re-run (unit-tested) |
 | Frontend syntax | `node --check aegis/static/js/*.js` | Clean |
 | Frontend jsdom harness | `tests/ui/assert_app_e2e.js` (seeded local server) | **23 passed, 0 failed** |
@@ -31,5 +32,6 @@ marked accordingly.
 - Docker/Terraform/Kubernetes CI jobs were not run (no Docker/Terraform in
   sandbox); they remain CI-only.
 - Playwright screenshot capture not run (no Chrome in sandbox).
-- **Deployment of this fix is unverified** until a Vercel build of this
-  branch (preview) or `main` (production) succeeds — see backlog P0.
+- Preview deployment of this fix **verified green** via PR #74's Vercel
+  check; production deployment still pending merge to `main` + prod-smoke
+  — see backlog P0.
