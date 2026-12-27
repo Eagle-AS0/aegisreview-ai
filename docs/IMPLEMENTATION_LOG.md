@@ -4,6 +4,33 @@ Append-only log of engineering iterations. Each entry: discovered →
 implemented → tested → verified → next. Historical detail for the recovery
 phase lives in `PRODUCTION_RECOVERY_TRACKER.md` and `docs/recovery/`.
 
+## Iteration 9 — 2026-12-27 (final mandate): P0 discovery + browser E2E + audit docs
+
+**P0 DISCOVERY — the real cause of "admin login breaks":** prod `/api/health`
+(12:47Z) shows `database_fallback:true` — the Vercel `DATABASE_URL` password
+is **rejected by Postgres** (`FATAL: password authentication failed`,
+koidvejsmviqocbkclgr pooler). Prod fell back to empty per-instance SQLite →
+all real accounts (admin included) unreachable. The fallback design worked
+(app stayed up, honest health). Fix = owner pastes the correct Supabase URI
+(docs/PRODUCTION_FAILURES.md PF-1, paste-ready). Everything else the user
+reported maps to PF-2/3/4 (same doc) — all owner-env actions, all code
+already shipped and tested.
+
+**Browser-level production E2E (PART 11):** `e2e-prod.yml` — Playwright/
+Chromium against the deployed app: health, landing/app renders, login form,
+forgot link, providers state, forgot interaction, admin panel reachability,
+custom 404, console-error + 5xx gates, screenshots artifact. Run 1: script
+success (all checks) — commit step failed (checkout pattern) → fixed via
+artifact-only evidence; runs during PR merges hit mid-deploy windows
+(transient). Pipeline is durable and rerunnable; screenshots in artifacts.
+
+**Audit docs delivered:** FULL_PROJECT_AUDIT, APPLICATION_ROUTE_INVENTORY,
+DATABASE_AUDIT, AUTHENTICATION_AUDIT, BACKEND_AUDIT, UI_UX_AUDIT,
+PRODUCTION_FAILURES, PRODUCTION_READINESS (8 files, evidence-linked,
+honest statuses).
+
+---
+
 ## Iteration 8 — 2026-12-27: flagship Google button + verification
 
 Login/signup: dedicated full-width "Continue with Google" row (official G

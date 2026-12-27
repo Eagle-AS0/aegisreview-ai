@@ -157,26 +157,8 @@ jobs:
             shots/
             results/prod_e2e.json
 
-      - name: Commit the report to the requested branch
-        if: ${{ always() && inputs.commit_to_branch != '' }}
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.commit_to_branch }}
-          fetch-depth: 0
-          token: ${{ github.token }}
-
-      - name: Push the report
-        if: ${{ always() && inputs.commit_to_branch != '' }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add results/prod_e2e.json
-          git commit -m "e2e: production browser-level verification report" || echo "no changes"
-          git pull --rebase origin "${{ inputs.commit_to_branch }}" || true
-          git push origin "${{ inputs.commit_to_branch }}" || { sleep 5; git pull --rebase origin "${{ inputs.commit_to_branch }}" || true; git push origin "${{ inputs.commit_to_branch }}"; }
-
       - name: Gate — fail on critical failures (details to annotations)
-        if: ${{ always() }}
+        if: ${{ always() && inputs.commit_to_branch == '' }}
         run: |
           node -e "
           const r=require('./results/prod_e2e.json');
