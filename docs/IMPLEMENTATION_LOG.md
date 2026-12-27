@@ -4,6 +4,39 @@ Append-only log of engineering iterations. Each entry: discovered →
 implemented → tested → verified → next. Historical detail for the recovery
 phase lives in `PRODUCTION_RECOVERY_TRACKER.md` and `docs/recovery/`.
 
+## Iteration 4 — 2026-12-27: Google Sign-In — audit, fix, activation path
+
+**Audit outcome:** Google sign-in was already fully implemented (PR #44):
+GIS/FedCM rendered button + server-side RS256/JWKS ID-token validation
+(audience, issuer, expiry, server-issued nonce, verified email), a PKCE
+authorization-code redirect flow with CSRF state cookies, single-use
+exchange codes, identity linking (provider+sub), verified-email-only
+auto-linking, role=user for all social signups, and a 31-test OAuth suite.
+**Divergence from the brief's Supabase-Auth wording is deliberate and
+documented** (docs/GOOGLE_AUTH_SETUP.md §1): the app uses first-party JWT
+auth (Supabase = Postgres/storage only, auth.users empty) — adding
+supabase.auth.signInWithOAuth would create a second auth system, which the
+brief itself forbids.
+
+**Discovered + fixed (PR-017):** a GIS-only deployment (client ID set, no
+secret — the recommended setup) reported `google:false` because
+`configured_map` required the secret too → the button never appeared.
+Fix: `providers` reports `google:true` from the client ID alone + honest
+`google_redirect` flag; the SPA falls back to the redirect button only when
+that flag is true. Verified live on the preview in both configuration
+states. New tests (+6 → 491 total): session persistence/refresh for OAuth
+sessions, onboarding→developer-request→pending→tools-blocked chain,
+returning-user profile preservation, no-open-redirect on fail paths,
+GIS-only/full providers shapes, honest 503 for redirect-without-secret.
+
+**Verified honest state:** prod `/api/auth/oauth/providers` →
+`{"google":false,…}` — activation is a configuration action for the owner
+(Google Cloud client + `GOOGLE_CLIENT_ID` env; documented checklist in
+docs/GOOGLE_AUTH_SETUP.md §9). Real-account consent remains the only
+acceptable end-to-end proof (cannot be simulated); no success claimed.
+
+---
+
 ## Iteration 3 — 2026-12-27 (security incident response + smoke coverage)
 
 **Discovered (owner report):** hardcoded super-admin credentials in

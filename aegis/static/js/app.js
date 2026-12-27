@@ -4257,7 +4257,15 @@ curl -s ${base}/api/scans/snippet \\
               width: gisEl.clientWidth > 60 ? Math.min(gisEl.clientWidth, 400) : 320,
             });
           };
-          s.onerror = () => { gisEl.classList.add('hide'); };  /* blocked CDN → redirect flow still available */
+          s.onerror = () => {
+            gisEl.classList.add('hide');
+            /* GIS CDN blocked: fall back to the redirect flow — but only
+               when the server says it is actually usable (secret present);
+               otherwise hide entirely rather than dead-ending on a 503. */
+            if (prov.google_redirect) {
+              document.querySelector('.oauth-btn[data-provider="google"]')?.classList.remove('hide');
+            }
+          };  /* blocked CDN → redirect flow only when configured */
           document.head.appendChild(s);
         } catch { gisEl.classList.add('hide'); }
       }

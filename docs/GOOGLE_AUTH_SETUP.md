@@ -1,10 +1,18 @@
 # Google Sign-In Setup — AegisReview AI
 
-**Status (2026-12-25):** implemented and merged — Google Identity Services
-(FedCM) with the official rendered button, server-side ID-token validation,
-and the app's own session system. **Production activation requires the owner
-to create the Google OAuth client and set one environment variable** (§5) —
-until then the button honestly does not appear.
+**Status (2026-12-27, re-verified):** implementation complete and tested
+(34 OAuth tests incl. the full onboarding→developer-request chain). A live
+probe of `GET /api/auth/oauth/providers` on production returns
+`{"google":false,…}` — **production is NOT yet activated**; the button is
+honestly hidden and email/password sign-in is unaffected. Activation is a
+pure configuration action for the owner (§5 below) — no code changes remain.
+
+**Fix shipped 2026-12-27 (PR-017):** a GIS-only deployment (client ID set,
+no secret — the recommended setup) previously reported `google:false`, so
+the button never appeared. `providers` now reports `google:true` whenever
+GIS is usable (client ID alone) plus an honest `google_redirect` flag for
+the secret-dependent code-flow fallback; the SPA only falls back to the
+redirect button when that flag is true.
 
 ---
 
@@ -173,3 +181,42 @@ and migrate session checks to Supabase JWTs — **and** link `auth.users` to
 the existing `users` table via `user_identities` to preserve roles and
 accounts. That is a deliberate migration (runbook-style, with the §18 safety
 rules), not a drop-in swap, and is intentionally out of scope here.
+
+---
+
+## §9. Owner activation checklist (2026-12-27 — the only remaining work)
+
+1. **Google Cloud Console** → APIs & Services → Credentials → *Create OAuth
+   client ID* → type **Web application**:
+   - **Authorized JavaScript origins** (GIS requirement):
+     - `https://aegisreview-ai.vercel.app` (production)
+     - `http://localhost:8124` and/or your actual local dev origin
+   - **Authorized redirect URI** (only needed if enabling the redirect
+     fallback flow): the callback shown in your OAuth settings —
+     `https://<your-app-origin>/api/auth/oauth/google/callback`
+     (this app's redirect flow uses its own callback, not Supabase's).
+2. **Set environment variables on Vercel** (project → Settings →
+   Environment Variables, then redeploy):
+   - `GOOGLE_CLIENT_ID` — required (GIS). Public by design.
+   - `GOOGLE_CLIENT_SECRET` — optional; only enables the redirect-flow
+     fallback. Server-side env only; **never** in frontend code, frontend
+     env vars, logs, or the repository.
+3. **Verify:** `GET /api/auth/oauth/providers` must return
+   `{"google":true,"google_client_id":"…","google_redirect":…}`; the Google
+   button appears on /app's login and signup panels; complete one real
+   Google sign-in to confirm end-to-end (a real-account consent flow is the
+   only acceptable proof — automation cannot simulate it).
+4. **Returning-user / role rules** (already implemented + tested): new
+   Google accounts start as `user` and see the onboarding wizard; selecting
+   Developer files a **pending** application; no OAuth flow can grant
+   Admin/Super Admin; existing roles are never overwritten.
+
+## §10. Secret hygiene incident note (2026-12-27)
+
+An OAuth client secret was shared in plaintext in chat. Regardless of
+whether it was already rotated: treat any secret that has appeared outside
+a secrets manager as compromised — rotate it in Google Cloud (Credentials →
+Reset secret), store the new value ONLY in Vercel environment variables,
+and never commit it. Note again: the recommended GIS flow needs **no client
+secret at all** — if you enable only GIS, the secret never has to exist on
+the platform, which is the strongest hygiene option.
