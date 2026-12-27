@@ -68,13 +68,13 @@ jobs:
             if echo "$H" | grep -q "database_host_domain"; then
               echo "=== NEW BUILD LIVE on public domain ==="
               echo "$H" | jq -c '.'
-              echo "HEALTH_OK=true" >> "$GITHUB_ENV"
+              echo true > /tmp/health_ok
               break
             fi
             echo "[$i] not yet: $(echo "$H" | head -c 120)"
             sleep 10
           done
-          if [ "$HEALTH_OK" != "true" ]; then
+          if [ "$(cat /tmp/health_ok 2>/dev/null)" != "true" ]; then
             echo "=== public domain still not serving the new build — checking SSO wall ==="
             WALL=$(curl -s -m 10 "https://$DOMAIN/api/health" | grep -c "Log in to Vercel" || true)
             if [ "${WALL:-0}" != "0" ]; then
@@ -112,7 +112,7 @@ jobs:
 
       - name: Fail if the new build is not live
         run: |
-          if [ "$HEALTH_OK" != "true" ]; then
-            curl -s -m 10 "https://aegisreview-ai.vercel.app/api/health" | grep -q "database_host_domain" && HEALTH_OK=true || true
+          if [ "$(cat /tmp/health_ok 2>/dev/null)" != "true" ]; then
+            curl -s -m 10 "https://aegisreview-ai.vercel.app/api/health" | grep -q "database_host_domain" && echo true > /tmp/health_ok || true
           fi
-          [ "$HEALTH_OK" = "true" ] && echo "production verified" || { echo "::error::production still stale"; exit 1; }
+          [ "$(cat /tmp/health_ok 2>/dev/null)" = "true" ] && echo "production verified" || { echo "::error::production still stale"; exit 1; }
