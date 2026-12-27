@@ -26,6 +26,8 @@ class RegisterIn(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=8, max_length=128)
+    # server-enforced legal consent (versions recorded server-side)
+    accept_terms: bool = False
     # §17-C: public registration is User or Developer-application only.
     # "developer" creates a PENDING application (role stays user until a
     # Super Admin approves); "support"/"admin" can never be self-selected.
@@ -102,6 +104,9 @@ class OnboardingIn(BaseModel):
     ``account_type`` may still be chosen here by OAuth newcomers."""
 
     account_type: Literal["user", "developer"] | None = None
+    # legal consent for OAuth-created accounts (first-login wizard) and
+    # renewal after a material document update; versions recorded server-side
+    accept_terms: bool | None = None
     display_name: str | None = Field(default=None, max_length=120)
     organization: str | None = Field(default=None, max_length=160)
     country: str | None = Field(default=None, max_length=80)

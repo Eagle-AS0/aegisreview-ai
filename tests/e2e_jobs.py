@@ -41,7 +41,7 @@ H = {"Authorization": f"Bearer {tok}"}
 # a user account
 email = f"jobs-e2e-{int(time.time())}@ci.dev"
 r = httpx.post(f"{BASE}/api/auth/register", json={
-    "email": email, "full_name": "Jobs E2E", "password": "correct-horse-9"})
+    "email": email, "full_name": "Jobs E2E", "password": "correct-horse-9", "accept_terms": True})
 check("user registered", r.status_code in (200, 201), r.text)
 utok = r.json()["access_token"]
 UH = {"Authorization": f"Bearer {utok}"}

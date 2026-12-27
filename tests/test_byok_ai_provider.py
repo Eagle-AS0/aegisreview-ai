@@ -53,7 +53,7 @@ def login(client, email, password="correct-horse-9"):
 
 def register(client, email, role=None):
     payload = {"email": email, "full_name": "T " + email.split("@")[0],
-               "password": "correct-horse-9"}
+               "password": "correct-horse-9", "accept_terms": True}
     if role:
         payload["role"] = role
     r = client.post("/api/auth/register", json=payload)

@@ -1019,3 +1019,17 @@ code.inline {
    draws its own branded markup; we only size/center the slot) */
 #gis-button { display: flex; justify-content: center; margin: 10px 0 2px; min-height: 40px; }
 #gis-button.hide { display: none; }
+
+/* legal consent footer on the auth card */
+.auth-legal {
+  margin: 14px 0 0; text-align: center;
+  font-size: 12px; color: var(--text-dim); line-height: 1.6;
+}
+.auth-legal a { color: var(--accent-bright); text-decoration: none; }
+.auth-legal a:hover { text-decoration: underline; }
+.auth-legal a:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; border-radius: 3px; }
+.check-line a { color: var(--accent-bright); text-decoration: none; }
+.check-line a:hover { text-decoration: underline; }
+
+/* legal renewal prompt (one-time, non-blocking) */
+.legal-renewal-modal { max-width: 430px; }

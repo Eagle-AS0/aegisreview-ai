@@ -12,6 +12,7 @@ def _register(client, email, role="user"):
             "email": email,
             "full_name": "Mgmt Tester",
             "password": "correct-horse-9",
+            "accept_terms": True,
             "role": role,
         },
     )

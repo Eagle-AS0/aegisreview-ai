@@ -197,7 +197,7 @@ def test_browser_supplied_role_is_ignored(client, roles):
     r = client.post(
         "/api/auth/register",
         json={"email": "wannabe@test.dev", "full_name": "Wannabe",
-              "password": PW, "role": "user"},
+              "password": PW, "role": "user", "accept_terms": True},
     )
     assert r.status_code == 201
     h = _h(_login(client, "wannabe@test.dev", PW)["access_token"])
@@ -225,7 +225,7 @@ def test_public_registration_cannot_create_admin_accounts(client):
     for role in ("admin", "super_admin"):
         r = client.post("/api/auth/register", json={
             "email": f"escalate-{role}@test.dev", "full_name": "Esc",
-            "password": PW, "role": role,
+            "password": PW, "role": role, "accept_terms": True,
         })
         assert r.status_code == 422, f"public registration accepted role={role}"
 
@@ -366,7 +366,8 @@ def test_super_admin_manages_platform_settings(client, super_h):
 
 def test_super_admin_sees_all_tenants_projects_scans_findings(client, super_h):
     """Data belonging to *another* user is visible platform-wide, but not to peers."""
-    owner = {"email": "tenant-owner@test.dev", "full_name": "Tenant", "password": PW}
+    owner = {"email": "tenant-owner@test.dev", "full_name": "Tenant", "password": PW,
+             "accept_terms": True}
     assert client.post("/api/auth/register", json=owner).status_code == 201
     oh = _h(_login(client, owner["email"], PW)["access_token"])
     proj = client.post("/api/projects", headers=oh, json={"name": "Tenant Project"}).json()

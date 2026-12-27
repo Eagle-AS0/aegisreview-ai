@@ -27,6 +27,7 @@ def test_only_admin_can_call_admin_api(client, auth):
             "email": "plain-user@example.com",
             "full_name": "Plain User",
             "password": "correct-horse-9",
+            "accept_terms": True,
             "role": "user",
         },
     )
@@ -68,6 +69,7 @@ def test_ensure_admin_from_env_creates_and_promotes(client, monkeypatch):
             "email": "promote-me@example.com",
             "full_name": "Promote Me",
             "password": "correct-horse-9",
+            "accept_terms": True,
             "role": "user",
         },
     )
