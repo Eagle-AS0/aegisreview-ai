@@ -130,10 +130,14 @@ pending deploy — see §8).
   `create_all` will create the table itself on next cold start, but RLS
   policies for the Supabase REST surface require the owner to run the
   migration in the Supabase SQL editor.
-- Production deploy + public-page verification (`https://aegisreview-ai.vercel
-  .app/terms`, `/privacy`) to be confirmed after merge; prod still carries
-  PF-1 (sqlite fallback until the owner fixes `DATABASE_URL`), which does not
-  affect the static legal pages or the auth-card links.
+- Production verification: **PASSED (2026-12-27)** — `GET /terms` on the
+  public domain serves the versioned page (`Version 1.0 · Last updated
+  2026-12-27`, 17 sections, owner-config checklist) and `/app` serves the
+  consent build. The production deployment had initially been stuck
+  "pending" on Vercel's side (tracked as PF-7, now RESOLVED — the next main
+  commit cleared the queue). Prod still carries PF-1 (sqlite fallback until
+  the owner fixes `DATABASE_URL`), which does not affect the static legal
+  pages or the auth-card links.
 - Consent reminder for Google/Microsoft/Apple native OAuth buttons (non-GIS
   providers are not configured on this deployment); if they are enabled later,
   they inherit the same onboarding gate automatically.

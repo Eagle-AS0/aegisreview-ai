@@ -171,5 +171,18 @@ const UI = (() => {
       });
     });
 
-  return { esc, rich, icon, toast, scoreRing, severityBars, sparkline, sevBadge, sevColor: SEV_COLOR, SEV, timeAgo, scoreChip, empty, skeletonRows, ask };
+  /* Debounce: coalesce rapid keystrokes into one trailing invocation.
+     Keeps filtering smooth on large lists and, for any future server-backed
+     search, prevents a request per keystroke. */
+  function debounce(fn, wait = 180) {
+    let t = null;
+    const wrapped = (...args) => {
+      clearTimeout(t);
+      t = setTimeout(() => { t = null; fn(...args); }, wait);
+    };
+    wrapped.cancel = () => { clearTimeout(t); t = null; };
+    return wrapped;
+  }
+
+  return { esc, rich, icon, toast, scoreRing, severityBars, sparkline, sevBadge, sevColor: SEV_COLOR, SEV, timeAgo, scoreChip, empty, skeletonRows, ask, debounce };
 })();

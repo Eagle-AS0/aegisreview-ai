@@ -1033,3 +1033,6 @@ code.inline {
 
 /* legal renewal prompt (one-time, non-blocking) */
 .legal-renewal-modal { max-width: 430px; }
+
+/* WebP picture wrappers (§4): keep legacy layout metrics identical */
+.auth-logo-wrap { display: block; font-size: 0; line-height: 0; }

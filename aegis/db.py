@@ -321,6 +321,34 @@ class DeveloperRequest(Base):
     user = relationship("User", back_populates="developer_request", foreign_keys=[user_id])
 
 
+class IdempotencyRecord(Base):
+    """Client-supplied Idempotency-Key → created object, for replay safety.
+
+    Expensive state-changing operations (scan creation, background scan jobs)
+    accept an ``Idempotency-Key`` header. The first successful create stores
+    (user, kind, key) → object id; a retry with the same triple returns the
+    ORIGINAL object instead of creating a duplicate. Keys are scoped per user
+    per kind, so users can never collide with each other. Rows are small and
+    pruned by retention; they contain no sensitive payload.
+    """
+
+    __tablename__ = "idempotency_records"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(32))
+    idem_key: Mapped[str] = mapped_column(String(128))
+    object_id: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    __table_args__ = (
+        UniqueConstraint("user_id", "kind", "idem_key", name="uq_idem_user_kind_key"),
+    )
+
+
 class LegalConsent(Base):
     """Server-side record of legal-document acceptance (Terms + Privacy).
 
@@ -1191,6 +1219,14 @@ class TicketMessage(Base):
 # --------------------------------------------------------------------------- #
 def _build_engine(url: str):
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    if not url.startswith("sqlite"):
+        # Bound any single statement's time on Postgres (Supabase) so a
+        # pathological query can neither pin a connection nor stall a request
+        # indefinitely. The worker uses the same engine; large-scan inserts
+        # stay well under the default. Configurable, 0 disables.
+        ms = settings.DB_STATEMENT_TIMEOUT_MS
+        if ms and int(ms) > 0:
+            connect_args["server_settings"] = {"statement_timeout": str(int(ms))}
     return create_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
 

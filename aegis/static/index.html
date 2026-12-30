@@ -20,13 +20,13 @@
 
 <!-- boot splash: visible until app.js decides auth vs. workspace -->
 <div id="boot-splash" aria-hidden="true">
-  <img src="/static/img/logo-mark.png" alt="" width="72" height="72">
+  <picture><source type="image/webp" srcset="/static/img/logo-mark.webp"><img src="/static/img/logo-mark.png" alt="" width="72" height="72" fetchpriority="high"></picture>
 </div>
 
 <!-- ==================== AUTH ==================== -->
 <div id="auth-screen" class="auth-wrap hide">
   <main class="auth-card">
-    <img class="auth-logo" src="/static/img/logo-full.png" alt="AegisReview AI" width="568" height="367">
+    <picture class="auth-logo-wrap"><source type="image/webp" srcset="/static/img/logo-full.webp"><img class="auth-logo" src="/static/img/logo-full.png" alt="AegisReview AI" width="568" height="367" fetchpriority="high"></picture>
 
     <h1 id="auth-title" class="auth">Welcome back!</h1>
     <div class="sub" id="auth-sub">Sign in to continue to your security workspace.</div>
@@ -170,7 +170,7 @@
   <!-- rail -->
   <nav class="rail">
     <div class="brand">
-      <img class="brand-logo" src="/static/img/logo-mark.png" alt="" width="34" height="34">
+      <picture><source type="image/webp" srcset="/static/img/logo-mark.webp"><img class="brand-logo" src="/static/img/logo-mark.png" alt="" width="34" height="34"></picture>
       <div>
         <div class="brand-name">AegisReview <span>AI</span></div>
         <div class="brand-sub">security workspace</div>

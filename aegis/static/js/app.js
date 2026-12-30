@@ -840,11 +840,39 @@ def restore():
           if (!body) { UI.toast('Write a message first', 'err'); return; }
           const btn = composer.querySelector('#chat-send');
           btn.disabled = true;
+          /* optimistic: append the message to the thread at once; on failure
+             reload restores server truth and the error is surfaced */
+          const thread = host.querySelector('#chat-thread');
+          const pendingId = `pending-${Date.now()}`;
+          if (thread) {
+            const me = AegisAPI.user() || {};
+            const el = document.createElement('div');
+            el.className = 'list-row chat-pending';
+            el.id = pendingId;
+            el.style.cssText = 'cursor:default;align-items:flex-start;opacity:.55';
+            el.innerHTML = `<div class="lr-main">
+              <div class="lr-title" style="font-size:12.5px">${UI.esc(me.full_name || 'You')}</div>
+              <div class="lr-meta">${UI.esc(body)}</div>
+              <div class="lr-meta hint chat-status">sending…</div>
+            </div>`;
+            thread.appendChild(el);
+            thread.scrollTop = thread.scrollHeight;
+          }
           try {
             await AegisAPI.sendProjectMessage(pid, body);
-            UI.toast('Message sent', 'ok');
+            const pending = document.getElementById(pendingId);
+            if (pending) pending.remove();
             loadThread();
-          } catch (e) { UI.toast(e.message, 'err'); btn.disabled = false; }
+          } catch (e) {
+            const pending = document.getElementById(pendingId);
+            if (pending) {
+              pending.style.opacity = '1';
+              const st = pending.querySelector('.chat-status');
+              if (st) st.textContent = 'failed to send — try again';
+            }
+            btn.disabled = false;
+            UI.toast(e.message, 'err');
+          }
         });
       } catch (e) {
         host.querySelector('#chat-thread').innerHTML = UI.empty('Could not load conversation', e.message);
@@ -1451,7 +1479,7 @@ def restore():
         el.style.display = show ? '' : 'none';
       });
     };
-    host.querySelector('#f-search').addEventListener('input', applyFilters);
+    host.querySelector('#f-search').addEventListener('input', UI.debounce(applyFilters));
     host.querySelectorAll('#sev-filters .chip').forEach(chip => chip.addEventListener('click', () => {
       host.querySelectorAll('#sev-filters .chip').forEach(c => c.classList.toggle('on', c === chip));
       applyFilters();
@@ -2109,7 +2137,7 @@ def restore():
         row.style.display = show ? '' : 'none';
       });
     };
-    host.querySelector('#g-search').addEventListener('input', apply);
+    host.querySelector('#g-search').addEventListener('input', UI.debounce(apply));
     host.querySelectorAll('#g-sev .chip').forEach(c => c.addEventListener('click', () => {
       host.querySelectorAll('#g-sev .chip').forEach(x => x.classList.toggle('on', x === c));
       apply();
@@ -2376,15 +2404,22 @@ def restore():
     </div>`;
 
     host.querySelector('#n-all').addEventListener('click', async () => {
-      try { await AegisAPI.markAllNotificationsRead(); UI.toast('All marked read', 'ok'); renderNotifications(host); refreshBell(); }
-      catch (e) { UI.toast(e.message, 'err'); }
+      // optimistic: clear unread styling at once; re-render restores truth on failure
+      host.querySelectorAll('[data-notif]').forEach(row => { row.dataset.read = '1'; row.classList.add('read'); });
+      refreshBell();
+      try { await AegisAPI.markAllNotificationsRead(); UI.toast('All marked read', 'ok'); }
+      catch (e) { UI.toast(e.message, 'err'); renderNotifications(host); refreshBell(); }
     });
     host.querySelectorAll('[data-notif]').forEach(row => row.addEventListener('click', async () => {
       const scanId = row.dataset.scan;
-      try {
-        if (!row.dataset.read) { await AegisAPI.markNotificationRead(row.dataset.notif); row.dataset.read = '1'; refreshBell(); }
-        if (scanId) openScan(scanId);
-      } catch (e) { UI.toast(e.message, 'err'); }
+      // optimistic: mark read immediately, navigate; roll back + report on failure
+      const wasUnread = !row.dataset.read;
+      if (wasUnread) { row.dataset.read = '1'; row.classList.add('read'); refreshBell(); }
+      if (scanId) openScan(scanId);
+      if (wasUnread) {
+        try { await AegisAPI.markNotificationRead(row.dataset.notif); }
+        catch (e) { delete row.dataset.read; row.classList.remove('read'); refreshBell(); UI.toast(e.message, 'err'); }
+      }
     }));
   }
 
@@ -2954,12 +2989,12 @@ def restore():
     }));
     wireAiSupportLinks(host);
     const search = host.querySelector('#sup-search');
-    if (search) search.addEventListener('input', () => {
+    if (search) search.addEventListener('input', UI.debounce(() => {
       const q = search.value.toLowerCase();
       host.querySelectorAll('#sup-list .list-row').forEach(row => {
         row.style.display = row.textContent.toLowerCase().includes(q) ? '' : 'none';
       });
-    });
+    }));
   }
 
   /* ------------------------------------------------------------------ *
@@ -3570,12 +3605,12 @@ def restore():
 
     host.querySelectorAll('.finding-head').forEach(h => h.addEventListener('click', () =>
       h.parentElement.classList.toggle('open')));
-    host.querySelector('#r-search').addEventListener('input', (e) => {
+    host.querySelector('#r-search').addEventListener('input', UI.debounce((e) => {
       const q = e.target.value.toLowerCase();
       host.querySelectorAll('[data-rule]').forEach(el => {
         el.style.display = el.textContent.toLowerCase().includes(q) ? '' : 'none';
       });
-    });
+    }));
   }
 
   /* ------------------------------------------------------------------ *

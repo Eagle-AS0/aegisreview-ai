@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     # Observability: "plain" (default) or "json" structured logs.
     LOG_FORMAT: str = "plain"
 
+    # Per-statement Postgres timeout (ms) — bounds pathological queries; 0
+    # disables. Applied as a server_settings connect_arg (Postgres only).
+    DB_STATEMENT_TIMEOUT_MS: int = 20000
+
     # limits
     MAX_UPLOAD_MB: int = 5
     MAX_REPO_MB: int = 25
