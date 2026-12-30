@@ -8,19 +8,19 @@ license = { text = "MIT" }
 # Pins mirror requirements.txt exactly — Vercel's Python build installs from
 # this file, so production runs the same versions the test suite ran against.
 dependencies = [
-  "fastapi==0.168.1",
-  "starlette==1.10.0",
-  "uvicorn[standard]==0.34.0",
-  "sqlalchemy==2.0.36",
-  "pydantic[email]==2.10.4",
-  "pydantic-settings==2.7.0",
+  "fastapi==0.169.0",
+  "starlette==1.11.2",
+  "uvicorn[standard]==0.58.0",
+  "sqlalchemy==2.1.10",
+  "pydantic[email]==2.14.4",
+  "pydantic-settings==2.16.4",
   "python-jose[cryptography]==3.5.0",
   # BYOK: user AI provider keys are encrypted at rest with Fernet (aegis/crypto.py).
   "cryptography==51.0.1",
-  "httpx==0.28.1",
+  "httpx==0.29.0",
   "bcrypt==4.2.1",
-  "python-multipart==0.0.34",
-  "psycopg2-binary==2.9.10 ; platform_system != 'Darwin'",
+  "python-multipart==0.0.37",
+  "psycopg2-binary==2.9.13 ; platform_system != 'Darwin'",
   "dulwich==1.2.22",
   "redis==8.2.1",
 ]
