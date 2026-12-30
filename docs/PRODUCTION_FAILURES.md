@@ -87,3 +87,21 @@ status → verification evidence. Updated 2026-12-27T12:50Z.
 
 - Fixed via external build script (PR #73; parallel-session PR #74
   converged). CI green. Delivery to the domain still governed by PF-2.
+
+## PF-7 · RESOLVED · Vercel production deployment stuck "pending" (legal release not aliased)
+
+- **First observed:** 2026-12-27 ~14:23Z, merge commit `3c60807` (PR #91 — Terms/Privacy + consent).
+- **Evidence:** GitHub commit status `Vercel: pending — Waiting for checks to complete`
+  unchanged for >1h after all required checks completed (CI success on main).
+  `https://aegisreview-ai.vercel.app/terms` → 404 (fetch_page); `/app` served
+  the pre-legal build. `GET /api/health` stayed 200 from the previous
+  deployment. The identical code passed the PR's Vercel *preview* deploy and
+  full CI, so this was a production-pipeline stall, not a build problem.
+- **Agent-side diagnosis limit:** the Vercel connector token cannot read
+  deployments (`Access denied` on `list_deployments`; PR-012 scope loss), so
+  the stuck build's logs were not inspectable from the session.
+- **Resolution (same day):** the next commit to `main` (PR #92) re-triggered
+  the production build and cleared the queue. Verified from the public
+  domain: `GET /terms` now serves the versioned legal page and `/app` serves
+  the consent build.
+- **Status: RESOLVED — production verification passed for the legal release.**

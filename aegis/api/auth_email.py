@@ -12,10 +12,18 @@ from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
 from pydantic import BaseModel, EmailStr, Field
 
+from .. import ratelimit as rl
 from ..config import settings
 from ..db import PasswordResetToken, SessionLocal, User, func
 from ..security import create_token, decode, hash_password
 from .mail import mail_configured, send_mail
+
+# password-recovery abuse guards: per-IP request budget + a tighter per-email
+# budget (a link storm against one mailbox is the cheapest attack here), and a
+# smaller cap on reset attempts themselves (tokens are single-use anyway).
+_RESET_REQ_IP_HOURLY = 5
+_RESET_REQ_EMAIL_HOURLY = 3
+_RESET_APPLY_HOURLY = 10
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -58,9 +66,14 @@ def _find_user(email: str) -> User | None:
 
 
 @router.post("/forgot")
-def forgot(payload: ForgotIn):
+def forgot(payload: ForgotIn, request: Request = None):
     """Request a reset link. The response is deliberately uniform so the
     endpoint cannot be used to probe which addresses exist."""
+    ip = request.client.host if request is not None and request.client else "unknown"
+    if not rl.hit("pwreset_ip", ip, _RESET_REQ_IP_HOURLY, 3600):
+        raise HTTPException(429, "Too many reset requests. Please try again later.")
+    if not rl.hit("pwreset_email", payload.email.lower(), _RESET_REQ_EMAIL_HOURLY, 3600):
+        raise HTTPException(429, "Too many reset requests. Please try again later.")
     if not email_ready():
         return {"ok": False, "detail": NOT_CONFIGURED}
     user = _find_user(payload.email)
@@ -172,6 +185,9 @@ def _reset_mail_html(name: str, link: str) -> str:
 
 @router.post("/reset")
 def reset(payload: ResetIn, request: Request = None):
+    ip = request.client.host if request is not None and request.client else "unknown"
+    if not rl.hit("pwreset_apply", ip, _RESET_APPLY_HOURLY, 3600):
+        raise HTTPException(429, "Too many attempts. Please try again later.")
     claims = decode(payload.token, expect="reset")
     if claims is None:
         raise HTTPException(400, "This reset link is invalid or has expired.")

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
 
+import argon2
 import bcrypt
 from fastapi import Depends, Header, HTTPException, status
 from jose import JWTError, jwt
@@ -15,19 +16,54 @@ from .db import SessionLocal, User, UserRole, permissions_for_role
 
 ALGORITHM = "HS256"
 
+_argon = argon2.PasswordHasher(
+    time_cost=3, memory_cost=65536, parallelism=4, hash_len=32, salt_len=16
+)
+
 
 # --------------------------------------------------------------------------- #
 # passwords
 # --------------------------------------------------------------------------- #
 def hash_password(password: str) -> str:
-    # bcrypt silently ignores bytes past 72; truncate explicitly so behaviour is
-    # predictable rather than surprising.
-    return bcrypt.hashpw(password.encode()[:72], bcrypt.gensalt()).decode()
+    """Hash with Argon2id (OWASP baseline: t=3, m=64 MiB, p=4).
+
+    Argon2id is memory-hard, which bcrypt is not — it is the current OWASP
+    Password Storage recommendation. bcrypt hashes are still *verified*
+    (``verify_password``) so pre-existing accounts keep working; they are
+    transparently upgraded on successful sign-in (``needs_rehash``).
+    """
+    return _argon.hash(password)
 
 
 def verify_password(password: str, hashed: str) -> bool:
+    if not hashed:
+        return False
+    if hashed.startswith(("argon2$", "$argon2")):
+        try:
+            return _argon.verify(hashed, password)
+        except (argon2.exceptions.Argon2Error, ValueError, TypeError):
+            return False
+    # legacy bcrypt hashes ($2a$/$2b$/$2y$); bcrypt silently ignores bytes
+    # past 72 — truncate explicitly so behaviour stays predictable.
     try:
         return bcrypt.checkpw(password.encode()[:72], hashed.encode())
+    except (ValueError, TypeError):
+        return False
+
+
+def needs_rehash(hashed: str) -> bool:
+    """True when ``hashed`` should be upgraded to the current Argon2id params.
+
+    Covers both legacy bcrypt hashes and Argon2id hashes created with older
+    (weaker) parameters. Calling this after a *successful* verification and
+    rehashing gives transparent migration with no user-facing change.
+    """
+    if not hashed:
+        return False
+    if not hashed.startswith(("argon2$", "$argon2")):
+        return True  # legacy bcrypt → upgrade
+    try:
+        return _argon.check_needs_rehash(hashed)
     except (ValueError, TypeError):
         return False
 

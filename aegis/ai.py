@@ -39,6 +39,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from . import circuit
 from .config import settings
 from . import providers as provider_registry
 
@@ -184,6 +185,18 @@ def review(
     except provider_registry.ProviderConfigError as exc:
         raise AIUnavailable(str(exc)) from None
 
+    # circuit breaker: after repeated consecutive transport failures the
+    # provider is skipped for a cooldown instead of piling up doomed calls.
+    # Never fabricates results — an open circuit surfaces an honest error.
+    _breaker = f"ai:{credentials.provider}:{base_url}"
+    if not circuit.allow(_breaker):
+        err = AIError(
+            "Your AI provider is temporarily unavailable (repeated failures "
+            "recently). Try again in about a minute — nothing was sent."
+        )
+        err.category = provider_registry.PROVIDER_UNAVAILABLE  # type: ignore[attr-defined]
+        raise err
+
     payload = build_payload(scan, findings)
     body = {
         "model": credentials.model,
@@ -211,11 +224,14 @@ def review(
         # message shown to the user.
         code = int(exc.code)
         status, message = provider_registry._classify_http(code)
+        if status == provider_registry.PROVIDER_UNAVAILABLE:
+            circuit.record_failure(_breaker)   # 429/5xx — transient, count it
         err = AIError(message)
         err.category = status          # type: ignore[attr-defined]
         err.http_status = code         # type: ignore[attr-defined]
         raise err from None
     except (URLError, TimeoutError, OSError):
+        circuit.record_failure(_breaker)
         err = AIError(
             f"The AI provider could not be reached within "
             f"{settings.AI_TIMEOUT_SECONDS}s."
@@ -248,6 +264,8 @@ def review(
         err = AIError("AI provider did not return valid JSON recommendations.")
         err.category = provider_registry.CONFIGURATION_ERROR  # type: ignore[attr-defined]
         raise err from None
+
+    circuit.record_success(_breaker)
 
     out: list[dict[str, Any]] = []
     for item in items[: settings.AI_MAX_FINDINGS]:

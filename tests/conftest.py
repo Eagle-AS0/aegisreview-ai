@@ -30,6 +30,18 @@ def client():
         yield c
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Rate limiter state must not leak across tests: the suite creates many
+    accounts from one test IP, which would trip the production signup guard
+    (5/hour/IP) that the security tests deliberately exercise."""
+    from aegis import ratelimit as rl
+
+    rl.reset_for_tests()
+    yield
+    rl.reset_for_tests()
+
+
 @pytest.fixture(scope="session")
 def demo_token(client) -> str:
     r = client.post("/api/auth/login", json={"email": "demo@aegis.dev", "password": "aegis-demo-2024"})

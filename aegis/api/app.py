@@ -19,10 +19,13 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    FastAPI, File, Form, Header, HTTPException, Query, Request,
+    Response, UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import and_, func, or_, text
 from sqlalchemy.exc import IntegrityError
@@ -74,6 +77,8 @@ from ..db import (
 from .. import ai as ai_module
 from .. import byok as byok_service
 from .. import reviews as review_service
+from .. import cache as app_cache
+from .. import idempotency as idem
 from .. import ratelimit as rl
 from .. import redis_client as redis_client_module
 from .. import jobs as jobs_queue
@@ -99,6 +104,7 @@ from ..security import (
     decode,
     hash_password,
     has_permission,
+    needs_rehash,
     refresh_token,
     admin_permission,
     require_permission,
@@ -629,6 +635,7 @@ def seed_supported_languages() -> None:
                 )
             )
         db.commit()
+        app_cache.delete_prefix("langs:")
     except IntegrityError:
         db.rollback()  # a concurrent cold start seeded the same rows
     finally:
@@ -642,6 +649,10 @@ def seed_supported_languages() -> None:
 def register(payload: RegisterIn, db: Db, request: Request):
     if not settings.ALLOW_REGISTRATION:
         raise HTTPException(403, "Registration is disabled")
+    # signup abuse guard: 5 accounts/hour per IP (shared brute-force surface
+    # with login; Redis-backed in production so multi-instance counts agree)
+    if not rl.hit("signup", _client_ip(request), 5, 3600):
+        raise HTTPException(429, "Too many sign-up attempts. Please try again later.")
     if db.query(User).filter(func.lower(User.email) == payload.email.lower()).first():
         raise HTTPException(409, "An account with this email already exists")
     # legal consent is enforced server-side: the checkbox alone (client-side)
@@ -754,7 +765,8 @@ def login(payload: LoginIn, db: Db, request: Request):
     if _login_blocked(_rl_key):
         raise HTTPException(429, "Too many failed sign-in attempts. Please wait a minute and try again.")
     user = db.query(User).filter(func.lower(User.email) == payload.email.lower()).first()
-    _hash_ok = bool(user and user.hashed_password.startswith(("$2a$", "$2b$", "$2y$")))
+    _hash_ok = bool(user and user.hashed_password.startswith(
+        ("$2a$", "$2b$", "$2y$", "argon2$", "$argon2")))
     password_ok = verify_password(
         payload.password, user.hashed_password if _hash_ok else _DUMMY_PASSWORD_HASH)
     if not user or not password_ok:
@@ -772,6 +784,11 @@ def login(payload: LoginIn, db: Db, request: Request):
         raise HTTPException(403, "Email not verified. Check your inbox for the "
                                  "verification link, or resend it from the sign-in page.")
     _clear_login_failures(_rl_key)
+    # transparent hash upgrade: legacy bcrypt (or older Argon2id params) is
+    # rehashed with the current Argon2id parameters on successful sign-in —
+    # the user notices nothing, the stored hash only ever gets stronger.
+    if needs_rehash(user.hashed_password):
+        user.hashed_password = hash_password(payload.password)
     log_action(db, user, "auth.login", f"Signed in as {user.email}", request)
     db.commit()
     return TokenOut(
@@ -1155,6 +1172,20 @@ def admin_info_required_developer_request(request_id: str, payload: ReviewNoteIn
 # --------------------------------------------------------------------------- #
 # scanning
 # --------------------------------------------------------------------------- #
+def _page_params(limit: int, offset: int, default_limit: int = 50,
+                 max_limit: int = 200) -> tuple[int, int]:
+    """Clamp list-pagination params: stable caps, sane floors.
+
+    All list endpoints return an ``X-Total-Count`` header alongside the
+    window so clients can page without loading every row.
+    """
+    return max(1, min(limit, max_limit)), max(0, min(offset, 100_000))
+
+
+def _total(q) -> int:
+    return q.count()
+
+
 def _client_ip(request: Request | None) -> str:
     if request is not None and request.client is not None:
         return request.client.host
@@ -1294,9 +1325,25 @@ def _throttle_snippet(request: Request | None, user: User | None) -> None:
 
 
 @app.post("/api/scans/snippet", response_model=ScanDetail, tags=["scans"])
-def scan_snippet(payload: SnippetIn, db: Db, user: OptionalUser, request: Request):
-    """Scan a code snippet. Works without auth (ephemeral demo scans go to a guest user)."""
+def scan_snippet(payload: SnippetIn, db: Db, user: OptionalUser, request: Request,
+                 response: Response,
+                 idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
+    """Scan a code snippet. Works without auth (ephemeral demo scans go to a guest user).
+
+    Authenticated callers may send an ``Idempotency-Key``: a retried request
+    with the same key returns the original scan instead of creating a
+    duplicate (response header ``Idempotency-Replayed: true``).
+    """
     _throttle_snippet(request, user)
+    if not isinstance(idempotency_key, str):
+        idempotency_key = None  # direct (non-FastAPI) calls see the raw default
+    if user is not None:
+        rec = idem.find_replay(db, user.id, "scan_snippet", idempotency_key or "")
+        if rec is not None:
+            prior = db.get(Scan, rec.object_id)
+            if prior is not None:
+                response.headers["Idempotency-Replayed"] = "true"
+                return scan_to_detail(prior)
     clean = payload.code[:400_000]
     name = payload.filename or "snippet.py"
     language = _validate_language(db, payload.language)
@@ -1313,6 +1360,9 @@ def scan_snippet(payload: SnippetIn, db: Db, user: OptionalUser, request: Reques
         return result_to_transient_detail(result, name)
     scan = persist_scan(db, result, target=name, kind="snippet",
                         owner=user, project_id=project_id)
+    if idempotency_key:
+        idem.record(db, user.id, "scan_snippet", idempotency_key, scan.id)
+        db.commit()
     return scan_to_detail(scan)
 
 
@@ -1321,9 +1371,11 @@ async def scan_upload(
     db: Db,
     user: CurrentUser,
     request: Request,
+    response: Response,
     file: UploadFile = File(...),
     project_id: str | None = Form(default=None),
     language: str | None = Form(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
     """Upload a single file or a .zip archive of a project.
 
@@ -1331,6 +1383,12 @@ async def scan_upload(
     users select a supported language). ZIP archives are multi-language and
     always auto-detected per file.
     """
+    # uploads are the most expensive inline path (extraction + full scan):
+    # same hourly budget family as snippet scans, per user
+    if not rl.hit("upload_scan", f"user:{user.id}", _SNIPPET_USER_HOURLY_LIMIT, 3600):
+        raise HTTPException(429, "Upload scan limit reached — try again later.")
+    if not isinstance(idempotency_key, str):
+        idempotency_key = None  # direct (non-FastAPI) calls see the raw default
     selected_language = _validate_language(db, language)
     if project_id:
         owned_project(db, project_id, user)
@@ -1423,9 +1481,19 @@ def _throttle_repo(user_id: str) -> None:
 
 
 @app.post("/api/scans/repo", response_model=ScanDetail, tags=["scans"])
-def scan_repo(payload: RepoScanIn, db: Db, user: CurrentUser, request: Request):
+def scan_repo(payload: RepoScanIn, db: Db, user: CurrentUser, request: Request,
+              response: Response,
+              idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
     """Shallow-clone a public repository from an allowlisted forge and analyse it."""
     _throttle_repo(user.id)
+    if not isinstance(idempotency_key, str):
+        idempotency_key = None  # direct (non-FastAPI) calls see the raw default
+    rec = idem.find_replay(db, user.id, "scan_repo", idempotency_key or "")
+    if rec is not None:
+        prior = db.get(Scan, rec.object_id)
+        if prior is not None:
+            response.headers["Idempotency-Replayed"] = "true"
+            return scan_to_detail(prior)
     if payload.project_id:
         owned_project(db, payload.project_id, user)
     try:
@@ -1441,6 +1509,8 @@ def scan_repo(payload: RepoScanIn, db: Db, user: CurrentUser, request: Request):
             db, result, target=info.label, kind="repo", owner=user,
             project_id=payload.project_id,
         )
+        if idempotency_key:
+            idem.record(db, user.id, "scan_repo", idempotency_key, scan.id)
         log_action(db, user, "scan.repo",
                    f"Repository scan {info.label}: score {scan.score}/100", request)
         db.commit()
@@ -1462,7 +1532,9 @@ def scan_repo(payload: RepoScanIn, db: Db, user: CurrentUser, request: Request):
 
 
 @app.get("/api/scans", response_model=list[ScanSummary], tags=["scans"])
-def list_scans(db: Db, user: CurrentUser, project_id: str | None = None, limit: int = 50):
+def list_scans(db: Db, user: CurrentUser, response: Response,
+               project_id: str | None = None, limit: int = 50,
+               offset: int = 0):
     conds = [Scan.owner_id == user.id]
     if user.role == UserRole.DEVELOPER:
         # developers also see scans of the projects assigned to them
@@ -1474,12 +1546,17 @@ def list_scans(db: Db, user: CurrentUser, project_id: str | None = None, limit: 
     q = db.query(Scan).filter(or_(*conds))
     if project_id:
         q = q.filter(Scan.project_id == project_id)
-    return [ScanSummary.model_validate(s) for s in q.order_by(Scan.created_at.desc()).limit(limit)]
+    limit, offset = _page_params(limit, offset)
+    response.headers["X-Total-Count"] = str(_total(q))
+    # stable ordering: created_at desc + id tiebreak (same-second inserts)
+    return [ScanSummary.model_validate(s) for s in
+            q.order_by(Scan.created_at.desc(), Scan.id.desc())
+            .offset(offset).limit(limit)]
 
 
 @app.get("/api/findings", response_model=list[FindingLiteOut], tags=["scans"])
-def list_findings(db: Db, user: CurrentUser, limit: int = 200,
-                  severity: str | None = None):
+def list_findings(db: Db, user: CurrentUser, response: Response, limit: int = 200,
+                  severity: str | None = None, offset: int = 0):
     """Cross-scan findings list for the Findings page — one query.
 
     The page previously fetched 30 scan summaries plus up to 8 full
@@ -1500,9 +1577,11 @@ def list_findings(db: Db, user: CurrentUser, limit: int = 200,
         .join(Scan, Finding.scan_id == Scan.id).filter(or_(*conds))
     if severity:
         q = q.filter(Finding.severity == severity)
-    limit = max(1, min(limit, 500))
+    limit, offset = _page_params(limit, offset, max_limit=500)
+    response.headers["X-Total-Count"] = str(q.count())
     rows = (q.with_entities(Finding, Scan.target.label("scan_target"))
-            .order_by(Scan.created_at.desc()).limit(limit).all())
+            .order_by(Scan.created_at.desc(), Finding.id.desc())
+            .offset(offset).limit(limit).all())
     return [
         FindingLiteOut(
             id=f.id, scan_id=f.scan_id, scan_target=target, rule_id=f.rule_id,
@@ -1685,14 +1764,18 @@ def _project_aggregates(db: Session, ids: set[str]) -> dict[str, dict]:
 
 
 @app.get("/api/projects", response_model=list[ProjectOut], tags=["projects"])
-def list_projects(db: Db, user: CurrentUser):
+def list_projects(db: Db, user: CurrentUser, response: Response, limit: int = 100,
+                  offset: int = 0):
     q = db.query(Project)
     if user.role == UserRole.DEVELOPER:
         # developers see their own projects plus projects assigned to them
         q = q.filter(or_(Project.owner_id == user.id, Project.assigned_to_id == user.id))
     else:
         q = q.filter(Project.owner_id == user.id)
-    projects = q.order_by(Project.created_at.desc()).all()
+    limit, offset = _page_params(limit, offset)
+    response.headers["X-Total-Count"] = str(q.count())
+    projects = (q.order_by(Project.created_at.desc(), Project.id.desc())
+                .offset(offset).limit(limit).all())
     ids = {p.assigned_to_id for p in projects if p.assigned_to_id}
     names: dict[str, str] = {}
     if ids:
@@ -1928,9 +2011,11 @@ async def scan_upload_job(
     db: Db,
     user: CurrentUser,
     request: Request,
+    response: Response,
     file: UploadFile = File(...),
     project_id: str | None = Form(default=None),
     include_tests: bool = Form(default=False),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
     """Queue a ZIP upload for background scanning (master-prompt §D workflow).
 
@@ -1943,8 +2028,19 @@ async def scan_upload_job(
     """
     if not jobs_queue.enabled():
         raise HTTPException(409, "Background jobs are not enabled on this deployment.")
+    if not isinstance(idempotency_key, str):
+        idempotency_key = None  # direct (non-FastAPI) calls see the raw default
     if project_id:
         owned_project(db, project_id, user)
+    # duplicate-job prevention: an Idempotency-Key (or a repeat submit with
+    # the same key) re-attaches to the ORIGINAL queued job instead of
+    # enqueueing the same archive twice
+    rec = idem.find_replay(db, user.id, "scan_job", idempotency_key or "")
+    if rec is not None:
+        prior = db.get(ScanJob, rec.object_id)
+        if prior is not None and prior.status not in ("dead",):
+            response.headers["Idempotency-Replayed"] = "true"
+            return jobs_queue.job_out(prior)
     name = (file.filename or "upload.zip").split("/")[-1]
     if not name.lower().endswith(".zip"):
         raise HTTPException(422, "Background scanning accepts .zip project archives only.")
@@ -1975,6 +2071,9 @@ async def scan_upload_job(
 
     job.artifact_path = str(artifact_root)
     db.commit()
+    if idempotency_key:
+        idem.record(db, user.id, "scan_job", idempotency_key, job.id)
+        db.commit()
     jobs_queue.enqueue(db, job)
     log_action(db, user, "scan.job_queued", f"Queued background scan of {name}", request)
     db.commit()
@@ -2006,6 +2105,14 @@ def get_scan_job(job_id: str, db: Db, user: CurrentUser):
         if job.heartbeat_at else None
     )
     return out
+
+
+@app.get("/api/admin/metrics", tags=["admin"])
+def admin_metrics_json(_: User = admin_permission("platform.settings.manage")):
+    """Latency/error baseline for dashboards (#32): p50/p95/p99 per route,
+    error rate and job/AI counters, in JSON. In-process window — see the
+    Prometheus exposition for the scrape-format equivalent."""
+    return app_metrics.summary()
 
 
 @app.get("/api/metrics", tags=["meta"])
@@ -2095,7 +2202,7 @@ def _log_v1(db, user, key, request, action, scan_id=None, status=200) -> None:
 def v1_scan_snippet(payload: SnippetIn, db: Db, request: Request):
     user, key = _authenticate_v1(request, db)
     _throttle_v1(user, key)
-    detail = scan_snippet(payload, db, user, request)
+    detail = scan_snippet(payload, db, user, request, Response())
     _log_v1(db, user, key, request, "scan.create_snippet", detail.id)
     return detail
 
@@ -2107,7 +2214,7 @@ async def v1_scan_upload(db: Db, request: Request,
                          language: str | None = Form(default=None)):
     user, key = _authenticate_v1(request, db)
     _throttle_v1(user, key)
-    detail = await scan_upload(db, user, request, file, project_id, language)
+    detail = await scan_upload(db, user, request, Response(), file, project_id, language)
     _log_v1(db, user, key, request, "scan.create_upload", detail.id)
     return detail
 
@@ -2312,21 +2419,39 @@ def _unread_count(db: Session, user_id: str) -> int:
 # --------------------------------------------------------------------------- #
 # supported languages (PDF M15 — selectable at upload, admin-managed)
 # --------------------------------------------------------------------------- #
-@app.get("/api/languages", response_model=list[LanguageOut], tags=["languages"])
-def list_languages(db: Db, user: CurrentUser, enabled_only: bool = True):
+def _load_languages(db: Db, enabled_only: bool):
     q = db.query(SupportedLanguage)
     if enabled_only:
         q = q.filter(SupportedLanguage.enabled.is_(True))
     rows = q.order_by(SupportedLanguage.name).all()
     engine = {l.lower() for l in ENGINE_LANGUAGES}
     return [
-        LanguageOut(
-            id=r.id, name=r.name, file_extensions=r.file_extensions,
-            enabled=r.enabled, engine_supported=r.name.lower() in engine,
-            created_at=r.created_at,
-        )
+        {
+            "id": r.id, "name": r.name, "file_extensions": r.file_extensions,
+            "enabled": r.enabled, "engine_supported": r.name.lower() in engine,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
         for r in rows
     ]
+
+
+@app.get("/api/languages", response_model=list[LanguageOut], tags=["languages"])
+def list_languages(db: Db, user: CurrentUser, enabled_only: bool = True):
+    """Reference data (language registry) — cached with a short TTL.
+
+    The ONLY list endpoint backed by the cache: language rows change rarely
+    and carry no per-user isolation (identical for everyone). Findings,
+    scans and projects are never cached — the database stays their single
+    source of truth so stale security data is impossible. Admin language
+    mutations invalidate the prefix immediately.
+    """
+    key = f"langs:v1:{bool(enabled_only)}"
+    cached = app_cache.get_json(key)
+    if cached is not None:
+        return [LanguageOut(**item) for item in cached]
+    out = _load_languages(db, enabled_only)
+    app_cache.set_json(key, out, ttl_s=300)
+    return out
 
 
 @app.post("/api/admin/languages", response_model=LanguageOut, status_code=201, tags=["admin"])
@@ -2365,6 +2490,7 @@ def update_language(language_id: str, payload: LanguageUpdate, db: Db, request: 
         row.file_extensions = payload.file_extensions
     db.commit()
     db.refresh(row)
+    app_cache.delete_prefix("langs:")
     engine = {l.lower() for l in ENGINE_LANGUAGES}
     return LanguageOut(id=row.id, name=row.name, file_extensions=row.file_extensions,
                        enabled=row.enabled, engine_supported=row.name.lower() in engine,
@@ -2379,6 +2505,7 @@ def delete_language(language_id: str, db: Db, request: Request,
         raise HTTPException(404, "Language not found")
     db.delete(row)
     db.commit()
+    app_cache.delete_prefix("langs:")
 
 
 # --------------------------------------------------------------------------- #
@@ -3427,17 +3554,21 @@ def project_detail(project_id: str, db: Db, user: CurrentUser):
 
 
 @app.get("/api/projects/{project_id}/messages", tags=["chat"])
-def project_messages(project_id: str, db: Db, user: CurrentUser):
+def project_messages(project_id: str, db: Db, user: CurrentUser, response: Response,
+                     limit: int = 500, offset: int = 0):
     """The project's chat thread. Reading the thread marks received messages read."""
     p = db.get(Project, project_id)
     if not p or not _may_chat(db, p, user):
         raise HTTPException(404, "Project not found")
     now = utcnow()
+    base_q = db.query(ProjectMessage).filter(ProjectMessage.project_id == p.id)
+    limit, offset = _page_params(limit, offset, max_limit=500)
+    response.headers["X-Total-Count"] = str(base_q.count())
     rows = (
-        db.query(ProjectMessage)
-        .filter(ProjectMessage.project_id == p.id)
-        .order_by(ProjectMessage.created_at.asc())
-        .limit(500)
+        base_q
+        .order_by(ProjectMessage.created_at.asc(), ProjectMessage.id.asc())
+        .offset(offset)
+        .limit(limit)
         .all()
     )
     # mark everything the viewer did NOT write as read
@@ -3469,6 +3600,8 @@ def project_messages(project_id: str, db: Db, user: CurrentUser):
 @app.post("/api/projects/{project_id}/messages", status_code=201, tags=["chat"])
 def send_project_message(project_id: str, payload: ReviewMessageIn, db: Db, user: CurrentUser):
     """Post to the project chat. Owner, assigned Developer, or admin."""
+    if not rl.hit("chat_send", user.id, 60, 3600):
+        raise HTTPException(429, "Sending too many messages — slow down a little.")
     p = db.get(Project, project_id)
     if not p or not _may_chat(db, p, user):
         raise HTTPException(404, "Project not found")
@@ -3519,6 +3652,8 @@ def chat_unread(db: Db, user: CurrentUser):
 @app.post("/api/tickets/{ticket_id}/messages", status_code=201, tags=["tickets"])
 def ticket_user_message(ticket_id: str, payload: TicketMessageIn, db: Db, user: CurrentUser):
     """The ticket CREATOR replies to their own ticket (master prompt §10 step 9)."""
+    if not rl.hit("chat_send", user.id, 60, 3600):
+        raise HTTPException(429, "Sending too many messages — slow down a little.")
     t = db.get(SupportTicket, ticket_id)
     if not t:
         raise HTTPException(404, "Ticket not found")
@@ -3930,11 +4065,14 @@ def admin_reports(db: Db, _: User = admin_permission("reports.read")):
         for r in rows
     ]
 @app.get("/api/admin/users", response_model=list[UserOut], tags=["admin"])
-def admin_list_users(db: Db, _: User = admin_permission("users.read"), limit: int = 500):
+def admin_list_users(db: Db, response: Response, offset: int = 0,
+                     _: User = admin_permission("users.read"), limit: int = 500):
+    q = db.query(User)
+    limit, offset = _page_params(limit, offset, max_limit=2000)
+    response.headers["X-Total-Count"] = str(q.count())
     rows = (
-        db.query(User)
-        .order_by(User.created_at.desc())
-        .limit(max(1, min(limit, 2000)))
+        q.order_by(User.created_at.desc(), User.id.desc())
+        .offset(offset).limit(limit)
         .all()
     )
     return [UserOut.model_validate(u) for u in rows]
@@ -4133,12 +4271,15 @@ def admin_delete_scan(scan_id: str, db: Db, request: Request,
 
 
 @app.get("/api/admin/logs", tags=["admin"])
-def admin_list_logs(db: Db, _: User = admin_permission("audit_logs.read"), limit: int = 100):
+def admin_list_logs(db: Db, response: Response, offset: int = 0,
+                    _: User = admin_permission("audit_logs.read"), limit: int = 100):
     """PDF §4.1.7 system_logs — monitor system activity."""
+    q = db.query(SystemLog)
+    limit, offset = _page_params(limit, offset, max_limit=500)
+    response.headers["X-Total-Count"] = str(q.count())
     rows = (
-        db.query(SystemLog)
-        .order_by(SystemLog.created_at.desc())
-        .limit(min(limit, 500))
+        q.order_by(SystemLog.created_at.desc(), SystemLog.id.desc())
+        .offset(offset).limit(limit)
         .all()
     )
     actor_emails = {
