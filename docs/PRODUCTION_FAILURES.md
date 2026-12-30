@@ -105,3 +105,20 @@ status → verification evidence. Updated 2026-12-27T12:50Z.
   domain: `GET /terms` now serves the versioned legal page and `/app` serves
   the consent build.
 - **Status: RESOLVED — production verification passed for the legal release.**
+
+## PF-8 · OPEN · Vercel production deploy pending for `ddd4df4` (PR #95, engineering release)
+
+- **Observed:** 2026-12-27, merge of PR #95 (32 engineering improvements).
+- **Evidence:** commit status `Vercel: pending` >20 minutes after merge (same
+  stall pattern as PF-7); site remains UP on the previous production build
+  (verified: `GET /terms` serves the versioned legal page; no downtime).
+  CI on the PR head passed all 11 checks (Unit & API, Lint, Docker, jsdom,
+  real-Redis worker, preview deploy of identical code).
+- **Known pattern:** PF-7 resolved itself when the next main commit
+  re-triggered the build queue; expect the same here, or owner hits
+  **Redeploy** in the Vercel dashboard.
+- **Post-deploy verification to run:** `/static/img/logo-full.webp` → 200
+  (~48 KB); `/app` HTML contains `image/webp` picture sources;
+  `GET /api/admin/metrics` exists (admin token); register → stored hash
+  `$argon2id$`; `X-Total-Count` on `GET /api/scans`.
+- **Status: OPEN — monitoring; no user impact (previous build still serving).**
